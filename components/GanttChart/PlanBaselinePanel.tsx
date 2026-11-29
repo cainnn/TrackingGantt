@@ -1,20 +1,24 @@
 'use client'
 import { useEffect, useState } from 'react'
+import { useStore } from 'react-redux'
+import type { RootState } from '@/store'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setPlanBaseline } from '@/store/slices/projectSlice'
 import { labelDraftStep } from '@/store/draftHistory'
 import { authFetch } from '@/lib/client/authFetch'
-import { makePlanBaseline, baselinesEqual } from '@/lib/planBaseline'
+import { makePlanBaseline, makeCurrentPlanBaseline, baselinesEqual } from '@/lib/planBaseline'
+import { toDateTimeStr } from '@/lib/clientTime'
 import { uuid } from '@/lib/uuid'
 import type { ProjectVersion } from '@/types'
 
 type HistoryEntry = { id: string; name: string; previous_name: string | null; reason: string; created_at: string; username: string | null }
-export default function PlanBaselinePanel({ projectId, versions, readOnly }: { projectId: string; versions: ProjectVersion[]; readOnly?: boolean }) {
+export default function PlanBaselinePanel({ projectId, versions, readOnly, onApplied }: { projectId: string; versions: ProjectVersion[]; readOnly?: boolean; onApplied?: () => void }) {
   const dispatch = useAppDispatch()
+  const store = useStore<RootState>()
   const baseline = useAppSelector(s => s.project.currentProject?.plan_baseline)
   const saved = useAppSelector(s => s.draft.baseline?.planBaseline)
-  const busy = useAppSelector(s => s.draft.saving || s.draft.uncertain || !!s.tasks.viewSnapshot)
-  const [versionId, setVersionId] = useState('')
+  const busy = useAppSelector(s => s.draft.saving || s.draft.uncertain || !!s.draft.pendingScheduleEdit || !!s.tasks.viewSnapshot)
+  const [versionId, setVersionId] = useState('current')
   const [reason, setReason] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -34,12 +38,25 @@ export default function PlanBaselinePanel({ projectId, versions, readOnly }: { p
     if (readOnly || busy || loading || !versionId || !reason.trim()) return
     setLoading(true); setError('')
     try {
-      const response = await authFetch(`/api/versions/${projectId}?id=${encodeURIComponent(versionId)}`)
+      const response = await authFetch(versionId === 'current' ? `/api/tasks/${projectId}?save_state=1` : `/api/versions/${projectId}?id=${encodeURIComponent(versionId)}`, { cache: 'no-store' })
       const data = await response.json()
-      if (!response.ok || !data.ok || !Array.isArray(data.value?.snapshot?.tasks)) throw new Error(data.error ?? '版本加载失败，请重试')
+      if (!response.ok || !data.ok) throw new Error(data.error ?? '基线来源加载失败，请重试')
+      const state = store.getState()
+      if (state.draft.projectId !== projectId || state.project.currentProject?.id !== projectId
+        || state.draft.saving || state.draft.uncertain || state.draft.pendingScheduleEdit || state.tasks.viewSnapshot || state.auth.user?.role === 'view') {
+        throw new Error('当前项目或编辑状态已变化，请重新设定基线')
+      }
+      if (versionId === 'current'
+        ? !Array.isArray(data.value?.tasks) || !/^[a-f0-9]{64}$/.test(data.value?.revision ?? '')
+        : !Array.isArray(data.value?.snapshot?.tasks)) throw new Error('基线来源数据不完整，请重试')
+      const selected = versionId === 'current'
+        ? makeCurrentPlanBaseline(data.value.tasks, data.value.revision, uuid(), reason, toDateTimeStr(new Date())!)
+        : makePlanBaseline(data.value, uuid(), reason)
+      if (!selected.tasks.length) throw new Error('所选计划没有任务，请先添加并保存任务')
       dispatch(labelDraftStep('设定固定基线'))
-      dispatch(setPlanBaseline({ projectId, baseline: makePlanBaseline(data.value, uuid(), reason) }))
-      setReason(''); setVersionId('')
+      dispatch(setPlanBaseline({ projectId, baseline: selected }))
+      setReason('')
+      onApplied?.()
     } catch (err) { setError(err instanceof Error ? err.message : '基线设定失败') }
     finally { setLoading(false) }
   }
@@ -47,13 +64,13 @@ export default function PlanBaselinePanel({ projectId, versions, readOnly }: { p
     <div className="flex items-center justify-between"><h3 className="font-semibold text-blue-900">固定项目基线</h3>{!baselinesEqual(baseline, saved) && <span className="text-amber-700">待保存</span>}</div>
     <p>{baseline ? `当前基线：${baseline.sourceVersionName}（${baseline.tasks.length} 项任务）` : '尚未设置固定基线'}</p>
     {baseline && <p className="break-words text-gray-600">原因：{baseline.reason}</p>}
-    <p className="text-gray-500">基线独立保存，后续确认变更、覆盖或删除来源版本都不会改变它。可在显示设置中开启基线偏差列。</p>
+    <p className="text-gray-500">固定任务开始时间、完成时间和工期。后续修改任务、保存或删除来源版本，都不会改变已设定的基线。</p>
     {!readOnly && <div className="space-y-2">
       <select aria-label="基线来源版本" value={versionId} disabled={busy || loading} onChange={e => setVersionId(e.target.value)} className="w-full rounded border bg-white p-2">
-        <option value="">选择已保存的历史版本…</option>
+        <option value="current">当前已保存计划（无需历史版本）</option>
         {versions.filter(v => !v.is_autosave).map(v => <option key={v.id} value={v.id}>{v.name} · #{v.version_number}</option>)}
       </select>
-      {!versions.length && <p className="text-gray-500">稳定态确认保存后会生成可选的历史版本。</p>}
+      {versionId === 'current' && <p className="text-gray-500">不包含未保存的任务修改。若要将这些修改纳入基线，请先保存计划再设定。</p>}
       <input aria-label="基线设定原因" maxLength={1000} value={reason} disabled={busy || loading} onChange={e => setReason(e.target.value)} placeholder="设定或更换基线的原因（必填）" className="w-full rounded border bg-white p-2" />
       <button disabled={busy || loading || !versionId || !reason.trim()} onClick={apply} className="rounded bg-blue-600 px-3 py-1.5 text-white disabled:opacity-40">{loading ? '读取版本中…' : '应用基线到草稿'}</button>
       <p className="text-gray-500">可撤销；点击顶部“保存／确认变更”后同步后台。</p>

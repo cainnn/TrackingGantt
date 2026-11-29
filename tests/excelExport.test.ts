@@ -7,12 +7,14 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as XLSX from 'xlsx'
 import * as clientTime from '../lib/clientTime'
+import * as taskStatus from '../lib/taskStatus'
+import * as planBaseline from '../lib/planBaseline'
 import * as taskCustomFields from '../lib/taskCustomFields'
 import * as taskAttributeTransfer from '../lib/taskAttributeTransfer'
 import { parseExcelFile } from '../lib/client/excelImport'
-import type { Task, Dependency, TaskCustomField } from '../types'
+import type { Task, Dependency, TaskCustomField, PlanBaseline } from '../types'
 
-// 执行真实导出代码和 ExcelJS，仅替换浏览器下载与无关的 React 状态计算依赖。
+// 执行真实导出、状态计算和 ExcelJS，仅替换浏览器下载。
 function loadExporter() {
   const saved: Blob[] = []
   const source = readFileSync(resolve(__dirname, '../../lib/client/excelExport.ts'), 'utf8')
@@ -21,7 +23,7 @@ function loadExporter() {
   }).outputText
   const output: { exportToExcel?: (
     tasks: Task[], deps: Dependency[], name: string, statusDate?: string | null,
-    lines?: [], options?: { isMinute?: boolean; customFields?: TaskCustomField[] },
+    lines?: [], options?: { isMinute?: boolean; customFields?: TaskCustomField[]; planBaseline?: PlanBaseline | null },
   ) => Promise<void> } = {}
   const requireActual = createRequire(__filename)
   runInNewContext(compiled, {
@@ -32,10 +34,8 @@ function loadExporter() {
       if (name === '@/lib/clientTime') return clientTime
       if (name === '../taskCustomFields') return taskCustomFields
       if (name === '../taskAttributeTransfer') return taskAttributeTransfer
-      if (name === '@/components/GanttChart/GanttChart') return {
-        computeTaskStatus: () => ({ status: 'notstarted', reason: '' }),
-        STATUS_META: { notstarted: { label: '未开始' } },
-      }
+      if (name === '@/lib/taskStatus') return taskStatus
+      if (name === '../planBaseline') return planBaseline
       return requireActual(name)
     },
   })
@@ -173,4 +173,29 @@ test('large task attribute schemas span metadata cells without Excel truncation'
   assert.ok(parts.every(part => String(part['归属']).length <= 20_000))
   const parsed = await parseExcelFile(new File([saved[0]], '大配置.xlsx'))
   assert.deepEqual(parsed.tasks[0].custom_fields, fields)
+})
+
+
+test('Excel status and three schedule variances use the fixed baseline, never legacy last-edit dates', async () => {
+  const { exportToExcel, saved } = loadExporter()
+  const original = task('1', 4320)
+  const baseline = planBaseline.makeCurrentPlanBaseline([original], 'a'.repeat(64), 'b', '批准', '2026-06-01T00:00:00')
+  const current = { ...original, start_date: '2026-06-02T00:00:00', end_date: '2026-06-06T00:00:00', duration: 5760, baseline_end_date: '2026-06-06T00:00:00' }
+  await exportToExcel([current], [], '基线', '2026-06-03', [], { planBaseline: baseline })
+  const workbook = XLSX.read(await saved[0].arrayBuffer())
+  for (const name of ['任务', '张三']) {
+    const row = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[name])[0]
+    assert.equal(row['基线开始'], '2026-06-01 00:00')
+    assert.equal(row['基线结束'], '2026-06-04 00:00')
+    assert.equal(row['基线工期'], '3天')
+    assert.equal(row['基线开始偏差'], '+1天')
+    assert.equal(row['基线完成偏差'], '+2天')
+    assert.equal(row['基线工期偏差'], '+1天')
+    assert.match(String(row['状态']), /延期 \+2天/)
+  }
+  await exportToExcel([current], [], '无基线', '2026-06-03')
+  const missing = XLSX.utils.sheet_to_json<Record<string, unknown>>(XLSX.read(await saved[1].arrayBuffer()).Sheets['任务'])[0]
+  assert.equal(missing['基线结束'], '')
+  assert.equal(missing['基线完成偏差'], '—')
+  assert.match(String(missing['状态']), /尚未设置固定基线/)
 })

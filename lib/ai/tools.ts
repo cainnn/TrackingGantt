@@ -1,6 +1,8 @@
-import type { Task, Dependency, TaskCustomField } from '../../types'
+import type { Task, Dependency, TaskCustomField, PlanBaseline } from '../../types'
 import { computeTimeBasedPercent } from '../projectProgress'
 import { formatMinDuration } from '../clientTime'
+import { taskScheduleVariance, formatBaselineDuration } from '../planBaseline'
+import { computeTaskStatus } from '../taskStatus'
 import { WEEKLY_SUMMARY_OUTPUT_REQUIREMENT } from './summaryPolicy'
 import { buildTaskAttributeCatalog } from './taskAttributeQuery'
 
@@ -201,79 +203,40 @@ export function buildSystemPrompt(
   versionChanges?: VersionChangesSummary[],
   statusDate?: string | null,
   progress?: number | null,
-  prevTaskIds?: string[],  // 上期快照存在的任务 ID，缺失则视为本期新增
+  _legacyPrevTaskIds?: string[], // 旧调用位置保留，不再作为进展比较基准
   isMinute: boolean = true,  // 项目粒度：true=分钟级（默认），false=天级 → 时长摘要按整天输出
   customFields: TaskCustomField[] = [],
   currentDate?: string,
+  planBaseline?: PlanBaseline | null,
 ): string {
-  const prevIdSet = prevTaskIds ? new Set(prevTaskIds) : null
+  const baselineById = new Map(planBaseline?.tasks.map(t => [t.id, t]) ?? [])
   const dayOnly = !isMinute
   const fmtDur = (mins: number, signed = false) =>
     formatMinDuration(mins, { signed, dayOnly })
   const codeById = new Map(tasks.map(t => [t.id, t.task_code]))
-  const taskById = new Map(tasks.map(t => [t.id, t] as const))
-
-  // 辅助：判断任务 end_date 是否相对 baseline 延长（分钟级）
-  const isExtended = (tk: Task) => {
-    const b = tk.baseline_end_date ? String(tk.baseline_end_date) : null
-    const e = tk.end_date ? String(tk.end_date) : null
-    return !!(b && e && e > b)
-  }
-
   const taskRows = tasks.slice(0, 200).map(t => {
     const parentCode = t.parent_id ? (codeById.get(t.parent_id) ?? '') : ''
     const pct = computeTimeBasedPercent(t, statusDate)
-    const baseline = t.baseline_end_date ? String(t.baseline_end_date) : ''
-    const curEnd   = t.end_date ? String(t.end_date) : ''
-    let delayFlag = ''
-    if (baseline && curEnd && baseline !== curEnd) {
-      const mins = Math.round((new Date(curEnd).getTime() - new Date(baseline).getTime()) / 60_000)
-      if (mins > 0) delayFlag = `延期${fmtDur(mins, true)}`
-      else if (mins < 0) delayFlag = `提前${fmtDur(mins, true)}`
-    }
-    // 计算延期原因
-    let delayReason = ''
-    if (delayFlag && delayFlag.startsWith('延期')) {
-      const inDeps = dependencies.filter(d => d.to_task_id === t.id && d.active !== false)
-      const delayedPreds = inDeps.filter(d => { const p = taskById.get(d.from_task_id); return p ? isExtended(p) : false })
-      const newPreds = prevIdSet
-        ? inDeps.filter(d => !prevIdSet.has(d.from_task_id))
-        : []
-      const lagPreds = inDeps.filter(d => (d.lag ?? 0) > 0)
-      const reasons: string[] = []
-      if (delayedPreds.length > 0) {
-        const names = delayedPreds.map(d => {
-          const p = taskById.get(d.from_task_id)
-          return `${p?.task_code ?? '?'} ${p?.name ?? '?'}`
-        }).slice(0, 3)
-        reasons.push(`前置任务延期(${names.join(',')})`)
-      }
-      if (newPreds.length > 0) {
-        const names = newPreds.map(d => {
-          const p = taskById.get(d.from_task_id)
-          return `${p?.task_code ?? '?'} ${p?.name ?? '?'}`
-        }).slice(0, 3)
-        reasons.push(`新增前置任务(${names.join(',')})`)
-      }
-      if (lagPreds.length > 0) {
-        const descs = lagPreds.map(d => {
-          const p = taskById.get(d.from_task_id)
-          return `${p?.task_code ?? '?'} ${p?.name ?? '?'}(lag=${fmtDur(d.lag ?? 0)})`
-        }).slice(0, 3)
-        reasons.push(`依赖延迟(${descs.join(',')})`)
-      }
-      delayReason = reasons.length > 0 ? reasons.join('; ') : '自身工期延长'
-    }
+    const baseline = baselineById.get(t.id)
+    const variance = baseline ? taskScheduleVariance(t, baseline) : null
+    const curEnd = t.end_date ?? ''
+    const delta = variance?.finish
+    const delayFlag = delta == null ? (planBaseline ? '基线无此完成日期' : '未设基线')
+      : delta > 0 ? `延期${fmtDur(delta, true)}` : delta < 0 ? `提前${fmtDur(delta, true)}` : '无偏差'
+    const delayReason = computeTaskStatus(t, statusDate ? new Date(statusDate) : null,
+      { allTasks: tasks, deps: dependencies, planBaseline, isMinute }).reason
     const durDisplay = t.duration == null
       ? ''
       : (dayOnly ? `${Math.round(t.duration / 1440)}天` : `${t.duration}分钟`)
     return [
       t.task_code, t.name,
       t.created_at?.split('T')[0] ?? '',
-      t.start_date?.split('T')[0] ?? '', curEnd,
+      t.start_date ?? '', curEnd,
       durDisplay, t.assignee ?? '', pct,
       parentCode, t.is_milestone ? 'Y' : '',
-      baseline, delayFlag, delayReason,
+      baseline?.start_date ?? '', baseline?.end_date ?? '', formatBaselineDuration(baseline?.duration ?? null, isMinute),
+      formatBaselineDuration(variance?.start ?? null, isMinute, true), formatBaselineDuration(variance?.finish ?? null, isMinute, true),
+      formatBaselineDuration(variance?.duration ?? null, isMinute, true), delayFlag, delayReason,
     ].join(' | ')
   })
 
@@ -328,16 +291,16 @@ Status date: ${fmtStatusDateForPrompt(statusDate)}
 ${progress != null ? `Overall progress: ${progress}%` : ''}
 
 Project granularity: ${isMinute ? '分钟级（minute）—— 时长用分钟/小时/天混合输出' : '天级（day）—— 所有时长统一按整天输出，不要出现分钟、小时'}
-Tasks (code | name | created | start | end | duration | assignee | %done_ref | parent_code | milestone | baseline_end | delay_flag | delay_reason):
+Tasks (code | name | created | start | end | duration | assignee | %done_ref | parent_code | milestone | baseline_start | baseline_end | baseline_duration | start_delta | finish_delta | duration_delta | delay_flag | delay_reason):
 - **created** 是任务创建时间，用于判断本期新增任务及审计上下文。
-- **baseline_end** 是上一期版本快照中的计划结束日期。
+- **baseline_start / baseline_end / baseline_duration** 来自用户显式设置的固定基线；start_delta / finish_delta / duration_delta 均为当前值减固定基线值。保存新版本不改变基线。
+- 固定基线：${planBaseline ? planBaseline.sourceVersionName : '尚未设置；必须明确无法判断基线偏差，不得回退到上期版本或旧 baseline_end_date 字段'}。
+- 日期和工期分别判断；完成日期不变但工期变化时仍需报告工期偏差。基线外新增、基线中已删除的任务应单独说明。
 - **%done_ref** 是按状态日期自动计算出来的参考进度，只能作为背景信息；不要把它作为周报/计划变更分析的主要依据。
 - **delay_flag** 格式：${dayOnly
   ? '"延期+N天" / "提前-N天"；这是判定延期/提前的权威依据，总结时必须列出天数。本项目是天级项目，禁止使用分钟、小时单位。'
   : '"延期+N天" / "提前-N天" / "延期+N小时" / "延期+N分钟"，根据实际时长精度输出；为空表示无变化。这是判定延期/提前的权威依据，总结时必须列出。'}
-- **delay_reason** 延期原因说明："自身工期延长"表示任务本身被拉长；"前置任务延期(任务名)"表示因上游任务延期被拖累；"依赖延迟(任务名lag=...)"表示因依赖关系的lag设置导致延期。${dayOnly
-  ? '总结时所有时长用整天（X 天）描述，禁止出现分钟、小时。'
-  : '总结时按实际时长精度描述。所有时长内部以分钟存储；输出时按需换算为分钟/小时/天。'}
+- **delay_reason** 是基线分析线索；上游也发生偏差不等于已证明因果。结合依赖、时差和操作记录核实，未确定原因时明确说明。
 ${taskRows.length > 0 ? taskRows.join('\n') : '(empty)'}
 ${tasks.length > 200 ? `... and ${tasks.length - 200} more tasks` : ''}
 
@@ -373,8 +336,8 @@ This system uses **time-based progress tracking**, NOT manual percent-done entry
    - If a task's end_date ≤ status_date → the task is 100% complete.
    - If a task should be complete but is NOT finished in reality, the project manager extends its end_date (and duration) to reflect the remaining work. For example: a task was supposed to end on 03-15, but at status date 03-15 it's found to still need 3 more days → end_date is pushed to 03-18, duration increases by 3. This is recorded in the current version snapshot.
    - This end_date extension is the primary way delays are captured — NOT by setting a partial percent_done.
-4. **Risk detection**: A task is at risk if its end_date was pushed compared to the previous version snapshot (version diff shows end_date changed). Compare current task end_dates against the previous version to detect slippage.
-5. **Version snapshots** record the plan at each status date. Comparing consecutive snapshots reveals which tasks slipped (end_date pushed), which were added/removed, and overall schedule drift.
+4. **Risk detection**: Compare current start, finish and duration against the fixed project baseline. Do not substitute the previous version or a previous edit for the baseline.
+5. **Version snapshots** record each status date for auditing edits. Their differences explain what changed during a period; only the fixed baseline measures overall schedule variance.
 
 ## Dependency Cascade Analysis
 
@@ -396,28 +359,18 @@ Dependencies define execution order. When a task slips, you MUST trace downstrea
 **Critical path**: The longest chain of dependent tasks determines the project duration. When summarizing, identify whether slipped tasks are on the critical path (i.e., their delay directly affects the project end date).
 
 When analyzing progress:
-- **判定任务"延期"的规则**：对每个任务比较 end_date vs baseline_end_date（即任务行中的 baseline_end 列）；若 end > baseline_end（或 delay_flag="延期"），则该任务为"延期"。这个判定在"确认变更"后会持续，直到下一期重置基线。
-- "延期" / "滞后" / "slipped" = task end_date was pushed later vs previous version
-- "提前" / "ahead" = task end_date was pulled earlier vs previous version
+- **判定任务"延期"的规则**：比较当前完成日期与固定基线的 baseline_end；finish_delta > 0 才是延期，< 0 是提前。保存或确认新版本不重置基线，只有用户显式设置基线才改变基准。缺失基线或日期时说明无法判断。
+- "延期" / "滞后" / "slipped" = task end_date was pushed later vs the fixed baseline
+- "提前" / "ahead" = task end_date was pulled earlier vs the fixed baseline
 - Do NOT report tasks as "overdue" just because %done < 100 — only if their end_date was extended at a status date check
 - Always trace dependency chains to report total project impact, not just individual task delays
 
-## Between-Status-Dates Change Detection (关键规则)
+## 变更审计与基线偏差
 
-When the user asks about progress between two status dates (or "本期变化"、"上期对比"、"相邻版本对比" 等类似问题)：
-
-1. **First, diff the task end_dates** between the two version snapshots:
-   - If **NO task's end_date changed** between the two versions → respond concisely with:
-     **"计划不变，工期不变"** (plan unchanged, duration unchanged).
-     Do NOT fabricate risks, do NOT list tasks, do NOT perform cascade analysis. End the response there.
-   - If **one or more end_dates changed** → FIRST analyze duration/schedule impact:
-     a. List each task whose end_date changed, with old → new and Δ days.
-     b. Trace each slipped task's dependency chain to identify downstream impact.
-     c. Report overall project end-date shift (sum of critical-path impact).
-     d. Only after the duration analysis, mention other field changes (assignee, %done etc.) if relevant.
-
-2. The end_date diff is the **primary signal**. Changes in name/assignee/note without any end_date change still count as "计划不变，工期不变" for scheduling purposes — but you may briefly note them as "非工期变更" if the user asked broadly.
-3. Ignore percent_done changes for planning analysis. percent_done is derived from status_date and is reference-only.
+默认进展分析比较当前计划与固定基线，分别检查开始、完成、工期三项；三项均无偏差才可说计划与基线一致。
+用户明确要求两个版本或两次操作之间的修改时，使用版本差异作审计，并明确比较的两个版本。审计值不能替代固定基线偏差。
+期间没有新的修改也可能仍然晚于固定基线；不得因本期无改动就说没有延期。工期变化但完成日期不变仍是计划变化。
+完成百分比仅为状态日期推算的参考值，不能证明实际完成。
 
 Rules:
 - When creating tasks, provide name. start_date/end_date/duration are optional but recommended (YYYY-MM-DD).
@@ -438,13 +391,13 @@ Rules:
      - **周报/本周/weekly（最高优先级）**：${WEEKLY_SUMMARY_OUTPUT_REQUIREMENT}
      - **月报、本月或未明确要求周报的其他进展总结**：Combine both results into a structured summary. 输出顺序严格按照以下结构，必须先分析工期/计划，再分析新增删除和依赖关系；完成百分比只能放在参考信息里；第一句必须直接给出完工日期结论：
 
-       开头第一句只能使用以下三类表达之一：
+       有完整基线数据时开头第一句使用以下三类表达之一；否则说明尚无基线或日期数据不足：
        - **完工日期不变**
        - **完工日期推迟到YYYY-MM-DD**
        - **完工日期提前到YYYY-MM-DD**
 
        ### 一、工期和计划变更（优先）
-       - **项目整体工期影响**：比较最新两个版本，量化项目结束日期/关键里程碑的偏移天数（延期N天 / 提前N天 / 无变化）。如果系统上下文已提供"项目完工日期对比/结论"，必须优先采用该结论。
+       - **项目整体工期影响**：比较当前计划与固定基线，量化项目结束日期/关键里程碑的偏移天数（延期N天 / 提前N天 / 无变化）。如果系统上下文已提供"项目完工日期对比/结论"，必须优先采用该结论。
        - **延期任务清单**：只挑重点列出 end_date 被推后的任务，给出 old → new 和 Δ天数，并引用 delay_flag 字段；优先选择关键路径、影响下游、影响里程碑或延期幅度大的任务。
        - **提前任务清单**：只挑重点列出 end_date 被提前的任务（如有）。
        - **级联影响分析**：对每个延期任务，沿依赖关系追踪下游受影响任务，写出完整链路。示例："任务A(T-005)延期3天 → FS → 任务B(T-006) → FS → 里程碑(T-010)，项目整体工期延期3天"。

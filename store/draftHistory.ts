@@ -11,6 +11,7 @@ import { buildSaveDiff, hasAnyDiff, mergeSavedRecords } from '../lib/clientSave'
 import { toDateTimeStr } from '../lib/clientTime'
 import { normalizePlanningStatus } from '../lib/planningStatus'
 import { earliestTaskStart } from '../lib/projectStart'
+import { getNewScheduleConflicts, type ScheduleConflict } from '../lib/scheduleConflicts'
 
 export interface DraftSnapshot {
   planBaseline?: PlanBaseline | null
@@ -23,6 +24,7 @@ export interface DraftSnapshot {
   descriptions: Record<string, string>
 }
 export interface DraftStep { before: DraftSnapshot; after: DraftSnapshot; label: string; directTaskIds?: string[] }
+export interface PendingScheduleEdit extends DraftStep { conflicts: ScheduleConflict[]; selectedIds: string[] }
 interface DraftHistory {
   projectId: string | null
   baseline: DraftSnapshot | null
@@ -32,10 +34,11 @@ interface DraftHistory {
   uncertain: boolean
   submitted: DraftSnapshot | null
   duringSave: DraftStep[]
+  pendingScheduleEdit: PendingScheduleEdit | null
 }
 const empty: DraftHistory = {
   projectId: null, baseline: null, past: [], future: [], saving: false,
-  uncertain: false, submitted: null, duringSave: [],
+  uncertain: false, submitted: null, duringSave: [], pendingScheduleEdit: null,
 }
 export const initializeDraft = createAction<{ projectId: string; baseline: DraftSnapshot }>('draft/initialize')
 export const undoDraft = createAction('draft/undo')
@@ -47,7 +50,9 @@ export const reconcileDraft = createAction<{ baseline: DraftSnapshot; current: D
 export const finishDraftSave = createAction<DraftSnapshot>('draft/finishSave')
 export const resetDraft = createAction<DraftSnapshot>('draft/reset')
 export const labelDraftStep = createAction<string | { label: string; directTaskIds: string[] }>('draft/label')
-const recordStep = createAction<Pick<DraftStep, 'before' | 'label' | 'directTaskIds'>>('draft/record')
+export const flushDraftStep = createAction('draft/flush')
+export const resolveScheduleConflict = createAction<'cancel' | 'keep'>('draft/resolveScheduleConflict')
+const recordStep = createAction<Pick<DraftStep, 'before' | 'label' | 'directTaskIds'> & { selectedIdsBefore: string[] }>('draft/record')
 const combined = combineReducers({ auth, project, tasks, projectLines, versions, draft: (s: DraftHistory = empty) => s })
 export type DraftRootState = ReturnType<typeof combined>
 
@@ -120,16 +125,36 @@ function reduceDraftState(state: DraftRootState | undefined, action: UnknownActi
   }
   const history = next.draft
   if (!history.baseline) return next
+  if (resolveScheduleConflict.match(action)) {
+    const pending = history.pendingScheduleEdit
+    if (!pending) return next
+    if (action.payload === 'cancel' || next.auth.user?.role === 'view' || next.tasks.viewSnapshot) {
+      return { ...next, draft: { ...history, pendingScheduleEdit: null } }
+    }
+    const { conflicts: _conflicts, selectedIds, ...step } = pending
+    next = restore(next, step.after)
+    return { ...next, tasks: { ...next.tasks, selectedIds: selectedIds.filter(id => step.after.tasks.some(t => t.id === id && !t.is_deleted)) },
+      draft: { ...history, pendingScheduleEdit: null, past: [...history.past, step].slice(-100), future: [],
+        duringSave: history.submitted ? [...history.duringSave, step] : history.duringSave } }
+  }
   if (recordStep.match(action)) {
     const after = snapshotDraft(next)
     if (draftsEqual(action.payload.before, after)) return next
-    const step = { ...action.payload, after }
+    const { selectedIdsBefore, ...description } = action.payload
+    const step = { ...description, after }
+    const conflicts = getNewScheduleConflicts(step.before, after)
+    if (conflicts.length) {
+      const selectedIds = next.tasks.selectedIds
+      next = restore(next, step.before)
+      return { ...next, tasks: { ...next.tasks, selectedIds: selectedIdsBefore },
+        draft: { ...history, pendingScheduleEdit: { ...step, conflicts, selectedIds } } }
+    }
     return { ...next, draft: { ...history, past: [...history.past, step].slice(-100), future: [],
       duringSave: history.submitted ? [...history.duringSave, step] : history.duringSave,
     } }
   }
   if (undoDraft.match(action) || redoDraft.match(action)) {
-    if (history.saving || history.uncertain || next.tasks.viewSnapshot) return next
+    if (history.saving || history.uncertain || history.pendingScheduleEdit || next.tasks.viewSnapshot) return next
     const undo = undoDraft.match(action)
     const step = (undo ? history.past : history.future).at(-1)
     if (!step) return next
@@ -139,7 +164,7 @@ function reduceDraftState(state: DraftRootState | undefined, action: UnknownActi
       future: undo ? [...history.future, step] : history.future.slice(0, -1),
     } }
   }
-  if (beginDraftSave.match(action)) return { ...next, draft: { ...history,
+  if (beginDraftSave.match(action) && !history.pendingScheduleEdit) return { ...next, draft: { ...history,
     saving: true, submitted: snapshotDraft(next), duringSave: [], future: [],
   } }
   if (failDraftSave.match(action)) return { ...next, draft: { ...history, saving: false, uncertain: true } }
@@ -147,7 +172,7 @@ function reduceDraftState(state: DraftRootState | undefined, action: UnknownActi
   // but do not disable undo just because the current validation failed.
   if (cancelDraftSave.match(action)) return { ...next, draft: { ...history, saving: false, submitted: null, duringSave: [] } }
   if (reconcileDraft.match(action)) {
-    if (history.saving || next.tasks.viewSnapshot || next.auth.user?.role === 'view') return next
+    if (history.saving || history.pendingScheduleEdit || next.tasks.viewSnapshot || next.auth.user?.role === 'view') return next
     const { baseline, current } = action.payload
     const past = draftsEqual(baseline, current) ? [] : [{ before: baseline, after: current, label: '核对后台变更' }]
     next = { ...next, draft: { ...empty, projectId: history.projectId, baseline, past } }
@@ -160,7 +185,11 @@ function reduceDraftState(state: DraftRootState | undefined, action: UnknownActi
     const past = history.duringSave.map(step => ({ ...step,
       before: rebase(saved, submitted, step.before), after: rebase(saved, submitted, step.after),
     })).filter(step => !draftsEqual(step.before, step.after)).slice(-100)
-    next = { ...next, draft: { ...empty, projectId: history.projectId, baseline: saved, past } }
+    const pending = history.pendingScheduleEdit
+    const pendingScheduleEdit = pending ? { ...pending,
+      before: rebase(saved, submitted, pending.before), after: rebase(saved, submitted, pending.after),
+    } : null
+    next = { ...next, draft: { ...empty, projectId: history.projectId, baseline: saved, past, pendingScheduleEdit } }
     return restore(next, current)
   }
   if (resetDraft.match(action)) {
@@ -195,17 +224,19 @@ export const createDraftMiddleware = (): Middleware<{}, DraftRootState> => api =
   let before: DraftSnapshot | null = null
   let label = '编辑任务'
   let directTaskIds: string[] | undefined
+  let selectedIdsBefore: string[] = []
   const flush = () => {
     const snapshot = before
     before = null
     const description = { label, directTaskIds }
     label = '编辑任务'
     directTaskIds = undefined
-    if (snapshot) api.dispatch(recordStep({ before: snapshot, ...description }))
+    if (snapshot) api.dispatch(recordStep({ before: snapshot, ...description, selectedIdsBefore }))
   }
   return next => action => {
     const typed = action as UnknownAction
     const state = api.getState()
+    if (state.draft.pendingScheduleEdit && (mutations.has(typed.type) || ['tasks/markDirty', 'tasks/setEditDescription', 'tasks/setViewSnapshot'].includes(typed.type))) return action
     if (mutations.has(typed.type) && state.draft.baseline && (state.auth.user?.role === 'view' || state.tasks.viewSnapshot)) return action
     if (labelDraftStep.match(typed)) {
       flush()
@@ -217,7 +248,9 @@ export const createDraftMiddleware = (): Middleware<{}, DraftRootState> => api =
     }
     if (typed.type.startsWith('draft/') && typed.type !== recordStep.type || typed.type === 'tasks/clearTasks') flush()
     if (mutations.has(typed.type) && api.getState().draft.baseline && !before) {
+      if (api.getState().draft.pendingScheduleEdit) return action
       before = snapshotDraft(api.getState())
+      selectedIdsBefore = api.getState().tasks.selectedIds
       queueMicrotask(flush)
     }
     return next(action)

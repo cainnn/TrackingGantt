@@ -15,6 +15,7 @@ import { setVersions } from '@/store/slices/versionsSlice'
 import { setProjectLines, clearProjectLines } from '@/store/slices/projectLinesSlice'
 import ScheduleImpactPanel from '@/components/GanttChart/ScheduleImpactPanel'
 import DependencyTracePanel from '@/components/GanttChart/DependencyTracePanel'
+import PlanningWizard from '@/components/GanttChart/PlanningWizard'
 import { buildDependencyGraph, traceDependencyPath, type TraceMode } from '@/lib/dependencyTrace'
 import GanttToolbar from '@/components/GanttChart/GanttToolbar'
 import AIChatPanel from '@/components/GanttChart/AIChatPanel'
@@ -271,13 +272,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   // ── 未保存提醒 ──────────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
-      if (draftChanged || draftHistory.uncertain || draftHistory.saving) {
+      if (draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) {
         e.preventDefault()
       }
     }
     window.addEventListener('beforeunload', handler)
     return () => window.removeEventListener('beforeunload', handler)
-  }, [draftChanged, draftHistory.uncertain, draftHistory.saving])
+  }, [draftChanged, draftHistory.pendingScheduleEdit, draftHistory.uncertain, draftHistory.saving])
 
   const handleCaptureReady = useCallback((capture: (() => ChartViewState) | null) => { chartCapture.current = capture }, [])
 
@@ -461,6 +462,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           />
         )}
       </div>
+      <PlanningWizard />
       {traceOpen && traceGraph && <DependencyTracePanel key={viewSnapshot?.versionId ?? 'current'} graph={traceGraph}
         focusId={traceFocus} mode={traceMode} path={tracePath} targetId={traceTarget} tolerance={traceTolerance}
         onlyPath={traceOnly} isMinute={!!isMinute} sourceLabel={viewSnapshot ? `历史版本：${viewSnapshot.versionName}` : draftChanged ? '当前计划（含未保存修改）' : '当前计划'}

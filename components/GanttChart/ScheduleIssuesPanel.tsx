@@ -8,7 +8,7 @@ export default function ScheduleIssuesPanel({ tasks, dependencies, onClose, onLo
   tasks: Task[]; dependencies: Dependency[]; projectFinish?: string | null; isMinute?: boolean; onRepair?: () => void
   onClose: () => void; onLocate: (id: string) => void; onEdit?: (id: string) => void; onUndo?: () => void
 }) {
-  const issues = useMemo(() => getPlanScheduleIssues(tasks, dependencies, { isMinute }), [tasks, dependencies, isMinute])
+  const issues = useMemo(() => getPlanScheduleIssues(tasks, dependencies, { isMinute, includeManualConflicts: true }), [tasks, dependencies, isMinute])
   const analysis = useMemo(() => analyzeSchedule(tasks, dependencies, projectFinish), [tasks, dependencies, projectFinish])
   const errors = issues.filter(i => i.severity === 'error').length
   useEffect(() => {

@@ -400,7 +400,7 @@ export async function parseExcelFile(file: File, options: { isMinute?: boolean; 
       rollup: String(row['汇总'] ?? '').trim() === '是',
       inactive: String(row['非激活'] ?? '').trim() === '是',
       project_boundary: String(row['项目边界'] ?? '').trim() || null,
-      // 状态为派生字段：由 baseline_end_date + end_date 重新计算，不从 Excel 读取
+      // 状态为派生字段：由当前任务与项目固定基线重新计算，不从 Excel 读取
       status: null,
       deadline: parseDateCell(row['截止日期']),
       baseline_end_date: parseDateCell(row['基线结束']),

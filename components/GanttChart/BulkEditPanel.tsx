@@ -5,7 +5,6 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { labelDraftStep } from '@/store/draftHistory'
 import { updateTasks, markDirty, setEditDescription } from '@/store/slices/tasksSlice'
 import { buildBulkEdit, selectedTreeIds } from '@/lib/clientBulkEdit'
-import { findUpperConstraintViolations } from '@/lib/clientScheduling'
 import { toDateTimeStr } from '@/lib/clientTime'
 
 export default function BulkEditPanel({ onClose }: { onClose: () => void }) {
@@ -28,8 +27,6 @@ export default function BulkEditPanel({ onClose }: { onClose: () => void }) {
         ...(schedule !== 'keep' ? { autoSchedule: schedule === 'auto' } : {}),
         shiftMinutes: Number(shift) * (isMinute ? 1 : 1440),
       }, isMinute, anchor)
-      const constraints = findUpperConstraintViolations(updates)
-      if (constraints.length && !confirm(`本次修改有 ${constraints.length} 项限制日期冲突。确认应用到草稿？`)) return
       dispatch(labelDraftStep({ label: '批量修改任务', directTaskIds: [...selectedTreeIds(tasks, selectedIds)] }))
       dispatch(updateTasks(updates))
       dispatch(markDirty(updates.map(t => t.id)))

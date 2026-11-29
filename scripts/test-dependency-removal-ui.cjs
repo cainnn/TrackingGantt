@@ -73,7 +73,7 @@ async function main() {
     await page.$eval('[data-task-context-menu]',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.includes('C → D')).click());await frame();await collapsed();await undo();
     const depSelector=`[data-dependency-id="${links['c-d'].id}"]`;
     await click(`${depSelector} path`);await page.evaluate(()=>{document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));});await frame();await collapsed();await undo();
-    await click(`${depSelector} path`);await click(`${depSelector} circle`);await collapsed();await button('影响预览');assert.match(await txt(`[data-impact-task="${ids.d}"]`),/移除任务依赖/);assert.match(await txt(`[data-impact-task="${ids.f}"]`),/自动级联/);
+    await click(`${depSelector} path`);await click(`${depSelector} circle`);await collapsed();await button('变更跟踪');assert.match(await txt(`[data-impact-task="${ids.d}"]`),/移除任务依赖/);assert.match(await txt(`[data-impact-task="${ids.f}"]`),/自动级联/);
     assert.deepEqual(await readPlan(project.id),before,'all removals remain draft-only');await page.screenshot({path:path.join(output,`${precision}-collapse.png`),fullPage:true});await save();
     let saved=await readPlan(project.id);assert.equal(saved.dependencies.some(d=>d.id===links['c-d'].id),false);assert.equal(saved.tasks.length,before.tasks.length);
     for(const [key,n] of [['d',2],['p',2],['e',3],['q',3],['f',4],['m',3],['n',4]]){const task=saved.tasks.find(t=>t.id===ids[key]);assert.equal(task.start_date.slice(0,16),at(n).slice(0,16));assert.equal(task.duration,unit);}

@@ -11,7 +11,9 @@ export type PlanningStatus = 'draft' | 'stable'
 
 export interface PlanBaseline {
   id: string
-  sourceVersionId: string
+  sourceVersionId: string | null
+  sourceKind?: 'version' | 'current'
+  sourceRevision?: string
   sourceVersionName: string
   sourceCreatedAt: string
   reason: string
@@ -73,7 +75,7 @@ export interface Task {
   rollup?: boolean
   inactive?: boolean
   project_boundary?: string | null  // ask | honor | ignore
-  baseline_end_date?: string | null // 上次"确认变更"时的 end_date 快照；用于延期判定
+  baseline_end_date?: string | null // 旧版兼容字段；进度判断使用项目固定 plan_baseline
   original_start_date?: string | null  // 任务首次成为摘要任务前的原始日期，恢复用
   original_end_date?: string | null
   created_at: string
@@ -124,6 +126,7 @@ export interface UpdateTaskInput extends Partial<CreateTaskInput> {
 }
 
 export interface VersionDiffItem {
+  task_id?: string
   task_code: string
   task_name: string
   type: 'added' | 'removed' | 'changed'

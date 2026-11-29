@@ -93,3 +93,20 @@ test('minute-level diff keeps minute changes visible', () => {
     { field: '结束日期', old: '2026-06-02 00:00', new: '2026-06-02 00:39' },
   ])
 })
+
+test('change tracking follows immutable IDs across renames and renumbering', () => {
+  const original = task({ id: 'stable-id', task_code: '1', name: '安装' })
+  const diffs = diffSnapshots([original], [{ ...original, task_code: '17', name: '设备安装' }])
+  assert.equal(diffs.length, 1)
+  assert.equal(diffs[0].task_id, 'stable-id')
+  assert.equal(diffs[0].type, 'changed')
+  assert.deepEqual(diffs[0].changes, [{ field: '编号', old: '1', new: '17' }, { field: '任务名称', old: '安装', new: '设备安装' }])
+  const replaced = diffSnapshots([original], [{ ...original, id: 'different-id' }])
+  assert.deepEqual(replaced.map(d => [d.task_id, d.type]), [['different-id', 'added'], ['stable-id', 'removed']])
+})
+
+test('change review includes constraints and cleared dates', () => {
+  const original = { ...task({ task_code: '1' }), constraint_type: 'muststarton', constraint_date: '2030-01-01T09:00:00' }
+  const diffs = diffSnapshots([original], [{ ...original, constraint_type: 'asap', constraint_date: null }], { isMinute: true })
+  assert.deepEqual(diffs[0].changes, [{ field: '限制类型', old: 'muststarton', new: 'asap' }, { field: '限制日期', old: '2030-01-01 09:00', new: '(空)' }])
+})

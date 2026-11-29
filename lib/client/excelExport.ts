@@ -2,15 +2,13 @@
 
 import ExcelJS from 'exceljs'
 import { saveAs } from 'file-saver'
-import type { Task, Dependency, ProjectLine, TaskCustomField } from '@/types'
+import type { Task, Dependency, ProjectLine, TaskCustomField, PlanBaseline } from '@/types'
 import { prepareTaskAttributeTransfer, TASK_FIELDS_SHEET } from '../taskAttributeTransfer'
 import { CUSTOM_FIELDS_SHEET, customFieldExportColumns } from '../taskCustomFields'
-import { computeTaskStatus, STATUS_META } from '@/components/GanttChart/GanttChart'
+import { computeTaskStatus, STATUS_META } from '@/lib/taskStatus'
 import { formatMinDuration, MIN_PER_DAY, toDateTimeStr } from '@/lib/clientTime'
 
-function diffMinsRaw(a: string, b: string): number {
-  return Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60_000)
-}
+import { baselineVariance, formatBaselineDuration } from '../planBaseline'
 
 // 单元格 datetime 显示：'YYYY-MM-DD HH:mm'，无时间则只显示日期
 function fmtCellDt(v: string | null | undefined): string {
@@ -26,27 +24,15 @@ function buildStatusText(
   statusDate: Date | null,
   allTasks: Task[],
   deps: Dependency[],
-  prevTaskIds?: Set<string>,
+  planBaseline?: PlanBaseline | null,
   seqMap?: Map<string, number>,
-  hasPreviousStatusVersion = !!prevTaskIds && prevTaskIds.size > 0,
+  isMinute = false,
 ): string {
-  const { status: st, reason } = computeTaskStatus(t, statusDate, {
-    allTasks, deps, prevTaskIds, seqMap, hasPreviousStatusVersion,
-  })
-  const baseLabel = STATUS_META[st]?.label ?? st
-  const isNewTask = hasPreviousStatusVersion && !!prevTaskIds && !prevTaskIds.has(t.id)
-  const label = (isNewTask && (st === 'notstarted' || st === 'started' || st === 'completed'))
-    ? `新任务，${baseLabel}`
-    : baseLabel
-  const b = t.baseline_end_date ? String(t.baseline_end_date) : null
-  const e = t.end_date ? String(t.end_date) : null
-  let delta = ''
-  if (b && e) {
-    const mins = diffMinsRaw(b, e)
-    if (mins !== 0) delta = ` ${formatMinDuration(mins, { signed: true })}`
-  }
-  const reasonSuffix = reason ? `（${reason}）` : ''
-  return `${label}${delta}${reasonSuffix}`
+  const { status, reason } = computeTaskStatus(t, statusDate, { allTasks, deps, planBaseline, seqMap, isMinute })
+  const variance = baselineVariance(t, planBaseline)
+  const prefix = planBaseline && !variance ? '新任务，' : ''
+  const delta = variance?.finish ? ` ${formatBaselineDuration(variance.finish, isMinute, true)}` : ''
+  return `${prefix}${STATUS_META[status].label}${delta}${reason ? `（${reason}）` : ''}`
 }
 
 const DEP_TYPE_LABELS: Record<number, string> = { 0: 'SS', 1: 'SF', 2: 'FS', 3: 'FF' }
@@ -141,7 +127,12 @@ const COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: '项目边界', key: 'project_boundary', width: 10 },
   { header: '状态',     key: 'status',    width: 10 },
   { header: '截止日期', key: 'deadline',  width: 13 },
-  { header: '基线结束', key: 'baseline_end_date', width: 13 },
+  { header: '基线开始', key: 'baseline_start_date', width: 20 },
+  { header: '基线结束', key: 'baseline_end_date', width: 20 },
+  { header: '基线工期', key: 'baseline_duration', width: 16 },
+  { header: '基线开始偏差', key: 'baseline_start_delta', width: 16 },
+  { header: '基线完成偏差', key: 'baseline_finish_delta', width: 16 },
+  { header: '基线工期偏差', key: 'baseline_duration_delta', width: 16 },
   { header: '备注',     key: 'note',      width: 22 },
 ]
 
@@ -175,12 +166,13 @@ function buildRowData(
   parentCodeMap: Map<string, string>,
   allTasks: Task[],
   statusDate: Date | null,
-  prevTaskIds?: Set<string>,
+  planBaseline?: PlanBaseline | null,
   seqMap?: Map<string, number>,
   isMinute: boolean = false,
-  hasPreviousStatusVersion: boolean = !!prevTaskIds && prevTaskIds.size > 0,
 ) {
   const t = ft.task
+  const baseline = planBaseline?.tasks.find(b => b.id === t.id)
+  const variance = baselineVariance(t, planBaseline)
   return {
     task_code: t.task_code,
     level: ft.level,
@@ -201,9 +193,14 @@ function buildRowData(
     rollup: t.rollup ? '是' : '否',
     inactive: t.inactive ? '是' : '否',
     project_boundary: t.project_boundary ?? '',
-    status: buildStatusText(t, statusDate, allTasks, deps, prevTaskIds, seqMap, hasPreviousStatusVersion),
+    status: buildStatusText(t, statusDate, allTasks, deps, planBaseline, seqMap, isMinute),
     deadline: fmtCellDt(t.deadline),
-    baseline_end_date: fmtCellDt(t.baseline_end_date),
+    baseline_start_date: fmtCellDt(baseline?.start_date),
+    baseline_end_date: fmtCellDt(baseline?.end_date),
+    baseline_duration: formatBaselineDuration(baseline?.duration ?? null, isMinute),
+    baseline_start_delta: formatBaselineDuration(variance?.start ?? null, isMinute, true),
+    baseline_finish_delta: formatBaselineDuration(variance?.finish ?? null, isMinute, true),
+    baseline_duration_delta: formatBaselineDuration(variance?.duration ?? null, isMinute, true),
     note: t.note ?? '',
   }
 }
@@ -255,10 +252,9 @@ function populateSheet(
   parentCodeMap: Map<string, string>,
   allTasks: Task[],
   statusDate: Date | null,
-  prevTaskIds?: Set<string>,
+  planBaseline?: PlanBaseline | null,
   seqMap?: Map<string, number>,
   isMinute: boolean = false,
-  hasPreviousStatusVersion: boolean = !!prevTaskIds && prevTaskIds.size > 0,
   customFields: TaskCustomField[] = [],
 ) {
   const customColumns = customFieldExportColumns(customFields)
@@ -268,7 +264,7 @@ function populateSheet(
   styleHeaderRow(ws)
 
   for (const ft of flatTasks) {
-    const data = buildRowData(ft, deps, codeMap, parentCodeMap, allTasks, statusDate, prevTaskIds, seqMap, isMinute, hasPreviousStatusVersion)
+    const data = buildRowData(ft, deps, codeMap, parentCodeMap, allTasks, statusDate, planBaseline, seqMap, isMinute)
     const row = ws.addRow({ ...data, ...Object.fromEntries(customColumns.map(c => [c.key, ft.task.custom_values?.[c.field.id] ?? ''])) })
     styleDataRow(ws, row.number, summaryIds.has(ft.task.id), ft.level)
   }
@@ -309,8 +305,7 @@ export async function exportToExcel(
   statusDate?: string | null,
   projectLines?: ProjectLine[],
   options?: {
-    prevTaskIds?: Set<string>       // 上期状态日期快照存在的任务 ID；缺失则视为"新任务"
-    prevEndMap?: Map<string, string> // 上期快照的 end_date 映射；覆盖 baseline 用
+    planBaseline?: PlanBaseline | null
     isMinute?: boolean
     customFields?: TaskCustomField[]
   },
@@ -319,13 +314,7 @@ export async function exportToExcel(
   const transfer = prepareTaskAttributeTransfer(tasks.filter(t => !t.is_deleted), options?.customFields)
   const activeTasks = transfer.tasks
   if (transfer.fields.length > 16_000) throw new Error('任务属性列超过 Excel 上限，请分批导出')
-  // 用上期快照覆盖 baseline_end_date，保证 computeTaskStatus 的上游检测正确
-  const tasksWithBaseline = options?.prevEndMap && options.prevEndMap.size > 0
-    ? activeTasks.map(t => {
-        const be = options.prevEndMap!.get(t.id)
-        return be ? { ...t, baseline_end_date: be } : t
-      })
-    : activeTasks
+  const tasksWithBaseline = activeTasks
   const allFlat = flattenTasks(tasksWithBaseline)
 
   const codeMap = new Map<string, string>()
@@ -371,11 +360,10 @@ export async function exportToExcel(
   const statusDateLabel = normalizedStatusDate
     ? (isMinute ? normalizedStatusDate.slice(0, 16).replace('T', ' ') : normalizedStatusDate.slice(0, 10))
     : ''
-  const hasPreviousStatusVersion = !!options?.prevEndMap && options.prevEndMap.size > 0
 
   // ── Main sheet: all tasks ──────────────────────────────────────────
   const wsMain = wb.addWorksheet('任务')
-  populateSheet(wsMain, allFlat, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.prevTaskIds, seqMap, isMinute, hasPreviousStatusVersion, transfer.fields)
+  populateSheet(wsMain, allFlat, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.planBaseline, seqMap, isMinute, transfer.fields)
 
   // ── Per-assignee sheets ────────────────────────────────────────────
   const assignees = new Set<string>()
@@ -389,7 +377,7 @@ export async function exportToExcel(
     let sheetName = baseName, suffix = 2
     while (wb.getWorksheet(sheetName) || sheetName === TASK_FIELDS_SHEET || sheetName === CUSTOM_FIELDS_SHEET || sheetName === '项目设置') sheetName = `${baseName} ${suffix++}`
     const ws = wb.addWorksheet(sheetName)
-    populateSheet(ws, filtered, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.prevTaskIds, seqMap, isMinute, hasPreviousStatusVersion, transfer.fields)
+    populateSheet(ws, filtered, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.planBaseline, seqMap, isMinute, transfer.fields)
   }
 
   if (transfer.fields.length) {

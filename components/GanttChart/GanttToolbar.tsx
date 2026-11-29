@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react'
 import { useStore } from 'react-redux'
 import type { RootState } from '@/store'
-import { undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, cancelDraftSave, reconcileDraft, snapshotDraft, draftsEqual, resetDraft, labelDraftStep, linesEqual, hasDraftChanges } from '@/store/draftHistory'
+import { undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, cancelDraftSave, reconcileDraft, snapshotDraft, draftsEqual, resetDraft, labelDraftStep, flushDraftStep, linesEqual, hasDraftChanges } from '@/store/draftHistory'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import {
   copyTasks, addTasks, deleteTasks, updateTasks, addDependency, removeDependency,
@@ -26,6 +26,7 @@ import TaskRepairPanel from './TaskRepairPanel'
 import SaveConflictDialog from './SaveConflictDialog'
 import SaveStartAlignmentDialog from './SaveStartAlignmentDialog'
 import ScheduleIssuesPanel from './ScheduleIssuesPanel'
+import BaselineComparisonPanel from './BaselineComparisonPanel'
 import { baselinesEqual } from '@/lib/planBaseline'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
 import { addMinutesStr, toDateTimeStr } from '@/lib/clientTime'
@@ -37,6 +38,7 @@ import { parseExcelFile, validateImportData, type ImportTask, type ImportDep, ty
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
 import type { OptionalCol, IndicatorsConfig } from './GanttChart'
 import VersionPanel from './VersionPanel'
+import TaskBaselineSummary from './TaskBaselineSummary'
 import RetroLogPanel from './RetroLogPanel'
 import { diffSnapshots, type SnapshotTask, type DiffItem } from '@/lib/versionDiff'
 import { runFullCascade } from '@/lib/clientScheduling'
@@ -250,11 +252,6 @@ export default function GanttToolbar({
   const versionLabel = useCallback((v: { name?: string | null; status_date?: string | null; version_number: number }) => (
     v.name || formatStatusDate(v.status_date) || `快照 #${v.version_number}`
   ), [formatStatusDate])
-  const snapshotEndForBaseline = useCallback((value?: string | null) => {
-    const dt = toDateTimeStr(value ?? null)
-    if (!dt) return null
-    return isMinute ? dt : dt.slice(0, 10)
-  }, [isMinute])
   const statusDateRange = React.useMemo(() => {
     if (!isMinute) return { min: undefined, max: undefined }
     const firstTask = getFlatOrder(tasks).find(t => t.start_date)
@@ -279,6 +276,7 @@ export default function GanttToolbar({
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [taskRepairOpen, setTaskRepairOpen] = useState(false)
   const [scheduleIssuesOpen, setScheduleIssuesOpen] = useState(false)
+  const [baselinePanelOpen, setBaselinePanelOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [versionPanelOpen, setVersionPanelOpen] = useState(false)
   const [retroLogOpen, setRetroLogOpen] = useState(false)
@@ -309,6 +307,7 @@ export default function GanttToolbar({
           lines: d.value.snapshot.lines,
           planningStatus: normalizePlanningStatus(d.value.snapshot.planning_status),
           customFields: d.value.snapshot.custom_fields,
+          planBaseline: d.value.snapshot.plan_baseline ?? null,
           versionId: v.id,
           versionName: versionLabel(v),
         }))
@@ -454,31 +453,14 @@ export default function GanttToolbar({
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [dependencyReasons, setDependencyReasons] = useState<Record<string, string>>({})
 
-  // 对比模式：仅以"上一次状态日期快照"作为基准条覆盖在当前主视图下方。
-  // 不再切换主视图——查看历史版本请使用版本面板中的"查看"按钮。
-  const handleToggleCompareLock = useCallback(async () => {
-    if (comparison) {
-      dispatch(clearComparison())
-      return
-    }
-    const snapshots = versions.filter(v => !v.is_autosave && v.status_date)
-    if (snapshots.length === 0) {
-      alert('还没有带状态日期的快照可供对比')
-      return
-    }
-    const baseline = snapshots.length >= 2 ? snapshots[1] : snapshots[0]
-    try {
-      const r = await authFetch(`/api/versions/${projectId}?id=${baseline.id}`)
-      const d = await r.json()
-      if (d.ok && d.value?.snapshot?.tasks) {
-        dispatch(setComparison({
-          tasks: d.value.snapshot.tasks,
-          versionName: versionLabel(baseline),
-        }))
-      }
-      onShowComparison?.()
-    } catch { /* ignore */ }
-  }, [comparison, versions, projectId, dispatch, onShowComparison, versionLabel])
+  // 默认对比固定基线，历史版本仍可由版本面板显式选择。
+  const handleToggleCompareLock = useCallback(() => {
+    dispatch(clearComparison())
+    dispatch(clearDiffFilter())
+    if (!currentProject?.plan_baseline) { setBaselinePanelOpen(true); return }
+    if (showComparison && !comparison) onToggleComparison?.()
+    else onShowComparison?.()
+  }, [comparison, currentProject?.plan_baseline, dispatch, showComparison, onToggleComparison, onShowComparison])
   // 区分主动/被动变更：
   // - 添加/删除 → 主动
   // - 添加/删除 → 主动
@@ -649,41 +631,14 @@ export default function GanttToolbar({
     return () => window.removeEventListener('mousedown', close)
   }, [importDropdown])
 
-  // 加载上期状态日期快照（用于导出时识别新任务 + 延期归因）
-  const [prevSnapshotMap, setPrevSnapshotMap] = useState<{ ids: Set<string>; ends: Map<string, string> }>({ ids: new Set(), ends: new Map() })
-  useEffect(() => {
-    const snapshots = versions.filter(v => !v.is_autosave && v.status_date)
-    const baseline = snapshots.length >= 2 ? snapshots[1] : snapshots[0]
-    if (!baseline) { setPrevSnapshotMap({ ids: new Set(), ends: new Map() }); return }
-    let cancelled = false
-    authFetch(`/api/versions/${projectId}?id=${baseline.id}`)
-      .then(r => r.json())
-      .then(d => {
-        if (cancelled) return
-        if (d.ok && Array.isArray(d.value?.snapshot?.tasks)) {
-          const ids = new Set<string>()
-          const ends = new Map<string, string>()
-          for (const t of d.value.snapshot.tasks as { id: string; end_date: string | null }[]) {
-            ids.add(t.id)
-            const end = snapshotEndForBaseline(t.end_date)
-            if (end) ends.set(t.id, end)
-          }
-          setPrevSnapshotMap({ ids, ends })
-        }
-      })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [projectId, versions, snapshotEndForBaseline])
-
   const handleExportExcel = useCallback(() => {
     exportToExcel(tasks, dependencies, currentProject?.name ?? '甘特图', currentProject?.status_date, projectLines, {
-      prevTaskIds: prevSnapshotMap.ids,
-      prevEndMap: prevSnapshotMap.ends,
+      planBaseline: currentProject?.plan_baseline,
       isMinute,
       customFields: currentProject?.custom_fields,
     })
     setExportDropdown(false)
-  }, [tasks, dependencies, currentProject, projectLines, prevSnapshotMap, isMinute])
+  }, [tasks, dependencies, currentProject, projectLines, isMinute])
 
   const handleExportJpeg = useCallback(async () => {
     setExportDropdown(false)
@@ -1309,6 +1264,8 @@ export default function GanttToolbar({
 
   // 草稿态直接保存；稳定态经审核后保存，并创建版本快照。
   const handleConfirmChanges = useCallback(async () => {
+    dispatch(flushDraftStep())
+    if (reduxStore.getState().draft.pendingScheduleEdit) return
     let sd = toDateTimeStr(currentProject?.status_date ?? null)
     const createVersion = normalizePlanningStatus(currentProject?.planning_status) === 'stable'
     if (readOnly || (createVersion && !sd) || statusDateSaving || !allReasonsFilled) return
@@ -1363,23 +1320,9 @@ export default function GanttToolbar({
       const saveBaseCustomFields = persisted.customFields ?? []
       const saveBaseLines = persisted.lines ?? []
 
-      // 1. 重算 percent_done + baseline_end_date（基于上一版本快照）
-      const prevEndByTaskId = new Map<string, string | null>()
-      const prevVersion = versions[0]
-      if (createVersion && prevVersion) {
-        try {
-          const r = await authFetch(`/api/versions/${projectId}?id=${prevVersion.id}`)
-          const d = await r.json()
-          if (d.ok && Array.isArray(d.value?.snapshot?.tasks)) {
-            for (const pt of d.value.snapshot.tasks as { id: string; end_date: string | null }[]) {
-              prevEndByTaskId.set(pt.id, snapshotEndForBaseline(pt.end_date))
-            }
-          }
-        } catch { /* ignore, 退化为当前 end */ }
-      }
+      // 版本只更新参考进度；固定基线仅在用户显式设置时改变。
       const versionTasks = (list: Task[], statusDate: string | null) => createVersion && statusDate ? list.map(t =>
-        t.start_date && t.end_date ? { ...t, percent_done: calcPercent(t, new Date(statusDate)),
-          baseline_end_date: prevEndByTaskId.get(t.id) ?? snapshotEndForBaseline(t.end_date) } : t) : list
+        t.start_date && t.end_date ? { ...t, percent_done: calcPercent(t, new Date(statusDate)) } : t) : list
       let finalTasks = versionTasks(submittedTasks, sd)
       const expectedPlan: SaveBaseline = { tasks: finalTasks, dependencies: submittedDeps, lines: submittedLines,
         statusDate: sd, planningStatus: submittedPlanningStatus, customFields: submittedCustomFields, planBaseline: submittedPlanBaseline }
@@ -1631,11 +1574,12 @@ export default function GanttToolbar({
   }, [currentProject, statusDateSaving, dispatch, projectId, tasks, dependencies,
       changeDiffs, versions, reasons, dependencyReasons, allReasonsFilled, requiredReasonCodes, passiveReasonMap,
       baselineTasks, baselineDeps, baselineStatusDate, baselinePlanningStatus, saveIncomplete, readPersistedState, reduxStore,
-      snapshotEndForBaseline, baselineLines, baselineCustomFields, savedPlanBaseline, customFieldsChanged, customFieldsReason, readOnly, history.uncertain])
+      baselineLines, baselineCustomFields, savedPlanBaseline, customFieldsChanged, customFieldsReason, readOnly, history.uncertain])
 
   const requestSave = useCallback((preserveReasons = false) => {
+    dispatch(flushDraftStep())
     const state = reduxStore.getState()
-    if (readOnly || state.tasks.viewSnapshot || state.draft.saving || statusDateSaving) return
+    if (readOnly || state.tasks.viewSnapshot || state.draft.saving || state.draft.pendingScheduleEdit || statusDateSaving) return
     if (findPlanScheduleConflicts(state.tasks.tasks, state.tasks.dependencies).length) {
       setScheduleIssuesOpen(true); return
     }
@@ -1649,7 +1593,7 @@ export default function GanttToolbar({
       if (preserveReasons) setReviewOpen(true)
       else openReview()
     } else void handleConfirmChanges()
-  }, [reduxStore, readOnly, statusDateSaving, isMinute, openReview, handleConfirmChanges])
+  }, [dispatch, reduxStore, readOnly, statusDateSaving, isMinute, openReview, handleConfirmChanges])
 
   const confirmStartAlignment = useCallback(() => {
     if (!startAlignment || readOnly || reduxStore.getState().draft.saving) return
@@ -1806,6 +1750,9 @@ export default function GanttToolbar({
           <button className="text-blue-600 hover:underline" onClick={() => dispatch(setSelectedIds([]))}>清除选择</button>
         </div>}
         <button type="button" onClick={() => setScheduleIssuesOpen(true)} className="h-8 whitespace-nowrap rounded border border-gray-300 bg-white px-2.5 text-[13px] text-gray-700 hover:bg-gray-50">排程检查</button>
+        <button type="button" disabled={!!viewSnapshot} onClick={() => setBaselinePanelOpen(true)}
+          title={viewSnapshot ? '返回当前计划后对比固定基线' : '设定基线，对比任务开始时间、完成时间和工期'}
+          className="h-8 whitespace-nowrap rounded border border-blue-300 bg-white px-2.5 text-[13px] text-blue-700 hover:bg-blue-50 disabled:opacity-40">任务基线</button>
         {onToggleTrace && <button type="button" aria-expanded={traceOpen} aria-controls="dependency-trace-panel" onClick={onToggleTrace}
           title="Dependency Tracer：查看并逐级跟踪当前任务的前置与后续依赖"
           className={`h-8 whitespace-nowrap rounded border px-2.5 text-[13px] ${traceOpen ? 'border-violet-300 bg-violet-50 text-violet-700' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>依赖跟踪</button>}
@@ -1817,7 +1764,7 @@ export default function GanttToolbar({
           title="优先按有效前置依赖修复；没有有效前置的历史开始日期保持不变" onClick={() => setTaskRepairOpen(true)}
           className="h-8 whitespace-nowrap rounded border border-blue-300 bg-white px-2.5 text-[13px] text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40">修复排程</button>}
         {onToggleImpact && <button type="button" aria-expanded={impactOpen} aria-controls="schedule-impact-panel" onClick={onToggleImpact}
-          className={`h-8 whitespace-nowrap rounded border px-2.5 text-[13px] ${impactOpen ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>影响预览</button>}
+          className={`h-8 whitespace-nowrap rounded border px-2.5 text-[13px] ${impactOpen ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`} title="按顺序查看任务和依赖修改及固定基线偏差">变更跟踪</button>}
         {!viewSnapshot && currentProject?.plan_baseline && <button type="button" aria-label="显示固定基线" title={`固定基线：${currentProject.plan_baseline.sourceVersionName}；偏差列始终以此为准`}
           className="h-8 max-w-56 truncate rounded border border-blue-200 bg-blue-50 px-2 text-xs text-blue-800"
           onClick={() => { dispatch(clearComparison()); if (!showComparison || comparison) onShowComparison?.(); else onToggleComparison?.() }}>
@@ -1923,7 +1870,7 @@ export default function GanttToolbar({
               )}
               <button
                 onClick={handleToggleCompareLock}
-                title={comparison ? `退出对比模式（当前对比：${comparison.versionName}）` : '进入对比模式，默认对比最近 2 次状态日期快照；可在历史版本面板切换对比目标'}
+                title={comparison ? `切换到固定基线（当前对比：${comparison.versionName}）` : '将当前计划的开始、完成和工期与固定基线比较'}
                 className={`inline-flex items-center gap-1 px-2.5 h-8 rounded border text-[13px] font-medium transition-colors
                   ${comparison
                     ? 'border-orange-500 text-orange-700 bg-orange-50 hover:bg-orange-100 cursor-pointer'
@@ -1933,7 +1880,7 @@ export default function GanttToolbar({
                   <path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z" strokeLinecap="round" strokeLinejoin="round"/>
                   <circle cx="8" cy="8" r="2.5"/>
                 </svg>
-                {comparison ? '退出对比' : '对比模式'}
+                {showComparison && !comparison ? '退出基线对比' : '基线对比'}
               </button>
               <div ref={viewVersionRef} className="relative">
                 <button
@@ -2227,6 +2174,15 @@ export default function GanttToolbar({
 
       {attributeViewTask && <TaskCustomFieldsPanel task={attributeViewTask} fields={taskCustomFields(attributeViewTask, viewSnapshot?.customFields ?? currentProject?.custom_fields)} onClose={() => setAttributeViewTask(null)} />}
       {bulkEditOpen && !readOnly && <BulkEditPanel onClose={() => setBulkEditOpen(false)} />}
+      {baselinePanelOpen && !viewSnapshot && <BaselineComparisonPanel projectId={projectId} versions={versions} tasks={getFlatOrder(tasks.filter(t => !t.is_deleted))}
+        isMinute={isMinute} readOnly={readOnly} onClose={() => setBaselinePanelOpen(false)}
+        onLocate={id => { dispatch(setSelectedIds([id])); onSearchChange(''); onDateFilterChange(null); onFocusTask(); setBaselinePanelOpen(false) }}
+        onShowChart={() => {
+          dispatch(clearComparison()); dispatch(clearDiffFilter()); onShowComparison?.()
+          onVisibleColsChange?.([...new Set<OptionalCol>([...(visibleCols ?? []), 'start', 'end', 'duration', 'baselineStart', 'baselineFinish', 'baselineDuration'])])
+          onTimelineNavigate?.(selectedIds.length ? 'selection' : 'all')
+          setBaselinePanelOpen(false)
+        }} />}
       {taskRepairOpen && !readOnly && <TaskRepairPanel tasks={getFlatOrder(tasks.filter(task => !task.is_deleted))} onClose={() => setTaskRepairOpen(false)} />}
       {scheduleIssuesOpen && <ScheduleIssuesPanel tasks={viewSnapshot?.tasks ?? tasks} dependencies={viewSnapshot?.dependencies ?? dependencies} projectFinish={viewSnapshot ? null : currentProject?.end_date}
         isMinute={isMinute}
@@ -2287,7 +2243,7 @@ export default function GanttToolbar({
             {/* Diff list */}
             <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2 min-h-0">
               <div className="text-xs text-gray-500">
-                {reasonsRequired ? '稳定态：主动变更、手动任务和依赖变更需填写原因。' : '草稿态：原因可选填，只保存当前计划，不生成历史版本。'}
+                {reasonsRequired ? '稳定态：逐项审阅任务和依赖修改，主动变更、手动任务和依赖变更需填写原因。确认后保存整个排程及其联动结果，固定基线保持独立。' : '草稿态：原因可选填，只保存当前计划，不生成历史版本。'}
               </div>
               {planBaselineChanged && <div className="rounded border border-blue-200 bg-blue-50 p-3 text-sm">固定基线：{savedPlanBaseline?.sourceVersionName ?? '未设置'} → {currentProject?.plan_baseline?.sourceVersionName}<br />原因：{currentProject?.plan_baseline?.reason}</div>}
               {planningStatusChanged && <div className="rounded border border-blue-200 bg-blue-50 p-3 text-sm">
@@ -2348,7 +2304,9 @@ export default function GanttToolbar({
                       ))}
                     </div>
                   )}
-                  <div className="mt-2">
+                  <div className="mt-2 space-y-2">
+                    {d.task_id && <p className="break-all text-[10px] text-gray-500">UID：{d.task_id}</p>}
+                    <TaskBaselineSummary task={d.type === 'removed' ? undefined : tasks.find(t => d.task_id ? t.id === d.task_id : t.task_code === d.task_code)} baseline={currentProject?.plan_baseline} isMinute={isMinute} />
                     {requiredReasonCodes.has(d.task_code) ? (
                       <textarea
                         aria-label={`任务 ${d.task_code} 的变更原因`}

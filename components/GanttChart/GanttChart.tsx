@@ -21,7 +21,6 @@ import { authFetch } from '@/lib/client/authFetch'
 import {
   runFullCascade,
   rollupSummaryTasks,
-  findUpperConstraintViolations,
   snapTaskUpdatesToDayLevel,
   wouldCreateCycle,
 } from '@/lib/clientScheduling'
@@ -36,7 +35,7 @@ import { buildBulkEdit } from '@/lib/clientBulkEdit'
 import { cascadeDragSuccessors } from '@/lib/clientDragScheduling'
 import { applyGridFillDown, applyGridPaste, gridCellEditable, gridSelectionRect, serializeClipboardGrid } from '@/lib/clientGridEdit'
 import { analyzeSchedule } from '@/lib/scheduleAnalysis'
-import { baselineVariance } from '@/lib/planBaseline'
+import { taskScheduleVariance, formatBaselineDuration } from '@/lib/planBaseline'
 import type { ChartViewState } from '@/lib/clientViewState'
 import { taskMatchesDateRange, type TaskDateRange } from '@/lib/taskDateFilter'
 import type { TraceHighlight } from '@/lib/dependencyTrace'
@@ -74,182 +73,7 @@ const MIN_NAME_W   = 60
 // 限制类型 & 状态候选值
 export { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE, CONSTRAINT_NEEDS_DATE } from './constants'
 import { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE } from './constants'
-export type AutoStatus = 'notstarted' | 'normal' | 'started' | 'completed' | 'ahead' | 'late' | 'pushed'
-export const STATUS_META: Record<AutoStatus, { label: string; color: string }> = {
-  notstarted: { label: '未开始',   color: '#6b7280' },
-  normal:     { label: '正常',     color: '#16a34a' },
-  started:    { label: '进行中',   color: '#2563eb' },
-  completed:  { label: '已完成',   color: '#16a34a' },
-  ahead:      { label: '提前完成', color: '#059669' },
-  pushed:     { label: '受影响',   color: '#f59e0b' },
-  late:       { label: '延期',     color: '#dc2626' },
-}
-
-// 内部辅助：判断任务当前 end_date 是否相对上期基线被延长（分钟级比较）
-function isEndExtended(t: Pick<Task, 'end_date' | 'baseline_end_date'>): boolean {
-  const b = t.baseline_end_date ? String(t.baseline_end_date) : null
-  const e = t.end_date ? String(t.end_date) : null
-  return !!(b && e && e > b)
-}
-
-export function computeTaskStatus(
-  t: Task,
-  statusDate: Date | null,
-  ctx?: {
-    allTasks: Task[]
-    deps: { from_task_id: string; to_task_id: string; active?: boolean; lag?: number }[]
-    prevTaskIds?: Set<string>  // 上期快照存在的任务 ID 集合，用于识别"新增任务"
-    seqMap?: Map<string, number>  // 左列"编号"的 DFS 序号映射，用于归因显示
-    isMinute?: boolean  // 项目粒度，影响归因里 duration 文字单位
-    hasPreviousStatusVersion?: boolean
-  },
-): { status: AutoStatus; reason: string } {
-  const dayOnly = ctx?.isMinute === false
-  const baseline = t.baseline_end_date ? String(t.baseline_end_date) : null
-  const curEnd   = t.end_date ? String(t.end_date) : null
-  const ref      = statusDate ?? new Date()
-  const timePct  = timeBasedPercent(t, ref)
-  if (ctx?.hasPreviousStatusVersion === false) {
-    return timePct > 0 || (t.percent_done ?? 0) > 0
-      ? { status: 'normal', reason: '' }
-      : { status: 'notstarted', reason: '' }
-  }
-  if (timePct >= 100 || (t.percent_done ?? 0) >= 100) {
-    if (baseline && curEnd && curEnd < baseline) return { status: 'ahead', reason: '实际完成早于基线' }
-    return { status: 'completed', reason: '' }
-  }
-  if (isEndExtended(t)) {
-    // 归因：
-    // 1. 沿依赖链递归向上，找出所有"根源"延期任务（自身被延长的最上游祖先）
-    // 2. 未开工 + 有上游原因 → pushed（受影响）
-    // 3. 已开工 + 有上游原因 → late（延期），原因含上游来源
-    // 4. 未开工 + 无上游检测到 → pushed，原因兜底为"受上游任务影响"
-    // 5. 已开工 + 无上游 → late，原因=自身工期延长
-    const started = !!(t.start_date && new Date(t.start_date) <= ref)
-    if (ctx) {
-      const byId = new Map(ctx.allTasks.map(x => [x.id, x] as const))
-      const childrenOf = new Map<string, Task[]>()
-      for (const x of ctx.allTasks) {
-        if (!x.parent_id) continue
-        if (!childrenOf.has(x.parent_id)) childrenOf.set(x.parent_id, [])
-        childrenOf.get(x.parent_id)!.push(x)
-      }
-      const prevIds = ctx.prevTaskIds
-      const isNew = (id: string) => !!prevIds && !prevIds.has(id)
-      const isDelaySource = (p: Task) => isEndExtended(p) || isNew(p.id)
-      // 影响工期（分钟）：延期任务 = end - baseline；新增任务 = 自身 duration
-      const endDeltaMins = (tk: Task): number => {
-        if (!tk.baseline_end_date || !tk.end_date) return 0
-        return Math.round((new Date(tk.end_date).getTime() - new Date(tk.baseline_end_date).getTime()) / 60_000)
-      }
-      const impactOf = (p: Task): number => isNew(p.id) ? (p.duration ?? 0) : endDeltaMins(p)
-
-      // 编号显示优先用左列 seq（可视位置）；没传 seqMap 时 fallback 到 task_code
-      const displayCode = (p: Task): string => {
-        const seq = ctx.seqMap?.get(p.id)
-        return seq != null ? String(seq) : p.task_code
-      }
-
-      type Root = { name: string; code: string; kind: 'extended' | 'new'; impact: number }
-      const rootsMap = new Map<string, Root>()
-      const walkedUp = new Set<string>()
-      const walkUp = (id: string) => {
-        if (walkedUp.has(id)) return
-        walkedUp.add(id)
-        const inDeps = ctx.deps.filter(d => d.to_task_id === id && d.active !== false)
-        for (const d of inDeps) {
-          const p = byId.get(d.from_task_id)
-          if (!p) continue
-          if (isDelaySource(p)) {
-            rootsMap.set(p.id, {
-              name: p.name,
-              code: displayCode(p),
-              kind: isNew(p.id) ? 'new' : 'extended',
-              impact: impactOf(p),
-            })
-          }
-          walkUp(p.id)
-        }
-      }
-      // 对当前任务自身走一次依赖链；若是汇总任务，再向下对每个后代都走一次
-      walkUp(t.id)
-      const walkedDown = new Set<string>()
-      const walkDown = (id: string) => {
-        if (walkedDown.has(id)) return
-        walkedDown.add(id)
-        const kids = childrenOf.get(id) ?? []
-        for (const c of kids) {
-          // 后代自身若是延期根源，也直接记入（支持"汇总任务下直接延期的子任务"这种场景）
-          if (isDelaySource(c)) {
-            rootsMap.set(c.id, {
-              name: c.name,
-              code: displayCode(c),
-              kind: isNew(c.id) ? 'new' : 'extended',
-              impact: impactOf(c),
-            })
-          }
-          walkUp(c.id)
-          walkDown(c.id)
-        }
-      }
-      walkDown(t.id)
-
-      // 过滤"真正根源"：没有更上游依赖的根源节点
-      const trueRoots: Root[] = Array.from(rootsMap.entries()).filter(([id]) => {
-        const check = new Set<string>()
-        let hasUpstreamRoot = false
-        const dfs = (curId: string) => {
-          if (check.has(curId) || hasUpstreamRoot) return
-          check.add(curId)
-          const inDeps = ctx.deps.filter(d => d.to_task_id === curId && d.active !== false)
-          for (const d of inDeps) {
-            const p = byId.get(d.from_task_id)
-            if (!p) continue
-            if (rootsMap.has(p.id)) { hasUpstreamRoot = true; return }
-            dfs(p.id)
-          }
-        }
-        dfs(id)
-        return !hasUpstreamRoot
-      }).map(([, v]) => v)
-
-      const lagPredDeps = ctx.deps.filter(d =>
-        d.to_task_id === t.id
-        && d.active !== false
-        && (d.lag ?? 0) > 0
-      )
-
-      if (trueRoots.length > 0 || lagPredDeps.length > 0) {
-        const reasonParts: string[] = []
-        if (trueRoots.length > 0) {
-          // 按影响工期从大到小排，只取最大的一个
-          trueRoots.sort((a, b) => b.impact - a.impact)
-          const top = trueRoots[0]
-          const label = `${top.code} ${top.name}`
-          const impactStr = top.impact !== 0 ? `（${fmtMinDur(top.impact, { signed: true, dayOnly })}）` : ''
-          if (top.kind === 'new') {
-            reasonParts.push(`受新增任务「${label}」插入影响${impactStr}`)
-          } else {
-            reasonParts.push(`受「${label}」任务延期影响${impactStr}`)
-          }
-        }
-        if (lagPredDeps.length > 0) {
-          const top = lagPredDeps.sort((a, b) => (b.lag ?? 0) - (a.lag ?? 0))[0]
-          const p = byId.get(top.from_task_id)
-          const pName = p?.name ?? '?'
-          const pCode = p ? displayCode(p) : ''
-          reasonParts.push(`依赖延迟: ${pCode ? pCode + ' ' : ''}${pName}(lag=${fmtMinDur(top.lag ?? 0, { dayOnly })})`)
-        }
-        if (!started) return { status: 'pushed', reason: reasonParts.join('; ') }
-        return { status: 'late', reason: `${reasonParts.join('; ')}；自身工期也延长` }
-      }
-      if (!started) return { status: 'pushed', reason: '受上游任务影响' }
-    }
-    return { status: 'late', reason: '自身工期延长' }
-  }
-  if (timePct > 0) return { status: 'started', reason: '' }
-  return { status: 'notstarted', reason: '' }
-}
+import { computeTaskStatus, STATUS_META } from '@/lib/taskStatus'
 // Optional column keys (编号 and 任务名称 are always shown)
 export type OptionalCol = 'assignee' | 'pct' | 'duration' | 'start' | 'end' | 'pred' | 'succ' | 'lag' | 'taskType' | 'ctype' | 'cdate' | 'ddate' | 'status' | 'inactive' | 'slack' | 'baselineStart' | 'baselineFinish' | 'baselineDuration'
 export const OPTIONAL_COL_META: { key: OptionalCol; label: string; width: number }[] = [
@@ -496,56 +320,9 @@ export default function GanttChart({
     onStatusDatePreviewChange?.(null)
   }, [discardSignal, onStatusDatePreviewChange])
 
-  // ── 上一次状态日期快照的 end_date（用于状态列比对） ─────────────────────
-  // 取 versions 中"最近的前一次"状态日期快照：默认取第二新的状态版本。
-  // 如果只有一个状态版本，说明没有"上一次状态日期版本"，状态列不做延期对比。
-  const [latestSnapshotEnds, setLatestSnapshotEnds] = useState<Map<string, string>>(new Map())
-  // 上期快照存在的任务 ID 集合（用于检测"本期新增"的任务作为延期根源）
-  const [prevSnapshotTaskIds, setPrevSnapshotTaskIds] = useState<Set<string>>(new Set())
-
-  // 用快照 baseline 批量覆盖所有任务的 baseline_end_date，供 computeTaskStatus 检测上游延期用
-  const tasksWithSnapshotBaseline = useMemo(() => {
-    if (latestSnapshotEnds.size === 0) return tasks
-    return tasks.map(t => {
-      const be = latestSnapshotEnds.get(t.id)
-      return be ? { ...t, baseline_end_date: be } : t
-    })
-  }, [tasks, latestSnapshotEnds])
-  useEffect(() => {
-    const snapshots = versions.filter(v => !v.is_autosave && v.status_date)
-    // 浏览历史版本时：基线 = 被浏览版本之前的那个状态快照
-    // 默认：基线 = 倒数第二个状态快照（首选第二新；若只有一个就用它）
-    let baseline: typeof snapshots[number] | undefined
-    if (viewSnapshot) {
-      const idx = snapshots.findIndex(v => v.id === viewSnapshot.versionId)
-      baseline = idx >= 0 ? snapshots[idx + 1] : undefined
-    } else {
-      baseline = snapshots.length >= 2 ? snapshots[1] : undefined
-    }
-    if (!baseline) {
-      setLatestSnapshotEnds(new Map())
-      setPrevSnapshotTaskIds(new Set())
-      return
-    }
-    let cancelled = false
-    authFetch(`/api/versions/${projectId}?id=${baseline.id}`)
-      .then(r => r.json())
-      .then(d => {
-        if (cancelled) return
-        if (d.ok && Array.isArray(d.value?.snapshot?.tasks)) {
-          const m = new Map<string, string>()
-          const ids = new Set<string>()
-          for (const t of d.value.snapshot.tasks as { id: string; end_date: string | null }[]) {
-            ids.add(t.id)
-            if (t.end_date) m.set(t.id, String(t.end_date).split('T')[0])
-          }
-          setLatestSnapshotEnds(m)
-          setPrevSnapshotTaskIds(ids)
-        }
-      })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [projectId, versions, viewSnapshot])
+  // 固定基线由用户显式设置；保存版本不改变比较基准。
+  const statusBaseline = viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline
+  const baselineTaskMap = useMemo(() => new Map(statusBaseline?.tasks.map(t => [t.id, t]) ?? []), [statusBaseline])
 
   const colW = colWProp ?? DEF_COLW
   const prevColWRef = useRef(colW)
@@ -590,17 +367,17 @@ export default function GanttChart({
 
   // ── 版本对比映射（按 ID 查找对比版本中的任务） ─────────────────────────
   const comparisonMap = useMemo(() => {
-    const source = comparison?.tasks ?? (!viewSnapshot ? currentProject?.plan_baseline?.tasks : undefined) ?? []
+    const source = comparison?.tasks ?? statusBaseline?.tasks ?? []
     return new Map(source.map(t => [t.id, t]))
-  }, [comparison, viewSnapshot, currentProject?.plan_baseline])
+  }, [comparison, statusBaseline])
 
   const analysisTasks = useMemo(() => tasks.map(t => previewMap[t.id] ?? t), [tasks, previewMap])
   const scheduleAnalysis = useMemo(() => analyzeSchedule(analysisTasks, deps, viewSnapshot ? null : currentProject?.end_date), [analysisTasks, deps, viewSnapshot, currentProject?.end_date])
   const varianceMap = useMemo(() => {
-    const baseline = viewSnapshot ? null : currentProject?.plan_baseline
+    const baseline = statusBaseline
     const originals = new Map(baseline?.tasks.map(t => [t.id, t]) ?? [])
-    return new Map(analysisTasks.map(t => [t.id, baseline && originals.has(t.id) ? baselineVariance(t, { ...baseline, tasks: [originals.get(t.id)!] }) : null]))
-  }, [analysisTasks, viewSnapshot, currentProject?.plan_baseline])
+    return new Map(analysisTasks.map(t => [t.id, baseline && originals.has(t.id) ? taskScheduleVariance(t, originals.get(t.id)!) : null]))
+  }, [analysisTasks, statusBaseline])
   const metricValue = useCallback((task: Task, key: string): number | null => {
     if (key === 'slack') return scheduleAnalysis.tasks.get(task.id)?.totalSlack ?? null
     const value = varianceMap.get(task.id)
@@ -608,7 +385,7 @@ export default function GanttChart({
   }, [scheduleAnalysis, varianceMap])
   const metricText = useCallback((task: Task, key: string) => {
     const value = metricValue(task, key)
-    return value == null ? '—' : fmtMinDur(value, { signed: true, dayOnly: !isMinute })
+    return key === 'slack' || isMinute ? value == null ? '—' : fmtMinDur(value, { signed: true, dayOnly: !isMinute }) : formatBaselineDuration(value, isMinute, true)
   }, [metricValue, isMinute])
 
   // 摘要任务集合（有子任务的任务不可直接拖动，日期由子任务决定）
@@ -935,7 +712,8 @@ export default function GanttChart({
       return { origin:o, totalDays:isMinute ? MINUTE_TIMELINE_DAYS : 60 }
     }
     let mn=new Date(9999,0,1), mx=new Date(2000,0,1)
-    tasks.forEach(t=>{
+    const datedTasks = showComparison || diffFilter ? [...tasks, ...comparisonMap.values()] : tasks
+    datedTasks.forEach(t=>{
       if (t.start_date){const d=new Date(t.start_date); if(d<mn)mn=d}
       if (t.end_date)  {const d=new Date(t.end_date);   if(d>mx)mx=d}
     })
@@ -949,7 +727,7 @@ export default function GanttChart({
     }
     const o=sod(mn); o.setDate(o.getDate()-o.getDay()-60)
     return { origin:o, totalDays:diffDays(o, addDays(sod(mx),21)) }
-  }, [tasks, currentProject?.start_date, currentProject?.end_date, isMinute, statusDate])
+  }, [tasks, currentProject?.start_date, currentProject?.end_date, isMinute, statusDate, showComparison, diffFilter, comparisonMap])
 
   // 像素/分钟：colW 是像素/天，1440 分钟/天。分钟级精度由此派生。
   const pxPerMin = colW / 1440
@@ -1070,12 +848,12 @@ export default function GanttChart({
 
     // 列筛选（多列并列）
     const sdForStatus = effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null
-    const byIdForStatus = new Map(tasksWithSnapshotBaseline.map(x => [x.id, x] as const))
-    const hasPreviousStatusVersion = latestSnapshotEnds.size > 0
-    const statusCtx = { allTasks: tasksWithSnapshotBaseline, deps, prevTaskIds: prevSnapshotTaskIds, isMinute, hasPreviousStatusVersion }
+    const byIdForStatus = new Map(tasks.map(x => [x.id, x] as const))
+    const hasBaseline = !!statusBaseline
+    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, isMinute }
     const statusValue = (t: Task): string => {
       const st = computeTaskStatus(byIdForStatus.get(t.id) ?? t, sdForStatus, statusCtx).status
-      const isNewTask = hasPreviousStatusVersion && !prevSnapshotTaskIds.has(t.id)
+      const isNewTask = hasBaseline && !baselineTaskMap.has(t.id)
       if (isNewTask && (st === 'notstarted' || st === 'started' || st === 'completed')) return `new:${st}`
       return st
     }
@@ -1159,7 +937,7 @@ export default function GanttChart({
     }
 
     return rows
-  }, [flatRows, previewMap, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, tasksWithSnapshotBaseline, prevSnapshotTaskIds, latestSnapshotEnds, isMinute, metricText, metricValue, taskById, dependencyIndex])
+  }, [flatRows, previewMap, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
   const rowDropTarget = useCallback((index: number | null) => {
     if (index === null || !displayRows.length) return null
@@ -1914,19 +1692,6 @@ export default function GanttChart({
             }
           }
 
-          const originalById = new Map(tasks.map(t => [t.id, t]))
-          const constraintCheckTasks = (allUpdated.length > 0 ? allUpdated : dirtyList)
-            .filter(t => originalById.get(t.id)?.auto_schedule !== false)
-          const constraintViolations = findUpperConstraintViolations(constraintCheckTasks)
-          if (constraintViolations.length > 0) {
-            const msg = constraintViolations.map(v => {
-              const label = v.constraintType === 'finishnolaterthan' ? '完成' : '开始'
-              return `「${v.taskName}」计划${label} ${v.actualDate.slice(0, 10)} 晚于限制 ${v.constraintDate.slice(0, 10)}`
-            }).join('\n')
-            const ok = window.confirm(`${msg}\n\n确定 = 继续保存本次拖动\n取消 = 撤销本次拖动`)
-            if (!ok) return
-          }
-
           // All linked changes from this gesture form one undo step.
           dispatch(labelDraftStep({ label: drag.mode === 'move' ? '移动任务' : '调整任务工期',
             directTaskIds: drag.mode === 'move' ? [...taskBranchIds(tasks, selectedIds.includes(drag.taskId) ? selectedIds : [drag.taskId])] : [drag.taskId] }))
@@ -2676,12 +2441,12 @@ export default function GanttChart({
     const pred = (t: Task) => (dependencyIndex.incoming.get(t.id)?.length ?? 0) > 0 ? '有' : '无'
     const succ = (t: Task) => (dependencyIndex.outgoing.get(t.id)?.length ?? 0) > 0 ? '有' : '无'
     const sdForStatus = effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null
-    const byIdForStatus = new Map(tasksWithSnapshotBaseline.map(x => [x.id, x] as const))
-    const hasPreviousStatusVersion = latestSnapshotEnds.size > 0
-    const statusCtx = { allTasks: tasksWithSnapshotBaseline, deps, prevTaskIds: prevSnapshotTaskIds, isMinute, hasPreviousStatusVersion }
+    const byIdForStatus = new Map(tasks.map(x => [x.id, x] as const))
+    const hasBaseline = !!statusBaseline
+    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, isMinute }
     const statusValue = (t: Task): string => {
       const st = computeTaskStatus(byIdForStatus.get(t.id) ?? t, sdForStatus, statusCtx).status
-      const isNewTask = hasPreviousStatusVersion && !prevSnapshotTaskIds.has(t.id)
+      const isNewTask = hasBaseline && !baselineTaskMap.has(t.id)
       if (isNewTask && (st === 'notstarted' || st === 'started' || st === 'completed')) return `new:${st}`
       return st
     }
@@ -2713,7 +2478,7 @@ export default function GanttChart({
       out[k] = [...s].sort()
     })
     return out
-  }, [tasks, deps, effectiveChartStatusDate, tasksWithSnapshotBaseline, prevSnapshotTaskIds, latestSnapshotEnds, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown])
+  }, [tasks, deps, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown])
 
   const colDisplayLabel = useCallback((k: OptionalCol, v: string): string => {
     if (v === '') return '（空）'
@@ -2997,13 +2762,11 @@ export default function GanttChart({
           case 'inactive': return task.inactive ? '是' : '否'
           case 'slack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(task, col)
           case 'status': {
-            const baselineEnd = latestSnapshotEnds.get(id) ?? task.baseline_end_date
-            const hasPreviousStatusVersion = latestSnapshotEnds.size > 0
-            const { status } = computeTaskStatus({ ...task, baseline_end_date: baselineEnd }, statusDateObj,
-              { allTasks: tasksWithSnapshotBaseline, deps, prevTaskIds: prevSnapshotTaskIds, seqMap, isMinute, hasPreviousStatusVersion })
-            const prefix = hasPreviousStatusVersion && !prevSnapshotTaskIds.has(id) && ['notstarted', 'started', 'completed'].includes(status) ? '新任务，' : ''
-            const days = baselineEnd && task.end_date ? diffDays(new Date(baselineEnd), new Date(task.end_date)) : 0
-            return `${prefix}${STATUS_META[status].label}${days ? ` ${days > 0 ? '+' : ''}${days}天` : ''}`
+            const { status } = computeTaskStatus(task, statusDateObj,
+              { allTasks: tasks, deps, planBaseline: statusBaseline, seqMap, isMinute })
+            const prefix = statusBaseline && !baselineTaskMap.has(id) ? '新任务，' : ''
+            const delta = baselineTaskMap.has(id) ? taskScheduleVariance(task, baselineTaskMap.get(id)!).finish : null
+            return `${prefix}${STATUS_META[status].label}${delta ? ` ${formatBaselineDuration(delta, isMinute, true)}` : ''}`
           }
         }
       }))
@@ -3045,8 +2808,9 @@ export default function GanttChart({
       return
     }
     const candidates = tasks.filter(t => !t.is_deleted && (kind === 'all' || (kind === 'tasks' ? timelineRequest.taskIds?.includes(t.id) : selectedIds.includes(t.id))))
-    const starts = candidates.flatMap(t => t.start_date ? [new Date(t.start_date).getTime()] : []).filter(Number.isFinite)
-    const ends = candidates.flatMap(t => t.end_date ? [new Date(t.end_date).getTime()] : []).filter(Number.isFinite)
+    const datedTasks = showComparison || diffFilter ? [...candidates, ...candidates.flatMap(t => comparisonMap.get(t.id) ? [comparisonMap.get(t.id)!] : [])] : candidates
+    const starts = datedTasks.flatMap(t => t.start_date ? [new Date(t.start_date).getTime()] : []).filter(Number.isFinite)
+    const ends = datedTasks.flatMap(t => t.end_date ? [new Date(t.end_date).getTime()] : []).filter(Number.isFinite)
     if (!starts.length || !ends.length) return
     const min = Math.min(...starts), max = Math.max(...ends)
     const width = Math.max(160, rightRef.current.clientWidth - 80)
@@ -3391,38 +3155,20 @@ export default function GanttChart({
 
                   {/* ── 状态（自动计算；与"完成"换位） ───────────────── */}
                   {colStatusW > 0 && (() => {
-                    const snapshotEnd = latestSnapshotEnds.get(t.id) ?? null
-                    const baselineEnd = snapshotEnd
-                      ?? (t.baseline_end_date ? String(t.baseline_end_date).split('T')[0] : null)
-                    const taskForStatus = baselineEnd !== (t.baseline_end_date ? String(t.baseline_end_date).split('T')[0] : null)
-                      ? { ...t, baseline_end_date: baselineEnd }
-                      : t
-                    // 所有前置任务也需要覆盖 baseline，否则 isEndExtended 无法识别上游延期
-                    // prevTaskIds 用于识别"本期新增任务"作为延期根源
-                    // seqMap 让归因文案里的编号与左列"编号"一致
-                    const hasPreviousStatusVersion = latestSnapshotEnds.size > 0
                     const { status: st, reason: statusReason } = computeTaskStatus(
-                      taskForStatus,
-                      effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null,
-                      { allTasks: tasksWithSnapshotBaseline, deps, prevTaskIds: prevSnapshotTaskIds, seqMap, isMinute, hasPreviousStatusVersion },
+                      t, effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null,
+                      { allTasks: tasks, deps, planBaseline: statusBaseline, seqMap, isMinute },
                     )
                     const meta = STATUS_META[st]
-                    let deltaText = ''
-                    {
-                      const e = t.end_date ? String(t.end_date).split('T')[0] : null
-                      if (baselineEnd && e) {
-                        const days = diffDays(new Date(baselineEnd), new Date(e))
-                        if (days !== 0) deltaText = ` ${days > 0 ? '+' : ''}${days}天`
-                      }
-                    }
-                    // 本期新增（上期快照没有）且当前仍是普通状态 → 前缀"新任务，"
-                    const isNewTask = hasPreviousStatusVersion && !prevSnapshotTaskIds.has(t.id)
+                    const delta = baselineTaskMap.has(t.id) ? taskScheduleVariance(t, baselineTaskMap.get(t.id)!).finish : null
+                    const deltaText = delta ? ` ${formatBaselineDuration(delta, isMinute, true)}` : ''
+                    const isNewTask = !!statusBaseline && !baselineTaskMap.has(t.id)
                     const labelText = (isNewTask && (st === 'notstarted' || st === 'started' || st === 'completed'))
                       ? `新任务，${meta.label}`
                       : meta.label
                     const filledReason = filledReasonByCode.get(t.task_code) ?? ''
                     const tooltipParts: string[] = [`${labelText}${deltaText}`]
-                    if (statusReason) tooltipParts.push(`延期原因: ${statusReason}`)
+                    if (statusReason) tooltipParts.push(`基线分析: ${statusReason}`)
                     if (filledReason) tooltipParts.push(`填报原因: ${filledReason}`)
                     const tooltip = tooltipParts.length > 1 || statusReason || filledReason ? tooltipParts.join('\n') : ''
                     return (
@@ -4197,10 +3943,9 @@ export default function GanttChart({
 
           {/* Comparison baseline bars (版本对比 / 差异基线) */}
           {(showComparison || diffFilter) && comparisonMap.size > 0 && viewportRows.map(({ row, index: i }) => {
-            const t = row.task
+            const t = previewMap[row.task.id] ?? row.task
             const ct = comparisonMap.get(t.id)
             if (!ct?.start_date || !ct?.end_date) return null
-            if (!t.start_date || !t.end_date) return null
 
             const cx = dateToX(new Date(ct.start_date))
             const cw = Math.max(colW * 0.4, dateToX(new Date(ct.end_date)) - cx)
@@ -4208,21 +3953,25 @@ export default function GanttChart({
             const ch = diffFilter ? 10 : 7
             const cy = i * ROW_H + BAR_TOP + BAR_H + 1
 
-            // 偏差：当前结束 vs 对比版本结束
-            const endDelta = diffDays(new Date(ct.end_date), new Date(t.end_date))
-            const startDelta = diffDays(new Date(ct.start_date), new Date(t.start_date))
-            const endDeltaMins = diffMins(new Date(ct.end_date), new Date(t.end_date))
-            const startDeltaMins = diffMins(new Date(ct.start_date), new Date(t.start_date))
+            const variance = taskScheduleVariance(t, ct)
+            const endDeltaMins = variance.finish ?? 0
+            const startDeltaMins = variance.start ?? 0
+            const durationDeltaMins = variance.duration ?? 0
             // 颜色：延后=红，提前=绿，准时=灰
-            const barColor = endDeltaMins > 0 ? '#ef4444' : endDeltaMins < 0 ? '#22c55e' : '#9ca3af'
-            const barOpacity = endDeltaMins === 0 ? 0.4 : 0.6
+            const colorDelta = endDeltaMins || durationDeltaMins || startDeltaMins
+            const barColor = colorDelta > 0 ? '#ef4444' : colorDelta < 0 ? '#22c55e' : '#9ca3af'
+            const barOpacity = colorDelta === 0 ? 0.4 : 0.6
             const startDeltaLabel = formatCompareDelta(startDeltaMins, isMinute)
             const endDeltaLabel = formatCompareDelta(endDeltaMins, isMinute)
+            const durationDeltaLabel = formatCompareDelta(durationDeltaMins, isMinute)
+            const dateLabel = (date: string | null) => toDateTimeStr(date)?.slice(0, isMinute ? 16 : 10).replace('T', ' ') ?? '—'
+            const tooltip = `${comparison ? `对比版本：${comparison.versionName}` : `固定基线：${currentProject?.plan_baseline?.sourceVersionName}`}\n${t.name}\n基线开始：${dateLabel(ct.start_date)}；当前开始：${dateLabel(t.start_date)}\n基线完成：${dateLabel(ct.end_date)}；当前完成：${dateLabel(t.end_date)}\n基线工期：${formatBaselineDuration(ct.duration, isMinute)}；当前工期：${formatBaselineDuration(t.duration, isMinute)}\n开始偏差：${formatBaselineDuration(variance.start, isMinute, true)}；完成偏差：${formatBaselineDuration(variance.finish, isMinute, true)}；工期偏差：${formatBaselineDuration(variance.duration, isMinute, true)}`
 
             if (ct.is_milestone) {
               const r = 5, mx = cx, my = cy + ch / 2
               return (
-                <g key={`cmp-${t.id}`}>
+                <g key={`cmp-${t.id}`} data-baseline-bar={t.id} data-baseline-source={comparison ? 'version' : 'fixed'}>
+                  <title>{tooltip}</title>
                   <polygon
                     points={`${mx},${my-r} ${mx+r},${my} ${mx},${my+r} ${mx-r},${my}`}
                     fill={barColor} opacity={barOpacity} stroke={barColor} strokeWidth={1}
@@ -4237,13 +3986,14 @@ export default function GanttChart({
             }
 
             // 差异模式下用虚线边框突出基线条
-            const rightEdge = Math.max(dateToX(new Date(t.end_date)), cx + cw) + 4
+            const rightEdge = Math.max(t.end_date ? dateToX(new Date(t.end_date)) : cx, cx + cw) + 4
             return (
-              <g key={`cmp-${t.id}`}>
+              <g key={`cmp-${t.id}`} data-baseline-bar={t.id} data-baseline-source={comparison ? 'version' : 'fixed'}>
+                <title>{tooltip}</title>
                 <rect x={cx} y={cy} width={cw} height={ch} fill={barColor} opacity={barOpacity} rx={2}
                   stroke={diffFilter ? barColor : 'none'} strokeWidth={diffFilter ? 0.8 : 0}
                   strokeDasharray={diffFilter ? '3,2' : 'none'} />
-                {(startDeltaLabel || endDeltaLabel) && (
+                {(startDeltaLabel || endDeltaLabel || durationDeltaLabel) && (
                   <text
                     x={rightEdge}
                     y={cy + ch / 2 + 3}
@@ -4255,6 +4005,7 @@ export default function GanttChart({
                     {startDeltaLabel && `开始${startDeltaLabel}`}
                     {startDeltaLabel && endDeltaLabel && '  '}
                     {endDeltaLabel && `结束${endDeltaLabel}`}
+                    {durationDeltaLabel && `  工期${durationDeltaLabel}`}
                   </text>
                 )}
               </g>

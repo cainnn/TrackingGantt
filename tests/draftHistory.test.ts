@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configureStore } from '@reduxjs/toolkit'
-import { rootReducer, createDraftMiddleware, labelDraftStep, initializeDraft, snapshotDraft, undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, resetDraft, hasDraftChanges } from '../store/draftHistory'
+import { rootReducer, createDraftMiddleware, labelDraftStep, initializeDraft, snapshotDraft, undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, resetDraft, hasDraftChanges, resolveScheduleConflict, flushDraftStep } from '../store/draftHistory'
 import { setCurrentProject, setStatusDate } from '../store/slices/projectSlice'
 import { setTasks, updateTasks, addDependency, setSelectedIds, clearTasks, deleteTasks, setViewSnapshot, clearViewSnapshot } from '../store/slices/tasksSlice'
 import { addProjectLine } from '../store/slices/projectLinesSlice'
@@ -129,7 +129,7 @@ test('impact attribution follows the whole operation across undo, redo and save 
   const store = setup()
   store.dispatch(labelDraftStep({ label: '移动任务', directTaskIds: ['a', 'a'] }))
   store.dispatch(updateTasks([{ ...task, start_date: '2026-11-02T00:00:00' }]))
-  store.dispatch(updateTasks([{ ...store.getState().tasks.tasks[1], start_date: '2026-11-03T00:00:00' }]))
+  store.dispatch(updateTasks([{ ...store.getState().tasks.tasks[1], start_date: '2026-11-03T00:00:00', end_date: '2026-11-04T00:00:00' }]))
   await Promise.resolve()
   assert.equal(store.getState().draft.past.length, 1)
   assert.deepEqual(store.getState().draft.past[0].directTaskIds, ['a'])
@@ -184,4 +184,91 @@ test('reviewed reconciliation updates the save baseline while retaining a single
   store.dispatch(redoDraft()); assert.deepEqual(snapshotDraft(store.getState()), current)
   store.dispatch(beginDraftSave()); store.dispatch(finishDraftSave(current))
   assert.equal(hasDraftChanges(store.getState()), false)
+})
+
+test('conflicting operation is held atomically; cancel preserves previous edits and redo history', async () => {
+  const store = setup()
+  store.dispatch(updateTasks([{ ...task, name: 'Previous edit' }]))
+  await Promise.resolve()
+  store.dispatch(updateTasks([{ ...task, name: 'Undoable edit' }]))
+  await Promise.resolve()
+  store.dispatch(undoDraft())
+  store.dispatch(setSelectedIds(['a']))
+  const before = snapshotDraft(store.getState()), past = store.getState().draft.past, future = store.getState().draft.future
+  store.dispatch(labelDraftStep({ label: '添加任务依赖', directTaskIds: ['b'] }))
+  store.dispatch(addDependency({ id: 'd', project_id: 'p', from_task_id: 'a', to_task_id: 'b', type: 2, lag: 0 }))
+  store.dispatch(updateTasks([{ ...before.tasks[0], name: 'Part of gesture' }]))
+  await Promise.resolve()
+  assert.equal(store.getState().draft.pendingScheduleEdit?.conflicts[0].kind, 'dependency')
+  assert.deepEqual(snapshotDraft(store.getState()), before)
+  assert.deepEqual(store.getState().draft.past, past)
+  store.dispatch(updateTasks([{ ...task, name: 'Blocked while deciding' }]))
+  store.dispatch(beginDraftSave()); store.dispatch(redoDraft())
+  assert.equal(store.getState().draft.saving, false)
+  assert.deepEqual(snapshotDraft(store.getState()), before)
+  store.dispatch(resolveScheduleConflict('cancel'))
+  assert.equal(store.getState().draft.pendingScheduleEdit, null)
+  assert.deepEqual(snapshotDraft(store.getState()), before)
+  assert.deepEqual(store.getState().draft.future, future)
+  assert.deepEqual(store.getState().tasks.selectedIds, ['a'])
+})
+
+test('continuing a warning records one undoable operation; save flush cannot bypass the decision', async () => {
+  const store = setup(), before = snapshotDraft(store.getState())
+  store.dispatch(labelDraftStep({ label: '添加任务依赖', directTaskIds: ['b'] }))
+  store.dispatch(addDependency({ id: 'd', project_id: 'p', from_task_id: 'a', to_task_id: 'b', type: 2, lag: 0 }))
+  store.dispatch(flushDraftStep())
+  const after = store.getState().draft.pendingScheduleEdit!.after
+  assert.equal(store.getState().draft.past.length, 0)
+  store.dispatch(resolveScheduleConflict('keep'))
+  await Promise.resolve()
+  assert.deepEqual(snapshotDraft(store.getState()), after)
+  assert.equal(store.getState().draft.past.length, 1)
+  assert.deepEqual(store.getState().draft.past[0].directTaskIds, ['b'])
+  store.dispatch(undoDraft())
+  assert.deepEqual(snapshotDraft(store.getState()), before)
+  store.dispatch(redoDraft())
+  assert.deepEqual(snapshotDraft(store.getState()), after)
+  assert.equal(store.getState().draft.pendingScheduleEdit, null)
+  store.dispatch(updateTasks([{ ...store.getState().tasks.tasks[0], name: 'Rename with existing conflict' }]))
+  await Promise.resolve()
+  assert.equal(store.getState().draft.pendingScheduleEdit, null)
+})
+
+test('temporary conflicts resolved by cascade in the same event never prompt', async () => {
+  const store = setup()
+  store.dispatch(addDependency({ id: 'd', project_id: 'p', from_task_id: 'a', to_task_id: 'b', type: 2, lag: 0 }))
+  store.dispatch(updateTasks([{ ...store.getState().tasks.tasks[1], start_date: '2026-11-02T00:00:00', end_date: '2026-11-03T00:00:00' }]))
+  await Promise.resolve()
+  assert.equal(store.getState().draft.pendingScheduleEdit, null)
+  assert.equal(store.getState().draft.past.length, 1)
+})
+
+test('a pending operation survives a concurrent save response and remains undoable after confirmation', async () => {
+  const store = setup()
+  store.dispatch(updateTasks([{ ...task, name: 'Saved rename' }]))
+  store.dispatch(beginDraftSave())
+  const submitted = snapshotDraft(store.getState())
+  store.dispatch(addDependency({ id: 'd', project_id: 'p', from_task_id: 'a', to_task_id: 'b', type: 2, lag: 0 }))
+  await Promise.resolve()
+  assert.ok(store.getState().draft.pendingScheduleEdit)
+  const saved = { ...submitted, tasks: submitted.tasks.map(t => ({ ...t, percent_done: 30 })) }
+  store.dispatch(finishDraftSave(saved))
+  assert.ok(store.getState().draft.pendingScheduleEdit)
+  store.dispatch(resolveScheduleConflict('keep'))
+  assert.equal(store.getState().tasks.tasks[0].percent_done, 30)
+  assert.equal(store.getState().tasks.dependencies.length, 1)
+  store.dispatch(undoDraft())
+  assert.deepEqual(snapshotDraft(store.getState()), saved)
+})
+
+test('switching projects clears an unresolved operation', async () => {
+  const store = setup()
+  store.dispatch(addDependency({ id: 'd', project_id: 'p', from_task_id: 'a', to_task_id: 'b', type: 2, lag: 0 }))
+  await Promise.resolve()
+  assert.ok(store.getState().draft.pendingScheduleEdit)
+  store.dispatch(clearTasks())
+  assert.equal(store.getState().draft.pendingScheduleEdit, null)
+  store.dispatch(resolveScheduleConflict('keep'))
+  assert.equal(store.getState().tasks.dependencies.length, 0)
 })

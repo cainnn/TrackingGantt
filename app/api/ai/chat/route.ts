@@ -14,7 +14,7 @@ import {
   resolveAiThinkingMode,
   type AiThinkingMode,
 } from '@/lib/ai/chatPolicy'
-import type { Task, Dependency, TaskCustomField } from '@/types'
+import type { Task, Dependency, TaskCustomField, PlanBaseline } from '@/types'
 import { buildTaskAttributeCatalog, isTaskAttributeQueryIntent } from '@/lib/ai/taskAttributeQuery'
 
 const openaiBaseURL = process.env.OPENAI_BASE_URL || undefined
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json()
-  const { projectName, messages, tasks, dependencies, versionChanges, statusDate, progress, prevTaskIds, isMinute, customFields, currentDate, queryOnly } = body as {
+  const { projectName, messages, tasks, dependencies, versionChanges, statusDate, progress, prevTaskIds, isMinute, customFields, currentDate, queryOnly, planBaseline } = body as {
     projectName: string
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     messages: any[]
@@ -53,12 +53,13 @@ export async function POST(req: NextRequest) {
     isMinute?: boolean
     customFields?: TaskCustomField[]
     currentDate?: string
+    planBaseline?: PlanBaseline | null
     queryOnly?: boolean
   }
 
   const systemPrompt = buildSystemPrompt(
     projectName, tasks, dependencies, versionChanges, statusDate, progress, prevTaskIds,
-    isMinute ?? true, customFields ?? [], currentDate,
+    isMinute ?? true, customFields ?? [], currentDate, planBaseline,
   )
 
   try {

@@ -6,6 +6,8 @@ import { undoDraft, type DraftSnapshot } from '@/store/draftHistory'
 import { buildScheduleImpact, dependencyTypeName, type ImpactCategory } from '@/lib/scheduleImpact'
 import { formatMinDuration, toDateTimeStr } from '@/lib/clientTime'
 import type { Dependency } from '@/types'
+import TaskBaselineSummary from './TaskBaselineSummary'
+import { diffSnapshots } from '@/lib/versionDiff'
 
 const categories: Record<ImpactCategory, string> = { direct: '直接操作', cascade: '自动级联', summary: '摘要汇总', manual: '手动保留', other: '其他变化' }
 const PAGE_SIZE = 50
@@ -21,23 +23,33 @@ export default function ScheduleImpactPanel({ readOnly, isMinute, onClose, onLoc
   const { tasks, dependencies, viewSnapshot } = useAppSelector(s => s.tasks)
   const project = useAppSelector(s => s.project.currentProject)
   const lines = useAppSelector(s => s.projectLines.lines)
-  const [scope, setScope] = useState<'latest' | 'pending'>('latest')
+  const [scope, setScope] = useState<'latest' | 'pending' | 'steps'>('latest')
+  const [stepIndex, setStepIndex] = useState(0)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<ImpactCategory | ''>('')
   const [page, setPage] = useState(0)
   const [depPage, setDepPage] = useState(0)
   const latest = history.past.at(-1)
+  const activeIndex = Math.max(0, Math.min(stepIndex, history.past.length - 1))
+  const selectedStep = scope === 'steps' ? history.past[activeIndex] : latest
   const current = useMemo<DraftSnapshot>(() => ({ tasks, dependencies, lines, descriptions: EMPTY_DESCRIPTIONS,
     statusDate: project?.status_date ?? null, planningStatus: project?.planning_status,
     customFields: project?.custom_fields, planBaseline: project?.plan_baseline,
   }), [tasks, dependencies, lines, project?.status_date, project?.planning_status, project?.custom_fields, project?.plan_baseline])
   const impact = useMemo(() => {
     if (viewSnapshot) return null
-    if (scope === 'latest') return latest ? buildScheduleImpact(latest.before, latest.after, latest) : null
+    if (scope !== 'pending') return selectedStep ? buildScheduleImpact(selectedStep.before, selectedStep.after, selectedStep) : null
     return history.baseline ? buildScheduleImpact(history.baseline, current, { label: '全部待保存', cumulative: true,
       directTaskIds: [...new Set(history.past.flatMap(step => step.directTaskIds ?? []))],
     }) : null
-  }, [scope, latest, history.baseline, history.past, current, viewSnapshot])
+  }, [scope, selectedStep, history.baseline, history.past, current, viewSnapshot])
+  const fixedBaseline = scope === 'pending' ? current.planBaseline : selectedStep?.after.planBaseline
+  const fieldDetails = useMemo(() => {
+    const before = scope === 'pending' ? history.baseline : selectedStep?.before
+    const after = scope === 'pending' ? current : selectedStep?.after
+    return new Map(before && after ? diffSnapshots(before.tasks.filter(t => !t.is_deleted), after.tasks.filter(t => !t.is_deleted), { isMinute })
+      .map(diff => [diff.task_id, diff.changes ?? []]) : [])
+  }, [scope, history.baseline, selectedStep, current, isMinute])
   const visible = useMemo(() => impact?.tasks.filter(t => (!category || t.category === category)
     && t.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [], [impact, query, category])
   useEffect(() => { setPage(0); setDepPage(0) }, [impact, query, category])
@@ -49,28 +61,38 @@ export default function ScheduleImpactPanel({ readOnly, isMinute, onClose, onLoc
     return normalized ? (isMinute ? normalized.slice(0, 16).replace('T', ' ') : normalized.slice(0, 10)) : '—'
   }
   const hasImpact = !!impact && !!(impact.tasks.length || impact.dependencies.length || impact.projectChanges.length)
-  return <aside id="schedule-impact-panel" aria-label="排程影响预览" className="flex w-[420px] max-w-[48vw] min-w-[280px] shrink-0 flex-col border-l border-gray-200 bg-white text-xs"
+  return <aside id="schedule-impact-panel" aria-label="变更跟踪与影响预览" className="flex w-[480px] max-w-[55vw] min-w-[280px] shrink-0 flex-col border-l border-gray-200 bg-white text-xs"
     onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') onClose() }}>
     <div className="border-b p-3 space-y-3">
-      <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-gray-900">排程影响预览</h2>
+      <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-gray-900">变更跟踪与影响预览</h2>
         <button type="button" aria-label="关闭影响预览" className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100" onClick={onClose}>✕</button></div>
       <div className="flex rounded bg-gray-100 p-0.5" role="group" aria-label="影响范围">
-        {(['latest', 'pending'] as const).map(value => <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}
-          className={`flex-1 rounded px-2 py-1.5 ${scope === value ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600'}`}>{value === 'latest' ? '最近一步' : '全部待保存'}</button>)}
+        {(['latest', 'steps', 'pending'] as const).map(value => <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}
+          className={`flex-1 rounded px-2 py-1.5 ${scope === value ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600'}`}>{value === 'latest' ? '最近一步' : value === 'steps' ? '逐步审阅' : '全部待保存'}</button>)}
       </div>
-      <p className="leading-5 text-gray-500">{scope === 'latest' ? '查看最近一步操作及其联动结果。' : '日期与上次保存比较，已抵消的修改不再列出。'} 修改已应用到本地草稿，点击工具栏“保存”或“确认变更”后写入后台。</p>
+      <p className="leading-5 text-gray-500">{scope === 'pending' ? '前后值记录相对已保存计划的净修改。' : '按操作记录任务及依赖的前后值，包含直接编辑与联动调整。'} 进度偏差始终对比固定基线。修改已应用到草稿，保存后写入后台并可在版本管理中查阅。</p>
+      {scope === 'steps' && history.past.length > 0 && <div className="space-y-2" aria-label="操作记录顺序">
+        <select aria-label="选择变更步骤" value={activeIndex} onChange={e => setStepIndex(Number(e.target.value))} className="w-full rounded border p-1.5">
+          {history.past.map((step, index) => <option key={index} value={index}>{index + 1}. {step.label} · 已应用到草稿</option>)}
+        </select>
+        <div className="flex items-center justify-between">
+          <button type="button" disabled={!activeIndex} onClick={() => setStepIndex(activeIndex - 1)} className="text-blue-700 disabled:opacity-40">上一步记录</button>
+          <span>{activeIndex + 1} / {history.past.length} · 最近 100 步以内</span>
+          <button type="button" disabled={activeIndex >= history.past.length - 1} onClick={() => setStepIndex(activeIndex + 1)} className="text-blue-700 disabled:opacity-40">下一步记录</button>
+        </div>
+      </div>}
       {history.saving ? <p role="status" className="text-blue-700">正在保存；期间的新修改仍会保留为待保存草稿。</p>
         : history.uncertain ? <p role="status" className="text-amber-800">上次保存结果待核对，请重试保存。当前预览不能代表后台状态。</p> : null}
       {!viewSnapshot && <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium" title={latest?.label}>{scope === 'latest' ? latest?.label ?? '暂无待保存操作' : '累计待保存影响'}</span>
-        <button type="button" disabled={readOnly || !latest || history.saving || history.uncertain} onClick={() => dispatch(undoDraft())}
+        <span className="truncate font-medium" title={selectedStep?.label}>{scope !== 'pending' ? selectedStep?.label ?? '暂无待保存操作' : '累计待保存影响'}</span>
+        <button type="button" disabled={readOnly || !latest || history.saving || history.uncertain || !!history.pendingScheduleEdit} onClick={() => dispatch(undoDraft())}
           title={latest ? `撤销“${latest.label}”及其全部联动修改` : '没有可撤销的操作'}
           className="shrink-0 rounded border px-2 py-1 text-blue-700 disabled:opacity-40">撤销最近一步</button>
       </div>}
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
       {viewSnapshot ? <p className="py-6 text-center text-gray-500">返回当前计划后查看草稿影响。</p>
-        : !hasImpact ? <p role="status" className="py-6 text-center text-gray-500">{scope === 'latest' ? '暂无待保存操作。编辑任务后可在此查看影响。' : '当前草稿与已保存计划一致。'}</p>
+        : !hasImpact ? <p role="status" className="py-6 text-center text-gray-500">{scope !== 'pending' ? '暂无待保存操作。编辑任务后可在此查看影响。' : '当前草稿与已保存计划一致。'}</p>
         : <>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-gray-600" aria-label="影响统计">
             <span>{impact.tasks.length} 个任务</span><span>{impact.dependencies.length} 条依赖</span>
@@ -94,12 +116,18 @@ export default function ScheduleImpactPanel({ readOnly, isMinute, onClose, onLoc
                   <span className={`mt-1 inline-block rounded px-1.5 py-0.5 ${task.category === 'cascade' ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>{task.kind === 'deleted' ? '删除 · ' : task.kind === 'added' ? '新增 · ' : ''}{categories[task.category]}</span></div>
                 {task.after && <button type="button" className="shrink-0 text-blue-600 hover:underline" aria-label={`定位 ${task.name}`} onClick={() => onLocate(task.id)}>定位</button>}
               </div>
-              <table className="w-full text-left text-[11px] tabular-nums"><thead className="text-gray-400"><tr><th className="font-normal">日期</th><th className="font-normal">之前</th><th className="font-normal">之后</th></tr></thead>
+              <p className="break-all text-[10px] text-gray-400" title="任务唯一标识，改名和调整编号后仍保持关联">UID：{task.id}</p>
+              <table className="w-full text-left text-[11px] tabular-nums"><thead className="text-gray-400"><tr><th className="font-normal">本次修改</th><th className="font-normal">之前</th><th className="font-normal">之后</th></tr></thead>
                 <tbody><tr><th className="font-normal text-gray-500">开始</th><td>{date(task.before?.start_date)}</td><td>{date(task.after?.start_date)}</td></tr>
                   <tr><th className="font-normal text-gray-500">完成</th><td>{date(task.before?.end_date)}</td><td>{date(task.after?.end_date)}</td></tr>
                   <tr><th className="font-normal text-gray-500">工期</th><td>{task.before?.duration == null ? '—' : formatMinDuration(task.before.duration)}</td><td>{task.after?.duration == null ? '—' : formatMinDuration(task.after.duration)}</td></tr></tbody>
               </table>
-              <p className="text-gray-600">开始：{deltaLabel(task.startDelta)}；完成：{deltaLabel(task.finishDelta)}{task.durationDelta ? `；工期${task.durationDelta < 0 ? '缩短' : '增加'} ${formatMinDuration(task.durationDelta)}` : ''}</p>
+              <p className="text-gray-600">本次修改：开始{deltaLabel(task.startDelta)}；完成：{deltaLabel(task.finishDelta)}{task.durationDelta ? `；工期${task.durationDelta < 0 ? '缩短' : '增加'} ${formatMinDuration(task.durationDelta)}` : ''}</p>
+              <TaskBaselineSummary task={task.after} baseline={fixedBaseline} isMinute={isMinute} />
+              {!!fieldDetails.get(task.id)?.length && <details className="text-gray-600"><summary className="cursor-pointer">字段前后值</summary>
+                <ul className="mt-1 space-y-1">{fieldDetails.get(task.id)!.map((change, i) =>
+                  <li key={i} className="break-words">{change.field}：{change.old} → {change.new}</li>)}</ul>
+              </details>}
               <p className="leading-5 text-gray-700">{task.reason}</p>
               <p className="text-gray-400">变化字段：{task.fields.join('、') || '任务属性'}</p>
             </article>)}

@@ -15,6 +15,7 @@ import { diffSnapshots, type SnapshotTask } from '@/lib/versionDiff'
 import type { ProjectVersion, TaskLifecycleEvent, Task, TaskCustomValues, TaskCustomField } from '@/types'
 
 interface DiffItem {
+  task_id?: string
   task_code: string
   task_name: string
   type: 'added' | 'removed' | 'changed'
@@ -64,7 +65,7 @@ interface Props {
 export default function VersionPanel({ projectId, open, onClose, readOnly }: Props) {
   const dispatch = useAppDispatch()
   const { versions } = useAppSelector(s => s.versions)
-  const { tasks, dependencies, comparison, diffFilter } = useAppSelector(s => s.tasks)
+  const { tasks, dependencies, comparison, diffFilter, selectedIds } = useAppSelector(s => s.tasks)
   const currentProject = useAppSelector(s => s.project.currentProject)
   const isMinute = currentProject?.time_granularity === 'minute'
   const canCreateVersions = normalizePlanningStatus(currentProject?.planning_status) === 'stable'
@@ -101,6 +102,13 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
     return d.toISOString().split('T')[0]
   })
   const [changelogTo, setChangelogTo] = useState(() => new Date().toISOString().split('T')[0])
+
+  const [chronological, setChronological] = useState(true)
+  const [selectedEventsOnly, setSelectedEventsOnly] = useState(false)
+  const visibleEvents = React.useMemo(() => changelogEvents
+    .filter(ev => !selectedEventsOnly || selectedIds.includes(ev.task_id))
+    .slice().sort((a, b) => (chronological ? 1 : -1) * a.created_at.localeCompare(b.created_at)),
+  [changelogEvents, selectedEventsOnly, selectedIds, chronological])
 
   // Diff state
   const [diffBaseId, setDiffBaseId] = useState<string | null>(null)
@@ -226,6 +234,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         lines: snap.lines,
         planningStatus: normalizePlanningStatus(snap.planning_status),
         customFields: snap.custom_fields,
+        planBaseline: snap.plan_baseline ?? null,
         versionId: v.id,
         versionName,
       }))
@@ -659,15 +668,20 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
             </button>
           </div>
 
+          <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-[11px] text-gray-600">
+            <label><input type="checkbox" checked={chronological} onChange={e => setChronological(e.target.checked)} /> 按发生顺序</label>
+            <label><input type="checkbox" checked={selectedEventsOnly} onChange={e => setSelectedEventsOnly(e.target.checked)} /> 只看选中任务</label>
+            <span>{visibleEvents.length} 条已保存记录</span>
+          </div>
           {/* Events list */}
           <div className="overflow-y-auto flex-1">
             {changelogLoading && (
               <div className="py-8 text-center text-[12px] text-gray-400">加载中...</div>
             )}
-            {!changelogLoading && changelogEvents.length === 0 && (
+            {!changelogLoading && visibleEvents.length === 0 && (
               <div className="py-8 text-center text-[12px] text-gray-400">该时段内无变更记录</div>
             )}
-            {!changelogLoading && changelogEvents.map(ev => (
+            {!changelogLoading && visibleEvents.map((ev, index) => (
               <div key={ev.id} className="px-4 py-2 border-b border-gray-50 hover:bg-gray-50 transition-colors">
                 <div className="flex items-center gap-2 mb-0.5">
                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
@@ -680,6 +694,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
                      ev.event_type === 'deleted' ? '删除' :
                      ev.event_type === 'moved' ? '移动' : '修改'}
                   </span>
+                  <span className="text-[10px] text-gray-400">{index + 1}.</span>
                   <span className="text-[11px] font-medium text-gray-700">#{ev.task_code}</span>
                   <span className="text-[10px] text-gray-400 ml-auto">
                     {ev.created_by_name && <span className="mr-1.5">{ev.created_by_name}</span>}
@@ -687,11 +702,13 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
                   </span>
                 </div>
                 <div className="text-[11px] text-gray-600">{ev.description}</div>
-                {ev.field_name && ev.old_value != null && ev.new_value != null && (
+                {ev.reason && <div className="text-[11px] text-gray-600">原因：{ev.reason}</div>}
+                <details className="mt-1 text-[10px] text-gray-400"><summary className="cursor-pointer">任务标识</summary><span className="break-all">UID：{ev.task_id}</span></details>
+                {ev.field_name && (ev.old_value != null || ev.new_value != null) && (
                   <div className="mt-0.5 text-[10px] flex items-center gap-1">
-                    <span className="text-red-500 line-through">{ev.old_value}</span>
+                    <span className="text-red-500 line-through">{ev.old_value ?? '(空)'}</span>
                     <span className="text-gray-400">&rarr;</span>
-                    <span className="text-green-600 font-medium">{ev.new_value}</span>
+                    <span className="text-green-600 font-medium">{ev.new_value ?? '(空)'}</span>
                   </div>
                 )}
               </div>

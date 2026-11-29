@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configureStore } from '@reduxjs/toolkit'
 import type { Task, Project } from '../types'
-import { makePlanBaseline, baselinesEqual, baselineVariance } from '../lib/planBaseline'
+import { makePlanBaseline, makeCurrentPlanBaseline, baselinesEqual, baselineVariance, compareBaselineTasks, taskScheduleVariance, formatBaselineDuration } from '../lib/planBaseline'
 import { findPlanSaveConflicts, findPlanSaveMismatches } from '../lib/planSaveVerification'
 import { rootReducer, createDraftMiddleware, initializeDraft, snapshotDraft, undoDraft, redoDraft, beginDraftSave, finishDraftSave, hasDraftChanges } from '../store/draftHistory'
 import { setCurrentProject, setPlanBaseline } from '../store/slices/projectSlice'
@@ -65,4 +65,60 @@ test('baseline selection is undoable, preserves dates, and retains a newer selec
   store.dispatch(undoDraft())
   assert.ok(baselinesEqual(store.getState().project.currentProject?.plan_baseline, baseline))
   assert.equal(hasDraftChanges(store.getState()), false)
+})
+
+test('a current-plan baseline freezes persisted dates without requiring a history version', () => {
+  const source = [structuredClone(task), { ...task, id: 'deleted', is_deleted: true }]
+  const pinned = makeCurrentPlanBaseline(source, 'a'.repeat(64), 'current-baseline', ' 初始批准 ', '2030-01-01T12:00:00')
+  assert.equal(pinned.sourceKind, 'current')
+  assert.equal(pinned.sourceVersionId, null)
+  assert.equal(pinned.sourceRevision, 'a'.repeat(64))
+  assert.equal(pinned.reason, '初始批准')
+  assert.equal(pinned.tasks.length, 1)
+  source[0].duration = 120
+  source[0].start_date = '2030-01-02T09:00:00'
+  assert.equal(pinned.tasks[0].duration, 60)
+  assert.equal(pinned.tasks[0].start_date, task.start_date)
+  assert.equal(baselinesEqual(pinned, { ...pinned, sourceRevision: 'b'.repeat(64) }), false)
+  assert.equal(baselinesEqual(baseline, { ...baseline, sourceKind: 'version' }), true)
+})
+
+test('comparison keeps added and removed tasks separate and matches renamed tasks by ID', () => {
+  const pinned = { ...baseline, tasks: [...baseline.tasks, { ...task, id: 'removed', name: '旧任务' }] }
+  const rows = compareBaselineTasks([{ ...task, name: '改名' }, { ...task, id: 'new', name: task.name }, { ...task, id: 'removed', is_deleted: true }], pinned)
+  assert.deepEqual(rows.map(r => [r.id, r.change]), [['task', 'unchanged'], ['new', 'added'], ['removed', 'removed']])
+  assert.equal(rows[0].name, '改名')
+  assert.equal(rows[1].variance, null)
+  assert.equal(rows[2].current, null)
+  assert.equal(rows[2].baseline?.start_date, task.start_date)
+})
+
+test('duration variance is independent from finish variance; moving both endpoints keeps duration unchanged', () => {
+  const longer = { ...task, start_date: '2030-01-01T08:00:00', duration: 120 }
+  const row = compareBaselineTasks([longer], baseline)[0]
+  assert.equal(row.change, 'changed')
+  assert.deepEqual(row.variance, { start: -60, finish: 0, duration: 60 })
+  assert.deepEqual(taskScheduleVariance({ ...task, start_date: '2030-01-01T10:00:00', end_date: '2030-01-01T11:00:00' }, task), { start: 60, finish: 60, duration: 0 })
+})
+
+test('missing values stay unknown, milestone zero is real, and summaries are identified', () => {
+  const child = { ...task, id: 'child', parent_id: task.id }
+  const row = compareBaselineTasks([{ ...task, start_date: null, duration: null }, child], baseline)[0]
+  assert.equal(row.summary, true)
+  assert.deepEqual(row.variance, { start: null, finish: 0, duration: null })
+  assert.equal(row.change, 'changed')
+  const milestone = { ...task, end_date: task.start_date, duration: 0, is_milestone: true }
+  const fixed = makeCurrentPlanBaseline([milestone], 'a'.repeat(64), 'b', '批准', '2030-01-01T12:00:00')
+  assert.deepEqual(compareBaselineTasks([milestone], fixed)[0].variance, { start: 0, finish: 0, duration: 0 })
+})
+
+test('calendar-day baseline variance does not gain or lose an hour across DST', () => {
+  const before = { ...task, start_date: '2026-03-07T00:00:00', end_date: '2026-03-08T00:00:00', duration: 1440 }
+  const after = { ...before, start_date: '2026-03-09T00:00:00', end_date: '2026-03-10T00:00:00' }
+  assert.deepEqual(taskScheduleVariance(after, before), { start: 2880, finish: 2880, duration: 0 })
+  assert.equal(formatBaselineDuration(2880, false, true), '+2天')
+  assert.equal(formatBaselineDuration(-15, true, true), '-15分钟')
+  assert.equal(formatBaselineDuration(720, false), '0.5天')
+  assert.equal(formatBaselineDuration(0, false), '0天')
+  assert.equal(formatBaselineDuration(null, true), '—')
 })

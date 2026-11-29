@@ -12,6 +12,12 @@ export interface SnapshotTask {
   percent_done: number
   is_milestone: boolean
   auto_schedule?: boolean | null
+  constraint_type?: string | null
+  constraint_date?: string | null
+  deadline?: string | null
+  inactive?: boolean
+  rollup?: boolean
+  project_boundary?: string | null
   note?: string | null
   custom_fields?: TaskCustomField[]
   custom_values?: TaskCustomValues
@@ -20,6 +26,7 @@ export interface SnapshotTask {
 }
 
 export interface DiffItem {
+  task_id?: string
   task_code: string
   task_name: string
   type: 'added' | 'removed' | 'changed'
@@ -33,10 +40,10 @@ export interface DiffOptions {
 }
 
 const FIELD_LABELS: Record<string, string> = {
-  name: '任务名称', start_date: '开始日期', end_date: '结束日期',
+  task_code: '编号', name: '任务名称', start_date: '开始日期', end_date: '结束日期',
   duration: '工期', assignee: '责任人',
   is_milestone: '里程碑', auto_schedule: '任务类型', parent_id: '父任务', order_index: '顺序',
-  note: '备注',
+  note: '备注', constraint_type: '限制类型', constraint_date: '限制日期', deadline: '截止日期', inactive: '停用状态', rollup: '汇总显示', project_boundary: '项目边界',
 }
 
 function normalizeDateTime(val: unknown): string {
@@ -82,7 +89,7 @@ function normalizeField(field: string, val: unknown, opts: DiffOptions): { compa
   }
 
   if (!opts.isMinute) {
-    if (field === 'start_date' || field === 'end_date') {
+    if (['start_date', 'end_date', 'constraint_date', 'deadline'].includes(field)) {
       const day = normalizeDayDate(val)
       return { compare: day, display: day }
     }
@@ -97,8 +104,8 @@ function normalizeField(field: string, val: unknown, opts: DiffOptions): { compa
 }
 
 export function diffSnapshots(oldTasks: SnapshotTask[], newTasks: SnapshotTask[], opts: DiffOptions = {}): DiffItem[] {
-  const oldMap = new Map(oldTasks.map(t => [t.task_code, t]))
-  const newMap = new Map(newTasks.map(t => [t.task_code, t]))
+  const oldMap = new Map(oldTasks.map(t => [t.id, t]))
+  const newMap = new Map(newTasks.map(t => [t.id, t]))
   const oldById = new Map(oldTasks.map(t => [t.id, t]))
   const newById = new Map(newTasks.map(t => [t.id, t]))
   const parentName = (id: string | null, preferred: Map<string, SnapshotTask>, fallback: Map<string, SnapshotTask>) =>
@@ -107,17 +114,17 @@ export function diffSnapshots(oldTasks: SnapshotTask[], newTasks: SnapshotTask[]
 
   for (const [code, t] of newMap) {
     if (!oldMap.has(code)) {
-      result.push({ task_code: code, task_name: t.name, type: 'added' })
+      result.push({ task_id: t.id, task_code: t.task_code, task_name: t.name, type: 'added' })
     }
   }
 
   for (const [code, t] of oldMap) {
     if (!newMap.has(code)) {
-      result.push({ task_code: code, task_name: t.name, type: 'removed' })
+      result.push({ task_id: t.id, task_code: t.task_code, task_name: t.name, type: 'removed' })
     }
   }
 
-  const compareFields = ['name', 'start_date', 'end_date', 'duration', 'assignee', 'is_milestone', 'auto_schedule', 'order_index', 'note']
+  const compareFields = ['task_code', 'name', 'start_date', 'end_date', 'duration', 'assignee', 'is_milestone', 'auto_schedule', 'order_index', 'note', 'constraint_type', 'constraint_date', 'deadline', 'inactive', 'rollup', 'project_boundary']
   for (const [code, newT] of newMap) {
     const oldT = oldMap.get(code)
     if (!oldT) continue
@@ -152,7 +159,7 @@ export function diffSnapshots(oldTasks: SnapshotTask[], newTasks: SnapshotTask[]
       changes.push({ field: `属性：${field?.name ?? id}`, old: formatCustomValue(old, field) || '(空)', new: formatCustomValue(next, field) || '(空)' })
     }
     if (changes.length > 0) {
-      result.push({ task_code: code, task_name: newT.name, type: 'changed', changes })
+      result.push({ task_id: newT.id, task_code: newT.task_code, task_name: newT.name, type: 'changed', changes })
     }
   }
 

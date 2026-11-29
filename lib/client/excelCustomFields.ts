@@ -8,6 +8,7 @@ const TASK_COLUMNS = new Set([
   '工期', '工期(天)', '工期（天）', '工期(分钟)', '工期（分钟）', '工期单位',
   '里程碑', '自动排程', '完成度', '前置依赖', '延迟', '限制类型', '限制日期',
   '汇总', '非激活', '项目边界', '状态', '截止日期', '基线结束', '备注',
+  '基线开始', '基线工期', '基线开始偏差', '基线完成偏差', '基线工期偏差',
 ])
 export interface ExcelCustomColumn { header: string; field: TaskCustomField }
 

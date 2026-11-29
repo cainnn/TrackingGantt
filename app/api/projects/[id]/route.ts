@@ -6,8 +6,8 @@ import { getAuthUser, requireWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { isPlanningStatus } from '@/lib/planningStatus'
 import { normalizeCustomFields, CustomFieldError } from '@/lib/taskCustomFields'
-import { lockAndCheckPlan, planRevisionHeaders, PlanSaveConflict } from '@/lib/server/planRevision'
-import { makePlanBaseline, baselinesEqual } from '@/lib/planBaseline'
+import { lockAndCheckPlan, readPlanState, planRevisionHeaders, PlanSaveConflict } from '@/lib/server/planRevision'
+import { makePlanBaseline, makeCurrentPlanBaseline, baselinesEqual } from '@/lib/planBaseline'
 import type { PlanBaseline } from '@/types'
 
 type Params = { params: Promise<{ id: string }> }
@@ -61,22 +61,35 @@ export async function PUT(req: NextRequest, { params }: Params) {
         return NextResponse.json(failure('设定固定基线需要最新计划版本，请重新读取计划后重试', 428), { status: 428 })
       }
       const requested = body.plan_baseline
-      if (!requested || !isUuid(requested.id) || !isUuid(requested.sourceVersionId)
+      const currentSource = requested?.sourceKind === 'current'
+      if (!requested || !isUuid(requested.id) || (currentSource
+        ? requested.sourceVersionId !== null || !/^[a-f0-9]{64}$/.test(requested.sourceRevision ?? '')
+          || typeof requested.sourceCreatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/.test(requested.sourceCreatedAt)
+        : !isUuid(requested.sourceVersionId) || (requested.sourceKind != null && requested.sourceKind !== 'version'))
         || typeof requested.reason !== 'string' || !requested.reason.trim() || requested.reason.length > 1000
         || !Array.isArray(requested.tasks) || requested.tasks.some((t: { id?: unknown } | null) => !t || typeof t.id !== 'string')) {
         await client.query('ROLLBACK')
-        return NextResponse.json(failure('请选择有效历史版本并填写基线设定原因（最多 1000 字）', 400), { status: 400 })
+        return NextResponse.json(failure('请选择有效的已保存计划或历史版本，并填写基线设定原因（最多 1000 字）', 400), { status: 400 })
       }
       if (!baselinesEqual(baseline, requested)) {
-        const source = await client.query('SELECT id, name, created_at, snapshot FROM project_versions WHERE id = $1 AND project_id = $2 FOR SHARE', [requested.sourceVersionId, id])
-        if (!source.rows.length) {
-          await client.query('ROLLBACK')
-          return NextResponse.json(failure('基线来源版本已删除或不属于本项目，请重新选择', 409), { status: 409 })
+        if (currentSource) {
+          const source = await readPlanState(client, id)
+          if (source.revision !== requested.sourceRevision) {
+            await client.query('ROLLBACK')
+            return NextResponse.json(failure('基线来源计划已变化，请重新从当前已保存计划设定基线', 409), { status: 409 })
+          }
+          baseline = makeCurrentPlanBaseline(source.tasks, source.revision, requested.id, requested.reason, requested.sourceCreatedAt)
+        } else {
+          const source = await client.query('SELECT id, name, created_at, snapshot FROM project_versions WHERE id = $1 AND project_id = $2 FOR SHARE', [requested.sourceVersionId, id])
+          if (!source.rows.length) {
+            await client.query('ROLLBACK')
+            return NextResponse.json(failure('基线来源版本已删除或不属于本项目，请重新选择', 409), { status: 409 })
+          }
+          baseline = makePlanBaseline(source.rows[0], requested.id, requested.reason)
         }
-        baseline = makePlanBaseline(source.rows[0], requested.id, requested.reason)
         if (!baselinesEqual(baseline, requested)) {
           await client.query('ROLLBACK')
-          return NextResponse.json(failure('基线来源版本已更新，请重新选择后保存', 409), { status: 409 })
+          return NextResponse.json(failure('基线来源内容已更新或与所选计划不一致，请重新选择后保存', 409), { status: 409 })
         }
         const duplicate = await client.query('SELECT 1 FROM project_baseline_history WHERE project_id = $1 AND baseline_id = $2', [id, baseline.id])
         if (duplicate.rows.length) {

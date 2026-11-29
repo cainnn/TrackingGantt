@@ -73,7 +73,7 @@ async function main() {
       indicators: { deadlineDate: true, constraintDate: true }, chart: { expanded: {}, filters: {}, sortCol: null, sortDir: null, widths: {}, nameWidth: 160, panelWidth: 770, panelCollapsed: false, rightCollapsed: false,
         centerTime: new Date(`${at(0)}+08:00`).getTime(), scrollTop: 0 } } });
     const before = await api(`/tasks/${project.id}`); assert.equal(before.tasks.find(t => t.id === ids.m).auto_schedule, false); await open(project);
-    await button('影响预览'); assert.match(await text(panel), /暂无待保存操作/);
+    await button('变更跟踪'); assert.match(await text(panel), /暂无待保存操作/);
     await rename(ids.a, 'A 修改');
     await click(cell(ids.c)); await button('删除选中任务');
     await page.waitForSelector(impactTask(ids.e));
@@ -144,7 +144,7 @@ async function main() {
     assert.equal(await page.$eval(`${panel} button[title^="撤销"]`, b => b.disabled), true);
     assert.equal((await api(`/tasks/${project.id}`)).tasks.find(t => t.id === ids.b).name, 'B 保存期间修改');
     await button('保存'); await waitSaved(); assert.match(await text(panel), /暂无待保存操作/);
-    await open(project); await button('影响预览'); assert.match(await text(panel), /暂无待保存操作/);
+    await open(project); await button('变更跟踪'); assert.match(await text(panel), /暂无待保存操作/);
     const reopened = await api(`/tasks/${project.id}`);
     assert.equal(reopened.tasks.find(t => t.id === ids.b).name, 'B 重试保存');
     assert.equal(reopened.tasks.find(t => t.id === ids.e).start_date.slice(0, 16), at(3).slice(0, 16));

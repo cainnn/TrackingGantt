@@ -29,7 +29,7 @@ const fieldNames: Partial<Record<keyof Task, string>> = {
   name: '名称', assignee: '责任人', start_date: '开始', end_date: '完成', duration: '工期',
   parent_id: '层级', order_index: '顺序', auto_schedule: '排程模式', constraint_type: '限制类型', constraint_date: '限制日期',
   deadline: '截止日期', inactive: '停用状态', is_milestone: '里程碑', note: '备注', rollup: '汇总显示',
-  project_boundary: '项目边界', percent_done: '完成度', duration_unit: '工期单位', task_code: '编号', status: '状态', baseline_end_date: '上期完成日期',
+  project_boundary: '项目边界', percent_done: '完成度', duration_unit: '工期单位', task_code: '编号', status: '状态', baseline_end_date: '旧版兼容日期',
 }
 function changedFields(before: Task, after: Task) {
   const fields = (Object.keys(fieldNames) as (keyof Task)[]).filter(key => dates.has(key)

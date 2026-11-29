@@ -48,11 +48,11 @@ function compareDateValue(a: string, b: string): number {
   return a.localeCompare(b)
 }
 
-function getProjectFinishDate(tasks: Task[], baselineEnds?: Map<string, string>): string | null {
+function getProjectFinishDate(tasks: (Pick<Task, 'end_date'> & Partial<Pick<Task, 'is_deleted'>>)[]): string | null {
   let finish: string | null = null
   for (const task of tasks) {
     if (task.is_deleted) continue
-    const raw = baselineEnds?.get(task.id) ?? task.end_date
+    const raw = task.end_date
     if (!raw) continue
     const date = fmtStatusDate(raw)
     if (!finish || compareDateValue(date, finish) > 0) finish = date
@@ -142,47 +142,6 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
   const [loading, setLoading] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const diffSentRef = useRef<string | null>(null)  // 记录已自动发送过的版本名
-
-  // ── 上一次状态日期快照的 end_date + ID 集合 ────────────────────────
-  // end_date 用于覆盖 baseline_end_date；ID 集合用于 AI 识别"本期新增任务"作为延期根源
-  const [prevSnapshotEnds, setPrevSnapshotEnds] = useState<Map<string, string>>(new Map())
-  const [prevSnapshotTaskIds, setPrevSnapshotTaskIds] = useState<string[]>([])
-  useEffect(() => {
-    const snapshots = versions.filter(v => !v.is_autosave && v.status_date)
-    const baseline = snapshots.length >= 2 ? snapshots[1] : snapshots[0]
-    if (!baseline) {
-      setPrevSnapshotEnds(new Map())
-      setPrevSnapshotTaskIds([])
-      return
-    }
-    let cancelled = false
-    authFetch(`/api/versions/${projectId}?id=${baseline.id}`)
-      .then(r => r.json())
-      .then(d => {
-        if (cancelled) return
-        if (d.ok && Array.isArray(d.value?.snapshot?.tasks)) {
-          const m = new Map<string, string>()
-          const ids: string[] = []
-          for (const t of d.value.snapshot.tasks as { id: string; end_date: string | null }[]) {
-            ids.push(t.id)
-            if (t.end_date) m.set(t.id, String(t.end_date).split('T')[0])
-          }
-          setPrevSnapshotEnds(m)
-          setPrevSnapshotTaskIds(ids)
-        }
-      })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [projectId, versions])
-
-  // 用上期状态日期快照的 end_date 覆盖 baseline_end_date，确保 AI 收到的是"最近 2 次状态日期快照"的真实差异
-  const enrichedTasks = React.useMemo(() => {
-    if (prevSnapshotEnds.size === 0) return tasks
-    return tasks.map(t => {
-      const be = prevSnapshotEnds.get(t.id)
-      return be ? { ...t, baseline_end_date: be } : t
-    })
-  }, [tasks, prevSnapshotEnds])
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
@@ -462,9 +421,9 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
 
     const lines: string[] = []
 
-    const previousFinish = getProjectFinishDate(tasks, prevSnapshotEnds)
+    const previousFinish = getProjectFinishDate(currentProject?.plan_baseline?.tasks ?? [])
     const currentFinish = getProjectFinishDate(tasks)
-    const finishConclusion = buildFinishDateConclusion(previousFinish, currentFinish)
+    const finishConclusion = currentProject?.plan_baseline ? buildFinishDateConclusion(previousFinish, currentFinish) : '尚未设置固定基线，无法判断完工日期偏差'
     const weeklySummary = isWeeklySummaryIntent(text)
 
     lines.push(`【提交给 AI 的分析要求】`)
@@ -472,13 +431,13 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
     if (weeklySummary) {
       lines.push(WEEKLY_SUMMARY_OUTPUT_REQUIREMENT)
     } else {
-      lines.push(`回答第一句必须是以下三种之一: "完工日期不变" / "完工日期推迟到YYYY-MM-DD" / "完工日期提前到YYYY-MM-DD"。`)
+      lines.push(`有完整固定基线时，回答第一句必须是以下三种之一: "完工日期不变" / "完工日期推迟到YYYY-MM-DD" / "完工日期提前到YYYY-MM-DD"。`)
       lines.push(`优先分析总工期影响和计划变动影响；任务描述只挑重点，重点包括新增任务、结束日期延期、结束日期提前、工期变化、关键依赖变化。`)
-      lines.push(`不要按流水账列出所有字段变化；责任人、名称、顺序等非工期变化只在确实影响管理判断时简述。`)
+      lines.push(`没有基线时明确说明无法比较，不推断计划不变。不要按流水账列出所有字段变化；责任人、名称、顺序等非工期变化只在确实影响管理判断时简述。`)
     }
     lines.push(`完成百分比只作为参考信息，不作为延期、提前或完工日期变化的判断依据。`)
     lines.push(`\n【项目完工日期对比】`)
-    lines.push(`上一状态版本完工日期: ${previousFinish ?? '无可对比数据'}`)
+    lines.push(`固定基线完工日期: ${previousFinish ?? '无可对比数据'}`)
     lines.push(`当前计划完工日期: ${currentFinish ?? '无可对比数据'}`)
     lines.push(`结论: ${finishConclusion}`)
 
@@ -546,7 +505,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
     lines.push(`整体进度参考值: ${progress}%（由状态日期自动计算，仅供参考，不作为工期变动分析依据）`)
 
     return lines.join('\n')
-  }, [projectId, tasks, currentProject, prevSnapshotEnds, isMinute])
+  }, [projectId, tasks, currentProject, isMinute])
 
   // ── Send message ────────────────────────────────────────────────────────
   const sendMessage = useCallback(async (directText?: string) => {
@@ -599,12 +558,12 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
       const res = await postAiChat({
           projectName: currentProject?.name ?? '',
           messages: apiMessages,
-          tasks: enrichedTasks,
+          tasks,
           dependencies,
           versionChanges,
           statusDate: currentProject?.status_date ?? null,
           progress: computeProjectProgressPercent(tasks, currentProject?.status_date),
-          prevTaskIds: prevSnapshotTaskIds,
+          planBaseline: currentProject?.plan_baseline ?? null,
           isMinute: currentProject?.time_granularity === 'minute',
           customFields: currentProject?.custom_fields ?? [],
           currentDate: today,
@@ -651,10 +610,10 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
         const followRes = await postAiChat({
             projectName: currentProject?.name ?? '',
             messages: followUpMessages,
-            tasks: enrichedTasks,
+            tasks,
             dependencies,
             versionChanges,
-            prevTaskIds: prevSnapshotTaskIds,
+            planBaseline: currentProject?.plan_baseline ?? null,
             isMinute: currentProject?.time_granularity === 'minute',
             customFields: currentProject?.custom_fields ?? [],
             currentDate: fmtLocalDate(new Date()),
@@ -688,7 +647,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
     } finally {
       setLoading(false)
     }
-  }, [input, loading, messages, tasks, dependencies, versions, currentProject, executeToolCalls, prefetchChanges, enrichedTasks, prevSnapshotTaskIds, attributeCatalog, unsavedChanges])
+  }, [input, loading, messages, tasks, dependencies, versions, currentProject, executeToolCalls, prefetchChanges, attributeCatalog, unsavedChanges])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {

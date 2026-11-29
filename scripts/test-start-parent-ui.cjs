@@ -104,7 +104,7 @@ async function main() {
     await modalDate('结束',input(-4));await modalButton('保存');
     assert.match(await txt(modal),/开始日期不能晚于结束日期/);
     await modalDate('结束',input(14));await modalButton('保存');await page.waitForSelector(modal,{hidden:true});
-    await button('影响预览');assert.match(await txt(`[data-impact-task="${ids.d}"]`),/自动级联/);
+    await button('变更跟踪');assert.match(await txt(`[data-impact-task="${ids.d}"]`),/自动级联/);
     await save();let saved=await readPlan(project.id);
     const c=saved.tasks.find(t=>t.id===ids.c),d=saved.tasks.find(t=>t.id===ids.d);
     assert.equal(c.start_date.slice(0,16),at(-3).slice(0,16));assert.equal(c.end_date.slice(0,16),at(14).slice(0,16));assert.equal(c.duration,17*unit);assert.equal(c.auto_schedule,true);
@@ -136,7 +136,7 @@ async function main() {
     await fill('input[placeholder="搜索任务..."]','');await page.waitForSelector(cell(ids.c));
     assert.equal(await page.$(cell(ids.p)),null);assert.ok(await page.$(cell(ids.x)));
     assert.deepEqual(await readPlan(project.id),saved,'parent-only deletion remains local');
-    await button('影响预览');assert.match(await txt(`[data-impact-task="${ids.c}"]`),/删除父任务后保留.*祖父 G/);
+    await button('变更跟踪');assert.match(await txt(`[data-impact-task="${ids.c}"]`),/删除父任务后保留.*祖父 G/);
     await button('撤销最近一步');await page.waitForSelector(cell(ids.p));await button('重做');await save();
     let plan=await readPlan(project.id);
     assert.equal(plan.tasks.some(t=>t.id===ids.p),false);

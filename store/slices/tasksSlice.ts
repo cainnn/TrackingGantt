@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { Task, Dependency, ProjectLine, PlanningStatus, TaskCustomField } from '@/types'
+import type { Task, Dependency, ProjectLine, PlanningStatus, TaskCustomField, PlanBaseline } from '@/types'
 import { deletionAnchor, planTaskDeletion } from '../../lib/taskDeletion'
 import { uuid } from '../../lib/uuid'
 
@@ -14,6 +14,7 @@ interface DiffFilter {
 }
 
 interface ViewSnapshot {
+  planBaseline?: PlanBaseline | null
   tasks: Task[]
   dependencies: Dependency[]
   versionId: string
