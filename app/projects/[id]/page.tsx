@@ -1,12 +1,12 @@
 'use client'
 
-import { isLegacyDefaultColumns } from '@/lib/taskColumnLayout'
+import { allocationColumns, isLegacyDefaultColumns } from '@/lib/taskColumnLayout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
-import { initializeDraft, resetDraft, hasDraftChanges, beginDraftSave, failDraftSave, labelDraftStep } from '@/store/draftHistory'
-import { setTasks, clearTasks, clearViewSnapshot, setSelectedIds, updateTasks, markDirty } from '@/store/slices/tasksSlice'
+import { initializeDraft, resetDraft, hasDraftChanges, beginDraftSave, failDraftSave } from '@/store/draftHistory'
+import { setTasks, clearTasks, clearViewSnapshot, setSelectedIds } from '@/store/slices/tasksSlice'
 import { toDateTimeStr } from '@/lib/clientTime'
 import type { SaveBaseline } from '@/lib/clientSave'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
@@ -145,8 +145,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         const parsed: unknown = JSON.parse(saved)
         const validKeys = new Set(OPTIONAL_COL_META.map(c => c.key))
         if (Array.isArray(parsed)) {
-          const filtered = [...new Set(parsed.filter(k => validKeys.has(k)))] as OptionalCol[]
-          return !current && isLegacyDefaultColumns(filtered) ? [] : filtered
+          if (!current && isLegacyDefaultColumns(parsed)) return []
+          return allocationColumns(parsed).filter(k=>validKeys.has(k as OptionalCol)) as OptionalCol[]
         }
       }
     } catch { /* ignore */ }
@@ -177,11 +177,17 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     setSearchQuery(view.search)
     setFilters(view.workspaceFilters ?? emptyFilters())
     setDateFilter(view.dateFilter ?? null)
-    setVisibleCols(view.columns.filter(c => OPTIONAL_COL_META.some(m => m.key === c)) as OptionalCol[])
+    setVisibleCols(allocationColumns(view.columns).filter(c => OPTIONAL_COL_META.some(m => m.key === c)) as OptionalCol[])
     setIndicators(view.indicators)
     setColW(clampTimelineZoom(view.colW))
     setShowCriticalPath(view.critical)
-    setViewRestore(prev => ({ state: view.chart, id: (prev?.id ?? 0) + 1 }))
+    const chart = view.chart
+    const renameKeys = <T,>(record:Record<string,T>) => {
+      const {assignee,...rest}=record
+      if (assignee!==undefined && rest.assigned===undefined) return {...rest,assigned:assignee}
+      return rest
+    }
+    setViewRestore(prev => ({ state: {...chart,sortCol:chart.sortCol==='assignee'?'assigned':chart.sortCol,filters:renameKeys(chart.filters),widths:renameKeys(chart.widths)}, id: (prev?.id ?? 0) + 1 }))
   }, [])
   const layouts = useProjectViews(projectId, loadedBaseline?.projectId === projectId, applyLayout)
   const openedTask=useRef('')
@@ -318,7 +324,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             {!viewSnapshot && <ProjectHealthSelect value={workspace.ready ? workspace.health : currentProject?.health_status} disabled={isViewOnly || workspace.loading || workspace.saving || !workspace.ready} onChange={async health => {
               if (await workspace.save({ action: 'health', health })) dispatch(setProjectHealth({ projectId, health }))
             }} />}
-            <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : isViewOnly ? '只读项目' : normalizePlanningStatus(currentProject?.planning_status) === 'stable' ? '稳定计划' : '草稿计划'}</span>
+            {(viewSnapshot || isViewOnly) && <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : '只读项目'}</span>}
           </div>
         </div>
         <div className="project-heading-progress" title="按状态日期计算，叶子任务按工期加权">
@@ -456,13 +462,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       )}
 
       <div className="relative flex-1 min-h-0 overflow-hidden flex">
-      {workspaceView !== 'gantt' && <ProjectViews key={workspaceView} view={workspaceView} projectId={projectId}
+      {workspaceView !== 'gantt' && <ProjectViews columns={visibleCols} onColumnsChange={handleVisibleColsChange} key={workspaceView} view={workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
         baseline={viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline} onSave={workspace.save}
         onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
-        onAssign={(task, name) => { if (isViewOnly) return; dispatch(labelDraftStep({ label: '分配责任人', directTaskIds: [task.id] })); dispatch(updateTasks([{ ...task, assignee: name || null }])); dispatch(markDirty([task.id])) }}
         onLocate={id => { setWorkspaceView('gantt'); setSearchQuery(''); setDateFilter(null); setFilters(emptyFilters()); dispatch(setSelectedIds([id])); setFocusSignal(n => n + 1) }} />}
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex" inert={workspaceView !== 'gantt'} style={workspaceView !== 'gantt' ? { visibility: 'hidden' } : undefined}>
         <div className="flex-1 min-w-0 overflow-hidden">
@@ -518,7 +523,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onClear={() => { setTraceMode('direct'); setTraceOnly(false) }}
         onFit={() => setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...(tracePath?.taskIds ?? [])], id: (prev?.id ?? 0) + 1 }))}
         onLocate={id => { dispatch(setSelectedIds([id])); setSearchQuery(''); setDateFilter(null); setFocusSignal(n => n + 1) }} />}
-      {allocation&&!isViewOnly&&['gantt','workload'].includes(workspaceView)&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
+      {allocation&&!isViewOnly&&['gantt','board','list','workload'].includes(workspaceView)&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
         members={workspace.members} meta={workspace.data.taskMeta[allocation.task.id]} busy={workspace.saving||workspace.loading} error={workspace.error}
         canAdd={user.role==='administrator'} onReload={workspace.reload} onClose={()=>setAllocation(null)}
         onSave={people=>workspace.save({action:'people',taskId:allocation.task.id,people})}/>}

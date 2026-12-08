@@ -27,6 +27,8 @@ export default function TaskColumnMenu({ columns, selected, onChange }: Props) {
       <header><strong>任务显示列</strong><button type="button" aria-label="关闭任务显示列" onClick={() => { setPosition(null); button.current?.focus() }}>×</button></header>
       <p>任务名称始终显示</p>
       <button type="button" className="task-column-reset" onClick={() => onChange([])}>仅显示任务名称</button>
+      <div className="column-selection-actions"><button type="button" onClick={()=>onChange([...new Set([...selected,...columns.map(c=>c.key)])])}>全选</button>
+        <button type="button" onClick={()=>onChange([...selected.filter(key=>!columns.some(c=>c.key===key)),...columns.filter(c=>!selected.includes(c.key)).map(c=>c.key)])}>反选</button></div>
       {columns.map(col => <label key={col.key}><input type="checkbox" checked={selected.includes(col.key)} onChange={e => onChange(e.target.checked ? [...selected, col.key] : selected.filter(key => key !== col.key))} />{col.label}</label>)}
     </div>, document.body)}
   </>

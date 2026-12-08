@@ -11,13 +11,13 @@ import {
   setSelectedIds, setTasks,
   markDirty, setComparison, clearComparison, setViewSnapshot, clearViewSnapshot, clearDiffFilter,
 } from '@/store/slices/tasksSlice'
-import { setStatusDate, setPlanningStatus } from '@/store/slices/projectSlice'
+import { setStatusDate } from '@/store/slices/projectSlice'
 import { customFieldsEqual, CUSTOM_FIELD_TYPES, mergeTaskAttributes, taskCustomFields } from '@/lib/taskCustomFields'
 import GanttDisplaySettings from './GanttDisplaySettings'
 import TaskDateFilterControls from './TaskDateFilterControls'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
 import ToolbarActionMenu from './ToolbarActionMenu'
-import { normalizePlanningStatus, planningStatusLabel, changeReasonsComplete } from '@/lib/planningStatus'
+import { normalizePlanningStatus } from '@/lib/planningStatus'
 import { setVersions } from '@/store/slices/versionsSlice'
 import type { Task, TaskCustomField } from '@/types'
 import EditTaskModal from './EditTaskModal'
@@ -336,10 +336,6 @@ export default function GanttToolbar({
   const [customFieldsReason, setCustomFieldsReason] = useState('')
   const customFields = currentProject?.custom_fields ?? []
   const customFieldsChanged = !customFieldsEqual(baselineCustomFields, customFields)
-  const planningStatus = normalizePlanningStatus(currentProject?.planning_status)
-  const displayedPlanningStatus = viewSnapshot ? normalizePlanningStatus(viewSnapshot.planningStatus) : planningStatus
-  const reasonsRequired = planningStatus === 'stable'
-  const planningStatusChanged = planningStatus !== baselinePlanningStatus
   const [baselineLines, setBaselineLines] = useState(initialBaseline.lines ?? [])
   const attemptedLineIds = useRef(new Set<string>())
   const [saveIncomplete, setSaveIncomplete] = useState(false)
@@ -598,12 +594,6 @@ export default function GanttToolbar({
     setCustomFieldsReason('')
     setReviewOpen(true)
   }, [])
-  // 有任意变更（任务/依赖/状态日期）即视为可提交；
-  // 任务变更里所有主动项需要填理由，纯状态日期变更不需要理由。
-  const allReasonsFilled = hasChanges && (!reasonsRequired || !customFieldsChanged || !!customFieldsReason.trim()) && changeReasonsComplete(
-    planningStatus, requiredReasonCodes, depDiff.items.map(d => d.id), reasons, dependencyReasons,
-  )
-
   // Opening a project only reads versions; the first version is created by confirmation.
   useEffect(() => {
     let cancelled = false
@@ -892,8 +882,8 @@ export default function GanttToolbar({
         }))
         dispatch(setProjectLines(lines))
       }
-      alert(`导入成功！${nextTasks.length} 个任务、${nextDeps.length} 条依赖已加载到本地，${reasonsRequired ? '“确认变更 → 确认并保存”后入库' : '点击顶部“保存”直接入库'}。`)
-  }, [dispatch, projectId, tasks, dependencies, currentProject?.custom_fields, reasonsRequired])
+      alert(`导入成功！${nextTasks.length} 个任务、${nextDeps.length} 条依赖已加载到本地，点击顶部“保存”并确认后入库。`)
+  }, [dispatch, projectId, tasks, dependencies, currentProject?.custom_fields])
 
   const handleImport = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -1259,7 +1249,7 @@ export default function GanttToolbar({
   }, [saveConflict, reconcileBusy, readOnly, viewSnapshot, readPersistedState, reduxStore, dispatch])
 
   // 状态日期仅改 Redux，用户通过顶部工具栏保存时才入库。
-  // 允许任意日期时间以便预览进展；稳定态审核保存时创建版本快照，
+  // 允许任意日期时间以便预览进展；确认保存时创建版本快照，
   // 点"放弃更改"则回到基线值。这样状态日期与任务/依赖一致，都受 dirty 状态约束。
   const handleStatusDatePick = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const val = normalizeStatusDate(e.target.value || null)
@@ -1267,13 +1257,12 @@ export default function GanttToolbar({
     dispatch(setStatusDate({ projectId, statusDate: val }))
   }, [dispatch, projectId, normalizeStatusDate])
 
-  // 草稿态直接保存；稳定态经审核后保存，并创建版本快照。
+  // 确认保存并创建版本快照。
   const handleConfirmChanges = useCallback(async () => {
     dispatch(flushDraftStep())
     if (reduxStore.getState().draft.pendingScheduleEdit) return
     let sd = toDateTimeStr(currentProject?.status_date ?? null)
-    const createVersion = normalizePlanningStatus(currentProject?.planning_status) === 'stable'
-    if (readOnly || (createVersion && !sd) || statusDateSaving || !allReasonsFilled) return
+    if (readOnly || statusDateSaving || !hasChanges) return
 
     if (findPlanScheduleConflicts(reduxStore.getState().tasks.tasks, reduxStore.getState().tasks.dependencies).length) {
       setReviewOpen(false); setScheduleIssuesOpen(true); return
@@ -1288,8 +1277,6 @@ export default function GanttToolbar({
     let submittedPlanningStatus = normalizePlanningStatus(reduxStore.getState().project.currentProject?.planning_status)
     let submittedCustomFields = reduxStore.getState().project.currentProject?.custom_fields ?? []
     let submittedPlanBaseline = reduxStore.getState().project.currentProject?.plan_baseline ?? null
-    // Direct draft saves must not reuse reasons from an earlier stable review.
-    const submittedDependencyReasons = createVersion ? dependencyReasons : {}
     const saveHeaders = authFetchHeaders(true)
     saveHeaders.set('x-gantt-confirmed-save', '1')
     let revision: string | undefined
@@ -1326,7 +1313,7 @@ export default function GanttToolbar({
       const saveBaseLines = persisted.lines ?? []
 
       // 版本只更新参考进度；固定基线仅在用户显式设置时改变。
-      const versionTasks = (list: Task[], statusDate: string | null) => createVersion && statusDate ? list.map(t =>
+      const versionTasks = (list: Task[], statusDate: string | null) => statusDate ? list.map(t =>
         t.start_date && t.end_date ? { ...t, percent_done: calcPercent(t, new Date(statusDate)) } : t) : list
       let finalTasks = versionTasks(submittedTasks, sd)
       const expectedPlan: SaveBaseline = { tasks: finalTasks, dependencies: submittedDeps, lines: submittedLines,
@@ -1363,7 +1350,7 @@ export default function GanttToolbar({
       }
 
       const reasonMap: Record<string, string> = {}
-      for (const d of createVersion ? changeDiffs : []) {
+      for (const d of changeDiffs) {
         if (requiredReasonCodes.has(d.task_code)) {
           const r = (reasons[d.task_code] ?? '').trim()
           if (r) reasonMap[d.task_code] = r
@@ -1389,7 +1376,7 @@ export default function GanttToolbar({
       for (const depId of diff.depsToDelete) {
         const r = await saveFetch(`/api/dependencies/${projectId}`, {
           method: 'DELETE', headers: saveHeaders,
-          body: JSON.stringify({ id: depId, _reason: submittedDependencyReasons[depId]?.trim() }),
+          body: JSON.stringify({ id: depId, _reason: dependencyReasons[depId]?.trim() }),
         })
         if (!r.ok) throw new Error(`删除依赖失败 (${r.status})`)
       }
@@ -1455,7 +1442,7 @@ export default function GanttToolbar({
           body: JSON.stringify({
             id: dep.id, from_task_id: dep.from_task_id, to_task_id: dep.to_task_id,
             type: dep.type, lag: dep.lag, active: dep.active ?? true,
-            _reason: submittedDependencyReasons[dep.id]?.trim(),
+            _reason: dependencyReasons[dep.id]?.trim(),
           }),
         })
         const result = await r.json()
@@ -1466,7 +1453,7 @@ export default function GanttToolbar({
       for (const dep of diff.depsToUpdate) {
         const r = await saveFetch(`/api/dependencies/${projectId}`, {
           method: 'PUT', headers: saveHeaders,
-          body: JSON.stringify({ id: dep.id, type: dep.type, lag: dep.lag, active: dep.active ?? true, _reason: submittedDependencyReasons[dep.id]?.trim() }),
+          body: JSON.stringify({ id: dep.id, type: dep.type, lag: dep.lag, active: dep.active ?? true, _reason: dependencyReasons[dep.id]?.trim() }),
         })
         if (!r.ok) throw new Error(`更新依赖失败 (${r.status})`)
       }
@@ -1505,31 +1492,17 @@ export default function GanttToolbar({
       }
       const savedLines = [...savedLineMap.values()]
 
-      // 草稿态只读取已保存的当前计划；稳定态才创建历史版本。
-      let confirmed: SaveBaseline
-      if (createVersion) {
-        const snapshotRes = await saveFetch(`/api/versions/${projectId}`, {
-          method: 'POST', headers: saveHeaders,
-          body: JSON.stringify({ use_database_snapshot: true, include_snapshot: true, status_date: sd, reasons: reasonMap,
-            ...(customFieldsChanged ? { description: `任务属性配置变更：${submittedCustomFields.map(f => `${f.name}（${CUSTOM_FIELD_TYPES[f.type]}${f.archived ? '，停用' : ''}）`).join('、')}。原因：${customFieldsReason.trim()}` } : {}),
-          }),
-        })
-        const snapshotData = await snapshotRes.json()
-        if (!snapshotRes.ok || !snapshotData.ok) throw new Error(snapshotData.error ?? `版本保存失败 (${snapshotRes.status})`)
-        const snapshot = snapshotData.value?.snapshot
-        if (!Array.isArray(snapshot?.tasks) || !Array.isArray(snapshot?.dependencies)) throw new Error('版本响应缺少保存结果，请重试')
-        confirmed = {
-          tasks: snapshot.tasks, dependencies: snapshot.dependencies, statusDate: sd,
-          planningStatus: normalizePlanningStatus(snapshot.planning_status),
-          customFields: snapshot.custom_fields ?? submittedCustomFields,
-          lines: Array.isArray(snapshot.lines) ? snapshot.lines : savedLines,
-        }
-      } else {
-        confirmed = await readPersistedState()
-      }
-      // Read the current database even for stable plans: a version response alone
-      // does not prove that all submitted dates and relations are still stored.
-      if (createVersion) confirmed = await readPersistedState()
+      const snapshotRes = await saveFetch(`/api/versions/${projectId}`, {
+        method: 'POST', headers: saveHeaders,
+        body: JSON.stringify({ use_database_snapshot: true, include_snapshot: true, retry_snapshot: saveIncomplete, status_date: sd, reasons: reasonMap,
+          ...(customFieldsChanged ? { description: `任务属性配置变更：${submittedCustomFields.map(f => `${f.name}（${CUSTOM_FIELD_TYPES[f.type]}${f.archived ? '，停用' : ''}）`).join('、')}${customFieldsReason.trim() ? '。原因：' + customFieldsReason.trim() : ''}` } : {}),
+        }),
+      })
+      const snapshotData = await snapshotRes.json()
+      if (!snapshotRes.ok || !snapshotData.ok) throw new Error(snapshotData.error ?? `版本保存失败 (${snapshotRes.status})`)
+      const snapshot = snapshotData.value?.snapshot
+      if (!Array.isArray(snapshot?.tasks) || !Array.isArray(snapshot?.dependencies)) throw new Error('版本响应缺少保存结果，请重试')
+      const confirmed = await readPersistedState()
       const mismatches = findPlanSaveMismatches(expectedPlan, confirmed)
       if (confirmed.revision !== revision || mismatches.length) {
         throw new Error(`后台保存结果核对未通过，当前修改仍保留：\n${mismatches.slice(0, 8).join('\n') || '保存期间后台计划再次发生变化'}`)
@@ -1577,7 +1550,7 @@ export default function GanttToolbar({
       setStatusDateSaving(false)
     }
   }, [currentProject, statusDateSaving, dispatch, projectId, tasks, dependencies,
-      changeDiffs, versions, reasons, dependencyReasons, allReasonsFilled, requiredReasonCodes, passiveReasonMap,
+      changeDiffs, versions, reasons, dependencyReasons, hasChanges, requiredReasonCodes, passiveReasonMap,
       baselineTasks, baselineDeps, baselineStatusDate, baselinePlanningStatus, saveIncomplete, readPersistedState, reduxStore,
       baselineLines, baselineCustomFields, savedPlanBaseline, customFieldsChanged, customFieldsReason, readOnly, history.uncertain])
 
@@ -1594,11 +1567,9 @@ export default function GanttToolbar({
       if (!preserveReasons) { setReasons({}); setDependencyReasons({}); setCustomFieldsReason('') }
       setStartAlignment({ source, proposal }); return
     }
-    if (normalizePlanningStatus(state.project.currentProject?.planning_status) === 'stable') {
-      if (preserveReasons) setReviewOpen(true)
-      else openReview()
-    } else void handleConfirmChanges()
-  }, [dispatch, reduxStore, readOnly, statusDateSaving, isMinute, openReview, handleConfirmChanges])
+    if (preserveReasons) setReviewOpen(true)
+    else openReview()
+  }, [dispatch, reduxStore, readOnly, statusDateSaving, isMinute, openReview])
 
   const confirmStartAlignment = useCallback(() => {
     if (!startAlignment || readOnly || reduxStore.getState().draft.saving) return
@@ -1795,25 +1766,11 @@ export default function GanttToolbar({
 
         {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
 
-        <GanttDisplaySettings visibleCols={visibleCols} onVisibleColsChange={onVisibleColsChange}
+        <GanttDisplaySettings
           indicators={indicators} onIndicatorsChange={onIndicatorsChange}
           onExpandAll={onExpandAll} onCollapseAll={onCollapseAll} viewControls={viewControls} />
       </div>
       <div data-toolbar-row="progress" className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 bg-gray-50/60 px-3 py-2">
-        <label className="inline-flex items-center gap-1.5 text-xs text-gray-500 whitespace-nowrap">
-          计划状态
-          <select aria-label="计划状态" value={displayedPlanningStatus} disabled={readOnly || statusDateSaving}
-                  title="草稿态点击保存直接入库，不审核、不填原因、不生成历史版本；稳定态审核后保存。状态切换在保存后生效"
-                  className="h-8 rounded border border-gray-300 bg-white px-2 text-[13px] text-gray-700 disabled:bg-gray-50"
-                  onChange={e => {
-                    dispatch(labelDraftStep('切换计划状态'))
-                    dispatch(setPlanningStatus({ projectId, planningStatus: normalizePlanningStatus(e.target.value) }))
-                  }}>
-            <option value="draft">草稿态</option>
-            <option value="stable">稳定态</option>
-          </select>
-          {planningStatusChanged && !readOnly && <span className="text-amber-600">未保存</span>}
-        </label>
 
         {!readOnly && (
           <>
@@ -1836,20 +1793,12 @@ export default function GanttToolbar({
                 )
               })()}
               {(() => {
-                const sd = toDateTimeStr(currentProject?.status_date ?? null)
-                const sdLabel = isMinute ? '状态时间' : '状态日期'
-                const canSubmit = (!reasonsRequired || !!sd) && !statusDateSaving && hasChanges
-                const tip = reasonsRequired && !sd
-                  ? `请先设置${sdLabel}`
-                  : hasChanges ? (reasonsRequired ? '确认变更：保存所有改动并创建版本快照' : '保存当前计划，直接入库，不审核、不生成历史版本')
-                  : '没有变更，无需保存'
+                const canSubmit = !statusDateSaving && hasChanges
+                const tip = hasChanges ? '查看变更并保存版本' : '没有变更，无需保存'
                 return (
                   <button
                     data-action="save-plan"
-                    onClick={() => {
-                      if (reasonsRequired && !sd) { alert(`请先设置${sdLabel}`); return }
-                      requestSave()
-                    }}
+                    onClick={() => requestSave()}
                     disabled={!canSubmit}
                     title={tip}
                     className={`inline-flex items-center gap-1 px-2.5 h-8 rounded border text-[13px] font-medium transition-colors
@@ -1860,7 +1809,7 @@ export default function GanttToolbar({
                     <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M3 8l3 3 7-7" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
-                    {statusDateSaving ? '保存中...' : reasonsRequired ? '确认变更' : '保存'}
+                    {statusDateSaving ? '保存中...' : '保存'}
                   </button>
                 )
               })()}
@@ -2208,7 +2157,7 @@ export default function GanttToolbar({
       )}
 
       {/* Review Changes Dialog */}
-      {reviewOpen && reasonsRequired && (
+      {reviewOpen && (
         <div role="dialog" aria-modal="true" aria-label="变更审核" className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
           <div className="bg-white rounded-lg shadow-xl w-[560px] max-h-[80vh] flex flex-col">
             {/* Header */}
@@ -2239,9 +2188,8 @@ export default function GanttToolbar({
                       </span>
                     )}
                     {linesChanged && <span className="text-blue-600">项目线 {lineDiffs.length}</span>}
-                    {planningStatusChanged && <span className="text-blue-600">计划状态</span>}
                     {statusDateChanged && <span className="text-orange-600">{isMinute ? '状态时间' : '状态日期'}</span>}
-                    <span className="text-gray-400 ml-auto">共 {changeDiffs.length + depDiff.total + lineDiffs.length + Number(statusDateChanged) + Number(planningStatusChanged) + Number(customFieldsChanged) + Number(planBaselineChanged)} 项变更</span>
+                    <span className="text-gray-400 ml-auto">共 {changeDiffs.length + depDiff.total + lineDiffs.length + Number(statusDateChanged) + Number(customFieldsChanged) + Number(planBaselineChanged)} 项变更</span>
                   </>
                 )
               })()}
@@ -2250,19 +2198,16 @@ export default function GanttToolbar({
             {/* Diff list */}
             <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2 min-h-0">
               <div className="text-xs text-gray-500">
-                {reasonsRequired ? '稳定态：逐项审阅任务和依赖修改，主动变更、手动任务和依赖变更需填写原因。确认后保存整个排程及其联动结果，固定基线保持独立。' : '草稿态：原因可选填，只保存当前计划，不生成历史版本。'}
+                确认后将保存任务、依赖和排程，并记录版本。变更原因可选填。
               </div>
               {planBaselineChanged && <div className="rounded border border-blue-200 bg-blue-50 p-3 text-sm">固定基线：{savedPlanBaseline?.sourceVersionName ?? '未设置'} → {currentProject?.plan_baseline?.sourceVersionName}<br />原因：{currentProject?.plan_baseline?.reason}</div>}
-              {planningStatusChanged && <div className="rounded border border-blue-200 bg-blue-50 p-3 text-sm">
-                计划状态：{planningStatusLabel(baselinePlanningStatus)} → {planningStatusLabel(planningStatus)}
-              </div>}
               {customFieldsChanged && <div className="space-y-2 rounded border border-blue-200 bg-blue-50 p-3 text-sm">
                 <div className="font-medium">任务属性配置变更</div>
                 {customFields.filter(f => !customFieldsEqual([f], baselineCustomFields.filter(b => b.id === f.id))).map(f => {
                   const old = baselineCustomFields.find(b => b.id === f.id)
                   return <div key={f.id}>{old ? `${old.name} → ` : '新增：'}{f.name}（{CUSTOM_FIELD_TYPES[f.type]}{f.unit ? `，${f.unit}` : ''}{f.archived ? '，停用' : ''}）{f.options ? `：${f.options.join('、')}` : ''}</div>
                 })}
-                <input aria-label="属性配置变更原因" value={customFieldsReason} onChange={e => setCustomFieldsReason(e.target.value)} placeholder={`配置变更原因（${reasonsRequired ? '必填' : '选填'}）`} className="w-full rounded border px-2 py-1.5" />
+                <input aria-label="属性配置变更原因" value={customFieldsReason} onChange={e => setCustomFieldsReason(e.target.value)} placeholder="配置变更原因（选填）" className="w-full rounded border px-2 py-1.5" />
               </div>}
               {statusDateChanged && <div className="rounded border border-orange-200 bg-orange-50 p-3 text-sm">
                     {isMinute ? '状态时间' : '状态日期'}：
@@ -2279,7 +2224,7 @@ export default function GanttToolbar({
                 {before && <div className="text-gray-500">原值：{before.name} · {before.line_date.slice(0, 10)} · {before.color} · {before.visible ? '显示' : '隐藏'}</div>}
                 {after && <div>新值：{after.name} · {after.line_date.slice(0, 10)} · {after.color} · {after.visible ? '显示' : '隐藏'}</div>}
               </div>)}
-              {changeDiffs.length === 0 && depDiff.total === 0 && !linesChanged && !statusDateChanged && !planningStatusChanged && !customFieldsChanged && !planBaselineChanged && (
+              {changeDiffs.length === 0 && depDiff.total === 0 && !linesChanged && !statusDateChanged && !customFieldsChanged && !planBaselineChanged && (
                   <div className="text-center text-gray-400 py-8 text-sm">{saveIncomplete ? '上次保存未完成，请再次确认以完成保存' : '没有检测到变更'}</div>
               )}
               {changeDiffs.map((d, i) => (
@@ -2317,16 +2262,12 @@ export default function GanttToolbar({
                     {requiredReasonCodes.has(d.task_code) ? (
                       <textarea
                         aria-label={`任务 ${d.task_code} 的变更原因`}
-                        aria-required={reasonsRequired}
+
                         value={reasons[d.task_code] ?? ''}
                         onChange={e => setReasons(prev => ({ ...prev, [d.task_code]: e.target.value }))}
-                        placeholder={!reasonsRequired ? '变更原因（选填）' : manualReasonCodes.has(d.task_code) ? '手动任务原因（必填）' : '变更原因（必填，例如：设备到货延期，安装时间顺延）'}
+                        placeholder="变更原因（选填）"
                         rows={2}
-                        className={`w-full text-xs px-2 py-1 rounded border resize-y bg-white focus:outline-none ${
-                          reasonsRequired && (reasons[d.task_code] ?? '').trim().length === 0
-                            ? 'border-red-300 focus:border-red-400'
-                            : 'border-gray-300 focus:border-blue-400'
-                        }`}
+                        className="w-full text-xs px-2 py-1 rounded border border-gray-300 resize-y bg-white focus:outline-none focus:border-blue-400"
                       />
                     ) : (
                       <div className="text-xs text-gray-500 italic px-2 py-1 rounded border border-dashed border-gray-200 bg-gray-50">
@@ -2377,8 +2318,8 @@ export default function GanttToolbar({
                     aria-label={`${item.fromName} 到 ${item.toName} 的依赖变更原因`}
                     value={dependencyReasons[item.id] ?? ''}
                     onChange={e => setDependencyReasons(prev => ({ ...prev, [item.id]: e.target.value }))}
-                    aria-required={reasonsRequired}
-                    placeholder={reasonsRequired ? '依赖变更原因（必填）' : '依赖变更原因（选填）'}
+
+                    placeholder="依赖变更原因（选填）"
                     rows={2}
                     className="mt-2 w-full text-xs px-2 py-1 rounded border border-gray-300 resize-y bg-white focus:outline-none focus:border-blue-400"
                   />
@@ -2396,8 +2337,7 @@ export default function GanttToolbar({
               </button>
               <button
                 onClick={() => { setReviewOpen(false); handleConfirmChanges() }}
-                disabled={statusDateSaving || !allReasonsFilled}
-                title={!allReasonsFilled ? '请为主动变更、手动任务和依赖变更填写原因' : ''}
+                disabled={statusDateSaving || !hasChanges}
                 className="px-4 py-2 text-sm text-white bg-green-600 rounded hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed cursor-pointer"
               >
                 {statusDateSaving ? '保存中...' : '确认并保存'}

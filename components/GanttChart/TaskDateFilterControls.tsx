@@ -3,8 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isCalendarDate, resolveTaskDateFilter, TASK_DATE_FIELD_LABELS, type TaskDateField, type TaskDateFilter } from '@/lib/taskDateFilter'
 
-export default function TaskDateFilterControls({ value, today, onChange }: {
+export default function TaskDateFilterControls({ value, today, onChange, inline = false }: {
   value: TaskDateFilter | null
+  inline?: boolean
   today: string
   onChange: (value: TaskDateFilter | null) => void
 }) {
@@ -22,7 +23,7 @@ export default function TaskDateFilterControls({ value, today, onChange }: {
   const close = () => { setOpen(false); trigger.current?.focus() }
 
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open || inline) return
     const place = () => {
       const rect = trigger.current?.getBoundingClientRect()
       if (!rect) return
@@ -31,7 +32,7 @@ export default function TaskDateFilterControls({ value, today, onChange }: {
     }
     place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
-  }, [open])
+  }, [open, inline])
   useEffect(() => {
     if (!open) return
     const outside = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
@@ -56,8 +57,8 @@ export default function TaskDateFilterControls({ value, today, onChange }: {
       <span data-date-filter-summary className="text-xs text-blue-700">{TASK_DATE_FIELD_LABELS[range.field]}：{range.from} 至 {range.to}</span>
       <button type="button" className="h-8 whitespace-nowrap px-1 text-xs text-gray-500 hover:text-blue-600" onClick={() => { setOpen(false); onChange(null) }}>清除日期筛选</button>
     </>}
-    {open && <div role="dialog" aria-label="自定义日期筛选" style={{ ...position, maxHeight: `calc(100dvh - ${position.top + 12}px)` }}
-      className="fixed z-50 overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 text-sm shadow-xl"
+    {open && <div role="dialog" aria-label="自定义日期筛选" style={inline ? undefined : { ...position, maxHeight: `calc(100dvh - ${position.top + 12}px)` }}
+      className={inline ? "w-full min-w-0 rounded border border-gray-200 bg-white p-2 text-sm" : "fixed z-50 overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 text-sm shadow-xl"}
       onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold text-gray-900">自定义日期筛选</h2>
         <button type="button" aria-label="关闭日期筛选" onClick={close} className="px-1 text-xl leading-none text-gray-400 hover:text-gray-700">×</button></div>

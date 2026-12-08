@@ -1,11 +1,9 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { OPTIONAL_COL_META, INDICATOR_META, type OptionalCol, type IndicatorsConfig } from './GanttChart'
+import { INDICATOR_META, type IndicatorsConfig } from './GanttChart'
 
-export default function GanttDisplaySettings({ visibleCols, onVisibleColsChange, indicators, onIndicatorsChange, onExpandAll, onCollapseAll, viewControls }: {
-  visibleCols?: OptionalCol[]
-  onVisibleColsChange?: (cols: OptionalCol[]) => void
+export default function GanttDisplaySettings({ indicators, onIndicatorsChange, onExpandAll, onCollapseAll, viewControls }: {
   indicators?: IndicatorsConfig
   onIndicatorsChange?: (value: IndicatorsConfig) => void
   onExpandAll: () => void
@@ -73,23 +71,6 @@ export default function GanttDisplaySettings({ visibleCols, onVisibleColsChange,
             <button type="button" title="全部展开" onClick={onExpandAll} className="flex-1 rounded border border-gray-200 px-2 py-1.5 hover:bg-gray-50">展开全部任务</button>
             <button type="button" title="全部折叠" onClick={onCollapseAll} className="flex-1 rounded border border-gray-200 px-2 py-1.5 hover:bg-gray-50">折叠全部任务</button>
           </div>
-          {visibleCols && onVisibleColsChange && <section>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="font-medium text-gray-800">表格显示列</h3>
-              <div className="flex gap-2 text-xs text-blue-600">
-                <button type="button" onClick={() => onVisibleColsChange(OPTIONAL_COL_META.map(c => c.key))}>全选</button>
-                <button type="button" onClick={() => onVisibleColsChange([])}>全不选</button>
-                <button type="button" onClick={() => onVisibleColsChange(OPTIONAL_COL_META.filter(c => !visibleCols.includes(c.key)).map(c => c.key))}>反选</button>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-              {OPTIONAL_COL_META.map(col => <label key={col.key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1.5 text-[13px] text-gray-600 hover:bg-gray-50">
-                <input type="checkbox" className="accent-blue-600" checked={visibleCols.includes(col.key)} onChange={() => onVisibleColsChange(
-                  visibleCols.includes(col.key) ? visibleCols.filter(k => k !== col.key) : [...visibleCols, col.key]
-                )} />{col.label}
-              </label>)}
-            </div>
-          </section>}
           {indicators && onIndicatorsChange && <section className="border-t border-gray-100 pt-3">
             <h3 className="mb-1 font-medium text-gray-800">甘特图标记</h3>
             {INDICATOR_META.map(item => <label key={item.key} className="flex cursor-pointer items-center gap-2 py-1.5 text-[13px] text-gray-600">

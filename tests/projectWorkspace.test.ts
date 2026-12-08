@@ -20,8 +20,10 @@ test('metadata validates finite effort, capacity and unique names',()=>{assert.t
 test('portfolio input rejects invalid IDs and bounds names, deduplicating valid members',()=>{const id='11111111-1111-4111-8111-111111111111';assert.deepEqual(validatePortfolio({name:'  网络工程 ',projectIds:[id,id]}),{name:'网络工程',description:'',projectIds:[id]});assert.throws(()=>validatePortfolio({name:'',projectIds:[]}));assert.throws(()=>validatePortfolio({name:'a',projectIds:['not-a-project']}))})
 
 test('column migration recognizes only old shipped defaults, preserving custom and empty layouts', async()=>{
-  const {isLegacyDefaultColumns}=await import('../lib/taskColumnLayout.js')
+  const {isLegacyDefaultColumns, allocationColumns}=await import('../lib/taskColumnLayout.js')
   const old=['assignee','status','pct','start','duration','pred','succ','lag','taskType','ctype','cdate','ddate']
+  assert.deepEqual(allocationColumns(['start','assignee','assigned','end']), ['start','assigned','end'])
+  assert.deepEqual(allocationColumns([]), [])
   assert.equal(isLegacyDefaultColumns(old),true)
   assert.equal(isLegacyDefaultColumns(old.filter(k=>k!=='taskType')),true)
   assert.equal(isLegacyDefaultColumns([]),false)

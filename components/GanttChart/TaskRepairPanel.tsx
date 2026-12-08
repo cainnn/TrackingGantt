@@ -97,7 +97,7 @@ export default function TaskRepairPanel({ tasks, onClose }: { tasks: Task[]; onC
       </> : <p role="status" className="mx-6 mb-4 rounded-lg bg-green-50 px-4 py-6 text-green-800">检查完成，没有需要修复的任务。</p>}
       {notice && <p role="status" className="px-6 pt-3 text-amber-700">{notice}</p>}
       <div className="flex items-center justify-between gap-4 px-6 py-4">
-        <p className="text-xs text-gray-500">修复后可一步撤销。{project?.planning_status === 'draft' ? '点击顶部“保存”入库。' : '点击顶部“确认变更”，填写原因后入库。'}</p>
+        <p className="text-xs text-gray-500">修复后可一步撤销。点击顶部“保存”并确认后入库。</p>
         <div className="flex shrink-0 gap-3">
           <button onClick={onClose} className="rounded border border-gray-300 px-4 py-2">取消</button>
           <button onClick={apply} disabled={!plan.repairedIds.length || history.saving || history.uncertain}

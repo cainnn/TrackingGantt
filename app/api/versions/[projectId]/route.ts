@@ -75,13 +75,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       [projectId],
     )
     const isMinuteProject = projectRes.rows[0]?.time_granularity === 'minute'
-    if (normalizePlanningStatus(projectRes.rows[0]?.planning_status) === 'draft') {
-      await client.query('ROLLBACK')
-      return NextResponse.json(failure('草稿态不创建历史版本，请先切换为稳定态', 409), { status: 409 })
-    }
 
     const lastRes = await client.query(
-      `SELECT id, version_number, status_date, snapshot FROM project_versions
+      `SELECT id, version_number, name, description, status_date, snapshot, changes, created_by, created_at FROM project_versions
        WHERE project_id = $1 ORDER BY version_number DESC LIMIT 1`,
       [projectId],
     )
@@ -114,6 +110,18 @@ export async function POST(req: NextRequest, { params }: Params) {
     const linesResult = await client.query('SELECT id, project_id, name, line_date, color, visible FROM project_lines WHERE project_id = $1 ORDER BY line_date', [projectId])
     const snapshot = { tasks: snapshotTasks, dependencies: snapshotDeps, lines: linesResult.rows,
       planning_status: normalizePlanningStatus(projectRes.rows[0]?.planning_status), custom_fields: projectRes.rows[0]?.custom_fields ?? [], plan_baseline: projectRes.rows[0]?.plan_baseline ?? null }
+
+    // A retry after a lost confirmation can reuse the last undated snapshot.
+    if (!statusDate && body.retry_snapshot === true && useDatabaseSnapshot && !isAutosave &&
+        lastVersion && !lastVersion.status_date && lastVersion.created_by === auth.value.userId) {
+      const same = await client.query('SELECT snapshot = $2::jsonb AS matches FROM project_versions WHERE id=$1',
+        [lastVersion.id, JSON.stringify(snapshot)])
+      if (same.rows[0]?.matches) {
+        const headers = await planRevisionHeaders(client, projectId, req.headers)
+        await client.query('COMMIT')
+        return NextResponse.json(success({ ...lastVersion, snapshot: includeSnapshot ? snapshot : undefined, task_count: snapshotTasks.length }), { headers })
+      }
+    }
 
     // 计算与上一版本的差异
     let changes = null

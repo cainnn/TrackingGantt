@@ -14,6 +14,9 @@ export const BOARD_STAGES = { open: '待处理', in_progress: '进行中', done:
 export type BoardStage = keyof typeof BOARD_STAGES
 export interface PersonAllocation { userId:string; username:string; hours:number }
 export interface TaskMeta { people?:PersonAllocation[]; stage?: BoardStage; effortHours?: number | null }
+export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
+  return meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
+}
 export interface Resource { name: string; hoursPerDay: number }
 export interface WorkspaceData { revision: number; taskMeta: Record<string, TaskMeta>; resources: Resource[] }
 export const emptyWorkspace = (): WorkspaceData => ({ revision: 0, taskMeta: {}, resources: [] })

@@ -126,12 +126,11 @@ async function main() {
   await page.keyboard.down('Shift'); await page.click(cell('3', 'name')); await page.keyboard.up('Shift');
   assert.deepEqual(await selected(page), ['1', '2', '3']);
   await button(page, '任务操作'); await button(page, '批量修改任务');
-  await page.click('[role=dialog] input[type=checkbox]');
-  await page.type('[aria-label="批量责任人"]', '张三');
+  await page.focus('[aria-label="批量移动量"]'); await page.keyboard.press('End'); await page.keyboard.press('Backspace'); await page.keyboard.type('1');
   await button(page, '应用到草稿');
-  await expectText(page, cell('4', 'assignee'), '张三');
-  await undo(page); await expectText(page, cell('4', 'assignee'), '');
-  await redo(page); await expectText(page, cell('4', 'assignee'), '张三');
+  await expectText(page, cell('4', 'start'), '11-03', true);
+  await undo(page); await expectText(page, cell('4', 'start'), '11-02', true);
+  await redo(page); await expectText(page, cell('4', 'start'), '11-03', true);
   await undo(page);
   // Dragging a selected bar moves the selection together and undoes in one step.
   await page.click(cell('1', 'name'));

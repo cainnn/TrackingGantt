@@ -14,7 +14,7 @@ import { planDependencyRemoval } from '@/lib/dependencyRemoval'
 import { buildSaveDiff } from '@/lib/clientSave'
 import EditTaskModal from './EditTaskModal'
 import type {AllocationTarget} from './PeopleAllocationPicker'
-import type {TaskMeta} from '@/lib/projectWorkspace'
+import {assignedNames, type TaskMeta} from '@/lib/projectWorkspace'
 import TaskColumnMenu from './TaskColumnMenu'
 import DateCellEditor from './DateCellEditor'
 import { formatDateDisplay, parseDateInput } from '@/lib/clientDateInput'
@@ -59,7 +59,6 @@ const MINUTE_TIMELINE_DAYS = 7
 const COL_NUM    =  52
 const COL_CHECK  =  32
 const COL_NAME   = 280
-const COL_ASSIGN =  72
 const COL_PCT    =  48
 const COL_DUR    =  48
 const COL_START  =  88
@@ -78,10 +77,9 @@ export { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE, CONSTRAINT_NEEDS_DATE } from
 import { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE } from './constants'
 import { computeTaskStatus, STATUS_META } from '@/lib/taskStatus'
 // Optional column keys (编号 and 任务名称 are always shown)
-export type OptionalCol = 'assigned' | 'assignee' | 'pct' | 'duration' | 'start' | 'end' | 'pred' | 'succ' | 'lag' | 'taskType' | 'ctype' | 'cdate' | 'ddate' | 'status' | 'inactive' | 'slack' | 'baselineStart' | 'baselineFinish' | 'baselineDuration'
+export type OptionalCol = 'assigned' | 'pct' | 'duration' | 'start' | 'end' | 'pred' | 'succ' | 'lag' | 'taskType' | 'ctype' | 'cdate' | 'ddate' | 'status' | 'inactive' | 'slack' | 'baselineStart' | 'baselineFinish' | 'baselineDuration'
 export const OPTIONAL_COL_META: { key: OptionalCol; label: string; width: number }[] = [
-  { key:'assigned', label:'已分配', width:108 },
-  { key: 'assignee',   label: '责任人',   width: COL_ASSIGN },
+  { key:'assigned', label:'分配', width:108 },
   { key: 'status',     label: '状态',     width: COL_STATUS },
   { key: 'pct',        label: '完成',     width: COL_PCT },
   { key: 'duration',   label: '持续时间', width: COL_DUR },
@@ -203,7 +201,11 @@ interface DragState {
   startMouseX: number; origStart: Date; origEnd: Date
   dragging: boolean
 }
+type LinkEnd = 'start' | 'finish'
 interface ConnectState {
+  pointerId: number
+  fromEnd: LinkEnd
+  target: { taskId: string; end: LinkEnd } | null
   fromTaskId: string; fromX: number; fromY: number; curX: number; curY: number
 }
 
@@ -258,7 +260,7 @@ export default function GanttChart({
   discardSignal = 0,
   timelineRequest, onColWChange, viewRestore, onCaptureReady,
 }: Props) {
-  const assignedLabel=useCallback((task:Task)=>assignmentMeta?.[task.id]?.people?.map(p=>p.username).join('、') ?? task.assignee ?? '',[assignmentMeta])
+  const assignedLabel=useCallback((task:Task)=>assignedNames(task, assignmentMeta?.[task.id]).join('、'),[assignmentMeta])
   const dispatch    = useAppDispatch()
   const realTasks   = useAppSelector(s => s.tasks.tasks)
   const realDeps    = useAppSelector(s => s.tasks.dependencies)
@@ -460,7 +462,7 @@ export default function GanttChart({
   const [ctxMenu, setCtxMenu] = useState<CtxMenu|null>(null)
 
   // ── Cell editing ────────────────────────────────────────────────────────
-  interface CellEdit { taskId: string; field: 'assignee' | 'duration' | 'start_date' | 'end_date'; value: string }
+  interface CellEdit { taskId: string; field: 'duration' | 'start_date' | 'end_date'; value: string }
   const [cellEdit, setCellEdit] = useState<CellEdit | null>(null)
   const cellCommittedRef = useRef(false)
   const cancelEditorRef = useRef(false)
@@ -872,7 +874,6 @@ export default function GanttChart({
       const colVal = (t: Task, k: OptionalCol): string => {
         switch (k) {
           case 'assigned': return assignedLabel(t)
-          case 'assignee':   return t.assignee ?? ''
           case 'pct':        return String(t.percent_done ?? 0)
           case 'duration':   return String(t.duration ?? '')
           case 'start':      return (t.start_date ?? '').split('T')[0]
@@ -905,7 +906,6 @@ export default function GanttChart({
       const getSortVal = (t: Task): number | string => {
         switch (sortCol) {
           case 'assigned': return assignedLabel(t)
-          case 'assignee':   return t.assignee ?? ''
           case 'pct':        return t.percent_done ?? 0
           case 'duration':   return t.duration ?? 0
           case 'start':      return t.start_date ?? ''
@@ -1243,18 +1243,6 @@ export default function GanttChart({
     setPreviewMap({ [task.id]: { ...task } })
   }, [getSvgX, dateToX, summarySet, deps, readOnly])
 
-  // ── Connect handle: mousedown ───────────────────────────────────────────
-  const onConnectMouseDown = useCallback((e: React.MouseEvent, task: Task, rowI: number) => {
-    if (readOnly) return
-    if (!task.end_date) return
-    // 父级任务不允许依赖
-    if (summarySet.has(task.id)) return
-    e.stopPropagation(); e.preventDefault()
-    const x = dateToX(new Date(task.end_date))
-    const y = rowI * ROW_H + ROW_H / 2
-    setConnect({ fromTaskId: task.id, fromX:x, fromY:y, curX:x, curY:y })
-  }, [dateToX, summarySet, readOnly])
-
   // ── Row drag handle: mousedown ──────────────────────────────────────────
   const onRowDragStart = useCallback((e: React.MouseEvent, taskId: string) => {
     rowDragJustEnded.current = false
@@ -1573,12 +1561,6 @@ export default function GanttChart({
         }
       }
 
-      if (connect) {
-        const rect = svgRef.current?.getBoundingClientRect()
-        const y = rect ? e.clientY - rect.top : connect.curY
-        setConnect(prev => prev ? { ...prev, curX:svgX, curY:y } : null)
-      }
-
       if (splitterDrag) {
         const newW = Math.max(COL_NUM + COL_CHECK + nameW, Math.min(900, splitterDrag.startW + e.clientX - splitterDrag.startX))
         setPanelW(newW)
@@ -1606,7 +1588,7 @@ export default function GanttChart({
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [drag, connect, tasks, deps, getSvgX, colW, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
+  }, [drag, tasks, deps, getSvgX, colW, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
 
   // ── Global mouseup ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -1722,54 +1704,6 @@ export default function GanttChart({
         }
       }
 
-      if (connect) {
-        const svgX = getSvgX(e.clientX)
-        const rect = svgRef.current?.getBoundingClientRect()
-        const svgY = rect ? e.clientY - rect.top : 0
-        const rowI = Math.floor(svgY / ROW_H)
-        // 渲染时用的是 displayRows（应用了搜索/列筛选/差异筛选/排序），命中也必须查 displayRows
-        const toRow = displayRows[rowI]
-
-        if (toRow && toRow.task.id !== connect.fromTaskId) {
-          const toTask = toRow.task
-          // 父级任务不允许依赖
-          if (toTask.start_date && !summarySet.has(toTask.id) && !summarySet.has(connect.fromTaskId)) {
-            const tx = dateToX(new Date(toTask.start_date))
-            const twRaw = toTask.end_date ? dateToX(new Date(toTask.end_date))-tx : colW
-            const tw = Math.max(twRaw, BAR_H)  // 里程碑最小命中区域 = 钻石大小
-            const hitX = toTask.is_milestone ? tx - BAR_H/2 : tx  // 钻石中心偏移
-            if (svgX >= hitX && svgX <= hitX+tw) {
-              const dup = deps.some(d => d.from_task_id===connect.fromTaskId && d.to_task_id===toTask.id)
-              if (!dup) {
-                const newDep: Dependency = {
-                  id: uuid(), project_id: projectId,
-                  from_task_id: connect.fromTaskId, to_task_id: toTask.id,
-                  type: 2, lag: 0, active: true,
-                }
-                dispatch(labelDraftStep({ label: '添加任务依赖', directTaskIds: [toTask.id] }))
-                dispatch(addDependency(newDep))
-                // 添加依赖时，后继任务自动切换为自动排程
-                let nextTasks = tasks
-                if (toTask.auto_schedule === false) {
-                  const updatedTo = { ...toTask, auto_schedule: true }
-                  dispatch(updateTasks([updatedTo]))
-                  dispatch(markDirty([toTask.id]))
-                  nextTasks = tasks.map(t => t.id === toTask.id ? updatedTo : t)
-                }
-                const cascaded = isMinute
-                  ? runFullCascade(nextTasks, [...deps, newDep], { isMinute })
-                  : snapTaskUpdatesToDayLevel(runFullCascade(nextTasks, [...deps, newDep], { isMinute }))
-                if (cascaded.length > 0) {
-                  dispatch(updateTasks(cascaded))
-                  dispatch(markDirty(cascaded.map(t => t.id)))
-                }
-              }
-            }
-          }
-        }
-        setConnect(null)
-      }
-
       if (splitterDrag) setSplitterDrag(null)
       if (nameDrag) setNameDrag(null)
 
@@ -1785,7 +1719,7 @@ export default function GanttChart({
     }
     window.addEventListener('mouseup', onUp)
     return () => window.removeEventListener('mouseup', onUp)
-  }, [drag, connect, previewMap, displayRows, tasks, deps, selectedIds, dispatch, projectId, dateToX, getSvgX, colW, splitterDrag, nameDrag, depDrag, statusDateDrag, previewStatusDate, onStatusDatePreviewChange, readOnly, viewSnapshot, isMinute])
+  }, [drag, previewMap, displayRows, tasks, deps, selectedIds, dispatch, projectId, dateToX, getSvgX, colW, splitterDrag, nameDrag, depDrag, statusDateDrag, previewStatusDate, onStatusDatePreviewChange, readOnly, viewSnapshot, isMinute])
 
   // ── Commit name edit ────────────────────────────────────────────────────
   const commitName = useCallback(async () => {
@@ -1812,12 +1746,7 @@ export default function GanttChart({
     const orig = tasks.find(t => t.id === cellEdit.taskId)
     if (!orig) { setCellEdit(null); return }
 
-    let patch: Record<string, unknown> = {}
-    if (cellEdit.field === 'assignee') {
-      patch = { assignee: cellEdit.value.trim() || null }
-    } else {
-      patch = buildTaskScheduleEdit(orig, deps, cellEdit.field, valueOverride ?? cellEdit.value, isMinute)
-    }
+    const patch = buildTaskScheduleEdit(orig, deps, cellEdit.field, valueOverride ?? cellEdit.value, isMinute)
 
     if (Object.keys(patch).length === 0) { setCellEdit(null); return }
     const updated = { ...orig, ...patch } as typeof orig
@@ -1840,7 +1769,7 @@ export default function GanttChart({
     dispatch(updateTasks([updated, ...cascaded]))
     dispatch(markDirty([orig.id, ...cascaded.map(t => t.id)]))
     // 自动描述：单元格编辑
-    const fieldLabels: Record<string, string> = { assignee: '责任人', duration: '工期', start_date: '开始日期', end_date: '结束日期' }
+    const fieldLabels: Record<string, string> = { duration: '工期', start_date: '开始日期', end_date: '结束日期' }
     dispatch(setEditDescription({ taskId: orig.id, description: `修改了「${orig.name}」的${fieldLabels[cellEdit.field] ?? cellEdit.field}` }))
     setCellEdit(null)
   }, [cellEdit, tasks, deps, dispatch, isMinute, readOnly])
@@ -2038,21 +1967,17 @@ export default function GanttChart({
     }
   }, [dispatch, tasks, deps, isMinute, readOnly, viewSnapshot])
 
-  // ── Toggle predecessor via popup（本地操作）────────────────
-  const togglePredecessor = useCallback((fromTaskId: string, toTaskId: string) => {
-    if (readOnly) return
-    const existing = deps.find(d => d.from_task_id === fromTaskId && d.to_task_id === toTaskId)
-    if (existing) {
-      removeDependenciesAndCollapse([existing.id])
-      return
-    }
-
+  const addTaskLink = useCallback((fromTaskId: string, toTaskId: string, type: number) => {
+    if (readOnly || viewSnapshot) return
+    if (fromTaskId === toTaskId) return '任务不能关联自身'
+    if (summarySet.has(fromTaskId) || summarySet.has(toTaskId)) return '请选择具体任务或里程碑'
+    if (deps.some(d => d.from_task_id === fromTaskId && d.to_task_id === toTaskId)) return '这两个任务已有依赖'
     if (wouldCreateCycle(fromTaskId, toTaskId, deps)) return '此关系会形成循环依赖，请选择其他任务'
     dispatch(labelDraftStep({ label: '修改任务依赖', directTaskIds: [toTaskId] }))
     const newDep: Dependency = {
       id: uuid(), project_id: projectId,
       from_task_id: fromTaskId, to_task_id: toTaskId,
-      type: 2, lag: 0, active: true,
+      type, lag: 0, active: true,
     }
     dispatch(addDependency(newDep))
     let nextTasks = tasks
@@ -2064,7 +1989,65 @@ export default function GanttChart({
       nextTasks = tasks.map(t => t.id === toTaskId ? updatedTo : t)
     }
     recascade([...deps, newDep], nextTasks)
-  }, [deps, tasks, dispatch, projectId, recascade, readOnly, removeDependenciesAndCollapse])
+  }, [deps, tasks, dispatch, projectId, recascade, readOnly, viewSnapshot, summarySet])
+
+  const togglePredecessor = useCallback((from: string, to: string) => {
+    if (readOnly) return
+    const existing = deps.find(d => d.from_task_id === from && d.to_task_id === to)
+    if (existing) removeDependenciesAndCollapse([existing.id])
+    else return addTaskLink(from, to, 2)
+  }, [readOnly, deps, removeDependenciesAndCollapse, addTaskLink])
+
+  function linkTarget(clientX: number, clientY: number): ConnectState['target'] {
+    const hit = document.elementFromPoint(clientX, clientY)
+    const bar = hit?.closest<SVGGElement>('[data-task-bar]')
+    if (!bar || !svgRef.current?.contains(bar)) return null
+    const taskId = bar.dataset.taskBar!
+    if (summarySet.has(taskId)) return null
+    const port = hit?.closest('[data-link-end]')?.getAttribute('data-link-end')
+    if (port === 'start' || port === 'finish') return { taskId, end: port }
+    const body = bar.querySelector('[data-link-body]')?.getBoundingClientRect()
+    return body ? { taskId, end: clientX < body.left + body.width / 2 ? 'start' : 'finish' } : null
+  }
+
+  function renderLinkHandles(task: Task, rowIndex: number, left: number, right: number, cy: number) {
+    if (readOnly || viewSnapshot || (!selectedIds.includes(task.id) && hoveredBar !== task.id &&
+        !(connect && (connect.fromTaskId === task.id || Math.floor(connect.curY / ROW_H) === rowIndex)))) return null
+    return (['start', 'finish'] as const).map(end => {
+      const cx = end === 'start' ? left - 11 : right + 11
+      const active = connect?.target?.taskId === task.id && connect.target.end === end
+      return <g key={end} data-link-end={end} aria-label={task.name + (end === 'start' ? ' · 开始端' : ' · 完成端')}
+        className="task-link-handle" onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+        onMouseDown={e => e.stopPropagation()}
+        onPointerDown={e => {
+          if (e.button !== 0 || !e.isPrimary) return
+          e.preventDefault(); e.stopPropagation()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          setGridError('')
+          setConnect({ pointerId: e.pointerId, fromTaskId: task.id, fromEnd: end, fromX: cx, fromY: cy, curX: cx, curY: cy, target: null })
+        }}
+        onPointerMove={e => {
+          if (connect?.pointerId !== e.pointerId || connect.fromTaskId !== task.id || connect.fromEnd !== end) return
+          const rect = svgRef.current?.getBoundingClientRect()
+          if (rect) setConnect({ ...connect, curX: getSvgX(e.clientX), curY: e.clientY - rect.top, target: linkTarget(e.clientX, e.clientY) })
+        }}
+        onPointerUp={e => {
+          if (connect?.pointerId !== e.pointerId) return
+          const target = linkTarget(e.clientX, e.clientY)
+          if (target && target.taskId !== task.id) {
+            const type = (end === 'finish' ? 2 : 0) + (target.end === 'finish' ? 1 : 0)
+            const error = addTaskLink(task.id, target.taskId, type)
+            if (error) setGridError(error)
+          }
+          setConnect(null)
+        }}
+        onLostPointerCapture={e => setConnect(prev => prev?.pointerId === e.pointerId ? null : prev)}
+        onPointerCancel={() => setConnect(null)}>
+        <rect x={cx-10} y={cy-11} width={21} height={22} fill="transparent" />
+        <circle cx={cx} cy={cy} r={6.5} fill={active ? '#ffd180' : '#fafafa'} stroke={active ? '#cc7600' : '#62676b'} strokeWidth={1.3} />
+      </g>
+    })
+  }
 
   // ── Delete selected dependency ──────────────────────────────────────────
   useEffect(() => {
@@ -2387,8 +2370,7 @@ export default function GanttChart({
     return {
       slack: 110, baselineStart: 140, baselineFinish: 140, baselineDuration: 140,
       name:       Math.max(MIN_NAME_W, headerW('任务名称'), contentW(t => t.name ?? '') + 32),
-      assigned: Math.max(headerW('已分配'),contentW(assignedLabel)),
-      assignee:   Math.max(headerW('责任人'),   contentW(t => t.assignee ?? '')),
+      assigned: Math.max(headerW('分配'),contentW(assignedLabel)),
       pct:        Math.max(headerW('完成'),     contentW(t => `${Math.round(t.percent_done ?? 0)}%`)),
       duration:   Math.max(headerW('持续时间'), contentW(t => {
         if (t.duration == null) return ''
@@ -2428,12 +2410,11 @@ export default function GanttChart({
   const leftInnerW = Math.max(leftNaturalW, effectivePanelW)
   // Map visible column keys to their computed widths
   const visibleColWidths = useMemo(() => {
-    const map: Record<OptionalCol, number> = { assigned:0, assignee: 0, pct: 0, duration: 0, start: 0, end: 0, pred: 0, succ: 0, lag: 0, taskType: 0, ctype: 0, cdate: 0, ddate: 0, status: 0, inactive: 0, slack: 0, baselineStart: 0, baselineFinish: 0, baselineDuration: 0 }
+    const map: Record<OptionalCol, number> = { assigned:0, pct: 0, duration: 0, start: 0, end: 0, pred: 0, succ: 0, lag: 0, taskType: 0, ctype: 0, cdate: 0, ddate: 0, status: 0, inactive: 0, slack: 0, baselineStart: 0, baselineFinish: 0, baselineDuration: 0 }
     const visibleKeys = OPTIONAL_COL_META.filter(c => visibleCols.includes(c.key)).map(c => c.key)
     visibleKeys.forEach((k, i) => { map[k] = rightColWidths[i] ?? 0 })
     return map
   }, [visibleCols, rightColWidths])
-  const colAssignW = visibleColWidths.assignee
   const colPctW    = visibleColWidths.pct
   const colDurW    = visibleColWidths.duration
   const colStartW  = visibleColWidths.start
@@ -2466,7 +2447,6 @@ export default function GanttChart({
     }
     const builder: Record<OptionalCol, (t: Task) => string> = {
       assigned: assignedLabel,
-      assignee:   t => t.assignee ?? '',
       pct:        t => String(t.percent_done ?? 0),
       duration:   t => t.duration != null ? String(t.duration) : '',
       start:      t => fmt(t.start_date),
@@ -2620,7 +2600,7 @@ export default function GanttChart({
     cellRangeClickHandled.current = false
     const element = (e.target as HTMLElement).closest<HTMLElement>('[data-task-cell]')
     const col = element?.dataset.col as OptionalCol | undefined
-    if (!element?.dataset.taskCell || !col || !['assignee', 'duration', 'start', 'end', 'cdate', 'ddate'].includes(col) || e.ctrlKey || e.metaKey) {
+    if (!element?.dataset.taskCell || !col || !['duration', 'start', 'end', 'cdate', 'ddate'].includes(col) || e.ctrlKey || e.metaKey) {
       setCellRangeEnd(null); return
     }
     e.preventDefault()
@@ -2653,9 +2633,9 @@ export default function GanttChart({
     cancelEditorRef.current = false
     cellCommittedRef.current = false
     if (cell.col === 'name') { nameCommittedRef.current = false; setEditId(task.id); setEditName(task.name) }
-    else if (['assignee', 'duration', 'start', 'end'].includes(cell.col)) {
-      const field = cell.col === 'start' ? 'start_date' : cell.col === 'end' ? 'end_date' : cell.col as 'assignee' | 'duration'
-      setCellEdit({ taskId: task.id, field, value: field === 'duration' ? durationInputValue(task.duration, isMinute) : field === 'assignee' ? task.assignee ?? '' : (task[field] ?? '').slice(0, isMinute ? 16 : 10) })
+    else if (['duration', 'start', 'end'].includes(cell.col)) {
+      const field = cell.col === 'start' ? 'start_date' : cell.col === 'end' ? 'end_date' : cell.col as 'duration'
+      setCellEdit({ taskId: task.id, field, value: field === 'duration' ? durationInputValue(task.duration, isMinute) : (task[field] ?? '').slice(0, isMinute ? 16 : 10) })
     } else if (cell.col === 'pred' || cell.col === 'succ') {
       const el = leftRef.current?.querySelector<HTMLElement>(`[data-task-cell="${cell.taskId}"][data-col="${cell.col}"]`)
       const rect = el?.getBoundingClientRect()
@@ -2763,7 +2743,6 @@ export default function GanttChart({
         // Copy uses the complete plan, including rows not mounted in the DOM.
         switch (col) {
           case 'assigned': return assignedLabel(task)
-          case 'assignee': return task.assignee ?? ''
           case 'duration': return task.duration == null ? '' : isMinute
             ? task.duration >= 60 && task.duration % 60 === 0 ? `${task.duration / 60}小时` : `${task.duration}分钟`
             : `${Math.round(task.duration / 1440)}天`
@@ -2907,6 +2886,14 @@ export default function GanttChart({
     <div className="flex flex-col h-full overflow-hidden select-none"
          style={{ fontFamily:'system-ui,sans-serif', fontSize:13,
                   cursor: (splitterDrag || nameDrag) ? 'col-resize' : undefined }}>
+      {connect?.target && connect.target.taskId !== connect.fromTaskId && svgRef.current && ReactDOM.createPortal(
+        <div className="task-link-preview" role="status" style={{
+          left: Math.max(6, Math.min(window.innerWidth - 248, svgRef.current.getBoundingClientRect().left + connect.curX + 14)),
+          top: Math.max(6, Math.min(window.innerHeight - 66, svgRef.current.getBoundingClientRect().top + connect.curY + 14)),
+        }}>
+          <div>{taskById.get(connect.fromTaskId)?.name}（{connect.fromEnd === 'start' ? '开始' : '完成'}）</div>
+          <div>{taskById.get(connect.target.taskId)?.name}（{connect.target.end === 'start' ? '开始' : '完成'}）</div>
+        </div>, document.body)}
       {gridError && <div role="alert" className="flex-none bg-red-50 text-red-700 text-xs px-3 py-2">{gridError}<button className="ml-2" onClick={() => setGridError('')}>关闭</button></div>}
       {gridNotice && <div role="status" className="flex-none bg-blue-50 text-blue-700 text-xs px-3 py-2">{gridNotice}<button className="ml-2" onClick={() => setGridNotice('')}>关闭</button></div>}
       <div role="status" className="flex-none bg-blue-50 text-blue-700 text-xs px-3 py-1 whitespace-nowrap overflow-hidden">{selectedRect && (selectedRect.bottom > selectedRect.top || selectedRect.right > selectedRect.left)
@@ -2927,7 +2914,7 @@ export default function GanttChart({
         return ReactDOM.createPortal(<div role="tooltip" className="fixed z-[9500] pointer-events-none rounded-lg bg-slate-800 text-white shadow-xl p-3 text-xs space-y-1 max-w-[320px]"
           style={{ left: Math.max(8, Math.min(hoverPoint.x + 16, window.innerWidth - 330)), top: Math.max(8, Math.min(hoverPoint.y + 20, window.innerHeight - 230)) }}>
           <div className="font-semibold">{task.name}</div>
-          <div>责任人：{task.assignee || '未分配'} · {task.auto_schedule === false ? '手动排程' : '自动排程'}</div>
+          <div>分配：{assignedLabel(task) || '未分配'} · {task.auto_schedule === false ? '手动排程' : '自动排程'}</div>
           <div>开始：{date(preview.start_date)}</div><div>结束：{date(preview.end_date)}</div>
           <div>工期：{fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? timeBasedPercent(preview, statusDateObj)}%</div>
           {task.constraint_type && <div>限制：{CONSTRAINT_TYPES.find(c => c.value === task.constraint_type)?.label ?? task.constraint_type} {date(task.constraint_date)}</div>}
@@ -2973,8 +2960,7 @@ export default function GanttChart({
               <div className="absolute left-1/2 top-1/4 -translate-x-1/2 w-[2px] h-1/2 rounded bg-transparent group-hover/resize:bg-blue-400 transition-colors" />
             </div>
           </div>
-          {renderColHeader('assigned','已分配',visibleColWidths.assigned)}
-          {renderColHeader('assignee', '责任人', colAssignW)}
+          {renderColHeader('assigned','分配',visibleColWidths.assigned)}
           {renderColHeader('status', '状态', colStatusW)}
           {renderColHeader('duration', '持续时间', colDurW)}
           {renderColHeader('start', '开始', colStartW)}
@@ -3147,34 +3133,6 @@ export default function GanttChart({
                     {!summarySet.has(t.id)&&<button disabled={readOnly||!onAllocate} title={'分配人员 · '+t.name}
                       onClick={e=>{e.stopPropagation();const rect=e.currentTarget.getBoundingClientRect();onAllocate?.({task:t,left:rect.left,bottom:rect.bottom})}}>
                       {assignedLabel(t)||'未分配'}</button>}</div>}
-                  {colAssignW > 0 && (
-                  <div style={{ width: colAssignW, order: colOrderOf('assignee') }}
-                       className={`flex items-center border-r border-gray-100 h-full flex-none px-1 overflow-hidden ${cellRing('assignee')}`}
-                       data-task-cell={t.id}
-                       data-col="assignee" onClick={pickCell('assignee')}
-                       onDoubleClick={e => {
-                         e.stopPropagation()
-                         if (readOnly) return
-                         setCellEdit({ taskId: t.id, field: 'assignee', value: t.assignee ?? '' })
-                       }}>
-                    {cellEdit?.taskId === t.id && cellEdit.field === 'assignee'
-                      ? <input autoFocus
-                               className="w-full border border-blue-400 rounded px-1 text-[11px] outline-none"
-                               value={cellEdit.value}
-                               onChange={e => setCellEdit(p => p ? { ...p, value: e.target.value } : null)}
-                               onBlur={() => commitCellEdit()}
-                               onKeyDown={e => {
-                                 if (e.key === 'Enter') commitCellEdit()
-                                 if (e.key === 'Escape') setCellEdit(null)
-                               }}
-                               onClick={e => e.stopPropagation()} />
-                      : <span className="truncate text-[11px] text-gray-600 w-full">
-                          {t.assignee ?? ''}
-                        </span>
-                    }
-                  </div>
-                  )}
-
                   {/* ── 状态（自动计算；与"完成"换位） ───────────────── */}
                   {colStatusW > 0 && (() => {
                     const { status: st, reason: statusReason } = computeTaskStatus(
@@ -3828,7 +3786,7 @@ export default function GanttChart({
           <defs>
             <marker id="dep-arrow" viewBox="0 0 8 8" refX="7" refY="4"
                     markerWidth="5" markerHeight="5" orient="auto">
-              <path d="M0,0 L8,4 L0,8 Z" fill="#9ca3af" />
+              <path d="M0,0 L8,4 L0,8 Z" fill="#e39818" />
             </marker>
             <marker id="dep-arrow-sel" viewBox="0 0 8 8" refX="7" refY="4"
                     markerWidth="5" markerHeight="5" orient="auto">
@@ -3839,7 +3797,7 @@ export default function GanttChart({
             </marker>
             <marker id="connect-arrow" viewBox="0 0 8 8" refX="7" refY="4"
                     markerWidth="5" markerHeight="5" orient="auto">
-              <path d="M0,0 L8,4 L0,8 Z" fill="#3b82f6" />
+              <path d="M0,0 L8,4 L0,8 Z" fill="#f5a623" />
             </marker>
           </defs>
 
@@ -3988,7 +3946,7 @@ export default function GanttChart({
                       }}
                       onMouseDown={e=>onDepLineMouseDown(e, dep, midPtX, midPtY)} />
                 <path d={d}
-                      stroke={traced ? '#7c3aed' : isDragTarget ? '#3b82f6' : isSel ? '#ef4444' : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '#ef4444' : '#9ca3af'}
+                      stroke={traced ? '#7c3aed' : isDragTarget ? '#3b82f6' : isSel ? '#ef4444' : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '#ef4444' : '#e39818'}
                       strokeWidth={traced ? 2.5 : isDragTarget ? 2.5 : isSel ? 2 : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? 2 : 1.5}
                       strokeDasharray={isDragTarget ? '5 3' : undefined}
                       fill="none" markerEnd={`url(#dep-arrow${traced ? '-trace' : isDragTarget || isSel || (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '-sel' : ''})`}
@@ -4093,7 +4051,6 @@ export default function GanttChart({
 
             if (t.is_milestone) {
               const r=BAR_H/2, cx=x, cy=y+r
-              const hovered = hoveredBar === t.id
               return (
                 <g key={t.id}
                    style={{ cursor:'pointer', opacity: (isDragging?0.7:1) * inactiveDim }}
@@ -4105,16 +4062,9 @@ export default function GanttChart({
                    onContextMenu={e=>{ e.preventDefault(); e.stopPropagation(); if (!readOnly) setCtxMenu({ x: e.clientX, y: e.clientY, taskId: t.id, submenu: null }) }}
                    onMouseDown={e => onBarMouseDown(e, t)}>
                   <text x={cx-r-4} y={cy+4} fontSize={11} textAnchor="end" fill="#6b7280" style={{ pointerEvents:'none' }}>{t.name}</text>
-                  <polygon points={`${cx},${cy-r} ${cx+r},${cy} ${cx},${cy+r} ${cx-r},${cy}`}
+                  <polygon data-link-body="" points={`${cx},${cy-r} ${cx+r},${cy} ${cx},${cy+r} ${cx-r},${cy}`}
                            fill={traceHighlight?.taskIds.has(t.id) ? '#a78bfa' : '#fbbf24'} stroke={traceHighlight?.taskIds.has(t.id) ? '#6d28d9' : '#f59e0b'} strokeWidth={1} />
-                  {/* Connect circle for creating dependencies */}
-                  {hovered && (
-                    <circle cx={cx+r+6} cy={cy} r={6}
-                            fill="#3b82f6" stroke="white" strokeWidth={1.5}
-                            style={{ cursor:'crosshair' }}
-                            onClick={e => e.stopPropagation()}
-                            onMouseDown={e=>{ e.stopPropagation(); onConnectMouseDown(e,t,i) }} />
-                  )}
+                  {renderLinkHandles(t, i, cx-r, cx+r, cy)}
                   {deadlineMarker}
                   {constraintMarker}
                 </g>
@@ -4152,10 +4102,10 @@ export default function GanttChart({
             const hovered = hoveredBar === t.id
             const isCritical = criticalSet.has(t.id)
             const traced = traceHighlight?.taskIds.has(t.id)
-            // 关键路径：红色调；普通：绿色调
-            const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#fca5a5' : '#86efac'
-            const barDone = traced ? '#8b5cf6' : isCritical ? '#f87171' : '#4ade80'
-            const barText = traced ? '#4c1d95' : isCritical ? '#7f1d1d' : '#14532d'
+            // 关键路径：红色调；普通：青色调
+            const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#fca5a5' : '#52becb'
+            const barDone = traced ? '#8b5cf6' : isCritical ? '#f87171' : '#268a98'
+            const barText = traced ? '#4c1d95' : isCritical ? '#7f1d1d' : '#123d44'
 
             return (
               <g key={t.id} style={{ opacity: (isDragging?0.65:1) * inactiveDim }}
@@ -4204,16 +4154,10 @@ export default function GanttChart({
                   </>
                 )}
                 {/* 单一交互层：根据鼠标位置自动判断操作类型 */}
-                <rect x={x} y={y} width={w} height={BAR_H} fill="transparent"
+                <rect data-link-body="" x={x} y={y} width={w} height={BAR_H} fill="transparent"
                       onMouseDown={e=>onBarMouseDown(e,t)}
                       style={{ cursor:'grab' }} />
-                {hovered && (
-                  <circle cx={x+w+6} cy={y+BAR_H/2} r={6}
-                          fill="#3b82f6" stroke="white" strokeWidth={1.5}
-                          style={{ cursor:'crosshair' }}
-                          onClick={e => e.stopPropagation()}
-                          onMouseDown={e=>{ e.stopPropagation(); onConnectMouseDown(e,t,i) }} />
-                )}
+                {renderLinkHandles(t, i, x, x+w, y+BAR_H/2)}
                 {deadlineMarker}
                 {constraintMarker}
               </g>
@@ -4223,7 +4167,7 @@ export default function GanttChart({
           {/* Live connect line */}
           {connect && (
             <path d={`M${connect.fromX},${connect.fromY} L${connect.curX},${connect.curY}`}
-                  stroke="#3b82f6" strokeWidth={2} strokeDasharray="6 3" fill="none"
+                  stroke="#f5a623" strokeWidth={2} strokeDasharray="5 3" fill="none"
                   markerEnd="url(#connect-arrow)" style={{ pointerEvents:'none' }} />
           )}
 

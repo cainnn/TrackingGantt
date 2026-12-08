@@ -5,7 +5,6 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { updateTasks, addDependency, updateDependency, removeDependency } from '@/store/slices/tasksSlice'
 import type { Task, Dependency, TaskLifecycleEvent, TaskCustomValues, TaskCustomField } from '@/types'
 import { normalizeCustomFields, normalizeCustomValues, taskCustomFields } from '@/lib/taskCustomFields'
-import { normalizePlanningStatus } from '@/lib/planningStatus'
 import TaskCustomValueInput from './TaskCustomValueInput'
 import TaskCustomFieldsEditor from './TaskCustomFieldsEditor'
 import DependencyTaskPicker from './DependencyTaskPicker'
@@ -65,7 +64,6 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
   const [tab, setTab] = useState<TabKey>('general')
 
   const [name,        setName]        = useState('')
-  const [assignee,    setAssignee]    = useState('')
   const [startDate,   setStartDate]   = useState('')
   const [endDate,     setEndDate]     = useState('')
   const [isMilestone, setIsMilestone] = useState(false)
@@ -131,7 +129,6 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
     if (prevTaskId.current === taskId && name !== '') return
     prevTaskId.current = taskId
     setName(task.name)
-    setAssignee(task.assignee ?? '')
     // 控件值：分钟级取前 16 位（含时间），天级取前 10 位（仅日期）
     setStartDate((task.start_date ?? '').slice(0, dtSlice))
     setEndDate((task.end_date ?? '').slice(0, dtSlice))
@@ -449,7 +446,6 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
     const formTask = {
       ...task,
       name: name.trim() || task.name,
-      assignee: assignee.trim() || null,
       start_date: normalizedStart,
       end_date: normalizedEnd,
       duration: isMilestone ? 0 : (scheduleDurationMinutes(normalizedStart, normalizedEnd, isMinute) ?? duration),
@@ -557,12 +553,6 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
               <div>
                 <label className="block text-xs font-medium text-gray-500 mb-1">任务名称</label>
                 <input value={name} onChange={e => setName(e.target.value)} autoFocus
-                       className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">责任人</label>
-                <input value={assignee} onChange={e => setAssignee(e.target.value)}
-                       placeholder="负责人姓名"
                        className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400" />
               </div>
               <div className="flex items-center justify-between gap-3 rounded border border-blue-100 bg-blue-50 px-3 py-2.5">
@@ -861,7 +851,7 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
           })()}
 
           {tab === 'custom' && <div className="space-y-4 px-5 py-4">
-            <div className="flex items-center justify-between gap-3"><p className="text-xs text-gray-500">属性仅属于当前任务。完成编辑后，{normalizePlanningStatus(currentProject?.planning_status) === 'draft' ? '点击顶部“保存”直接入库。' : '通过顶部“确认变更”审核后入库。'}</p><button type="button" className="shrink-0 text-sm text-blue-600" onClick={() => {
+            <div className="flex items-center justify-between gap-3"><p className="text-xs text-gray-500">属性仅属于当前任务。完成编辑后，点击顶部“保存”并确认后入库。</p><button type="button" className="shrink-0 text-sm text-blue-600" onClick={() => {
               if (manageFields) {
                 try { setCustomFields(normalizeCustomFields(pendingCustomFields ?? customFields, customFields)); setPendingCustomFields(undefined); setManageFields(false); setFormError('') }
                 catch (err) { setFormError(err instanceof Error ? err.message : '属性设置无效') }
@@ -890,7 +880,7 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
           {tab === 'history' && (
             <div className="px-5 py-4">
               <p className="mb-4 text-xs leading-relaxed text-gray-500">
-                记录任务的变更内容、时间和操作人。稳定态的变更原因在“确认变更”时填写；草稿态直接保存，不要求填写原因。
+                记录任务的变更内容、时间和操作人。保存计划时可填写变更原因。
               </p>
               {lcLoading ? (
                 <div className="flex items-center justify-center h-32 text-gray-400 text-sm">加载中...</div>

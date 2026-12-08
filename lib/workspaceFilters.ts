@@ -1,12 +1,12 @@
 import type { Task } from '../types'
-import { boardStage, type TaskMeta } from './projectWorkspace'
+import { assignedNames, boardStage, type TaskMeta } from './projectWorkspace'
 import { computeTimeBasedPercent } from './projectProgress'
 export interface WorkspaceFilters { assignee: string; stage: string; type: 'all' | 'task' | 'milestone'; progress: 'all' | 'notstarted' | 'started' | 'completed' }
 export const emptyFilters = (): WorkspaceFilters => ({ assignee: '', stage: '', type: 'all', progress: 'all' })
 export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null): boolean {
   if (task.is_deleted) return false
   if (filters.assignee) {
-    const names=meta[task.id]?.people?.map(p=>p.username)??(task.assignee?[task.assignee]:[])
+    const names=assignedNames(task, meta[task.id])
     if (!(names.length?names:['未分配']).includes(filters.assignee)) return false
   }
   if (filters.stage && boardStage(task, meta, statusDate) !== filters.stage) return false

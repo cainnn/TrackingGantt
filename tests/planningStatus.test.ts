@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configureStore } from '@reduxjs/toolkit'
-import { changeReasonsComplete, normalizePlanningStatus, isPlanningStatus } from '../lib/planningStatus'
+import { normalizePlanningStatus, isPlanningStatus } from '../lib/planningStatus'
 import { rootReducer, createDraftMiddleware, initializeDraft, snapshotDraft, hasDraftChanges, undoDraft, redoDraft, resetDraft, beginDraftSave, finishDraftSave } from '../store/draftHistory'
 import { setCurrentProject, setPlanningStatus } from '../store/slices/projectSlice'
 import { setViewSnapshot } from '../store/slices/tasksSlice'
@@ -12,14 +12,6 @@ function setup() {
   store.dispatch(initializeDraft({ projectId: 'p', baseline: snapshotDraft(store.getState()) }))
   return store
 }
-test('draft plans allow blank reasons while stable plans require both primary task and dependency reasons', () => {
-  assert.equal(changeReasonsComplete('draft', ['manual', 'primary'], ['dep'], {}, {}), true)
-  assert.equal(changeReasonsComplete('stable', ['manual', 'primary'], ['dep'], {}, {}), false)
-  const reasons = { manual: '设备延期', primary: '调整工期' }
-  assert.equal(changeReasonsComplete('stable', Object.keys(reasons), ['dep'], reasons, { dep: '  ' }), false)
-  assert.equal(changeReasonsComplete('stable', Object.keys(reasons), ['dep'], reasons, { dep: '配合现场顺序' }), true)
-  assert.equal(changeReasonsComplete('stable', [], [], {}, {}), true)
-})
 test('legacy projects and snapshots remain stable and unknown API values are rejected', () => {
   assert.equal(normalizePlanningStatus(undefined), 'stable')
   assert.equal(normalizePlanningStatus('draft'), 'draft')

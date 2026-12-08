@@ -68,7 +68,6 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
   const { tasks, dependencies, comparison, diffFilter, selectedIds } = useAppSelector(s => s.tasks)
   const currentProject = useAppSelector(s => s.project.currentProject)
   const isMinute = currentProject?.time_granularity === 'minute'
-  const canCreateVersions = normalizePlanningStatus(currentProject?.planning_status) === 'stable'
   const formatStatusDate = useCallback((value?: string | null) => {
     if (!value) return ''
     const s = String(value)
@@ -148,7 +147,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
 
   // 创建快照
   const handleCreate = useCallback(async () => {
-    if (saving || readOnly || draftChanged || historyBusy || !canCreateVersions) return false
+    if (saving || readOnly || draftChanged || historyBusy) return false
     setSaving(true)
     try {
       const res = await authFetch(`/api/versions/${projectId}`, {
@@ -175,7 +174,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
       alert('网络错误')
     } finally { setSaving(false) }
     return false
-  }, [projectId, currentProject, newName, newDesc, saving, readOnly, draftChanged, historyBusy, canCreateVersions, dispatch])
+  }, [projectId, currentProject, newName, newDesc, saving, readOnly, draftChanged, historyBusy, dispatch])
 
   // 重命名
   const handleRename = useCallback(async (v: ProjectVersion) => {
@@ -243,9 +242,9 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
     }
   }, [projectId, dispatch])
 
-  // 回退仅加载到本地，按恢复后的计划状态执行保存流程。
+  // 回退仅加载到本地，确认保存后才入库。
   const handleRollback = useCallback(async (v: ProjectVersion) => {
-    if (!confirm(`回退到「${v.name}」（本地预览）？\n\n当前所有未保存编辑会被覆盖。\n回退后通过顶部工具栏保存才会入库：草稿态直接保存，稳定态审核后保存版本。`)) return
+    if (!confirm(`回退到「${v.name}」（本地预览）？\n\n当前所有未保存编辑会被覆盖。\n点击顶部“保存”并确认后入库。`)) return
     try {
       const res = await authFetch(`/api/versions/${projectId}?id=${v.id}`)
       const data = await res.json()
@@ -268,7 +267,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         ...(currentProject?.custom_fields ?? []).filter(f => !snap.custom_fields.some((old: { id: string }) => old.id === f.id)).map(f => ({ ...f, archived: true })),
       ] }))
       if (Array.isArray(snap.lines)) dispatch(setProjectLines(snap.lines))
-      alert(`已加载「${v.name}」到本地。${normalizePlanningStatus(snap.planning_status) === 'draft' ? '点击顶部“保存”直接入库。' : '通过顶部“确认变更 → 确认并保存”入库。'}`)
+      alert(`已加载「${v.name}」到本地。点击顶部“保存”并确认后入库。`)
     } catch {
       alert('网络错误')
     }
@@ -442,7 +441,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
                 />
                 显示自动保存
               </label>
-              {!readOnly && canCreateVersions && <button
+              {!readOnly && <button
                 disabled={saving || historyBusy}
                 onClick={() => setShowCreate(v => !v)}
                 className="text-[12px] text-blue-600 hover:text-blue-700 font-medium cursor-pointer"
@@ -493,7 +492,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         <>
           <PlanBaselinePanel projectId={projectId} versions={versions} readOnly={readOnly} />
           {/* Create form */}
-          {showCreate && canCreateVersions && (
+          {showCreate && (
             <div className="px-4 py-3 border-b border-gray-100 bg-blue-50/50">
               <input
                 type="text"
@@ -528,12 +527,12 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
           )}
 
           {/* Version list */}
-          <div className="overflow-y-auto" style={{ maxHeight: showCreate && canCreateVersions ? 330 : 430 }}>
+          <div className="overflow-y-auto" style={{ maxHeight: showCreate ? 330 : 430 }}>
             {loading && (
               <div className="py-8 text-center text-[12px] text-gray-400">加载中...</div>
             )}
             {!loading && versions.length === 0 && (
-              <div className="py-8 text-center text-[12px] text-gray-400">{canCreateVersions ? '暂无快照版本' : '草稿态只保存当前计划，不生成历史版本'}</div>
+              <div className="py-8 text-center text-[12px] text-gray-400">暂无快照版本</div>
             )}
             {!loading && versions.filter(v => showAutosave || !v.is_autosave).map(v => (
               <div key={v.id} className={`border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors ${v.is_autosave ? 'bg-gray-50/60' : ''}`}>
