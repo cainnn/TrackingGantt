@@ -10,6 +10,7 @@ import { authFetch } from '@/lib/client/authFetch'
 import UserManagement from '@/components/UserManagement'
 import PortfolioManager from '@/components/PortfolioManager'
 import Teams from '@/components/TeamWorkspace/Teams'
+import Discussions from '@/components/TeamWorkspace/Discussions'
 import Activity from '@/components/TeamWorkspace/Activity'
 import Overview from '@/components/TeamWorkspace/Overview'
 import {TEAM_SECTIONS,isTeamSection} from '@/lib/teamWorkspace'
@@ -175,7 +176,7 @@ export default function DashboardPage() {
       <header className="dashboard-header"><div><div className="project-breadcrumb">我的工作区</div><h1>{isTeamSection(activeTab)?TEAM_SECTIONS[activeTab]:activeTab==='teams'?'团队与成员':activeTab === 'users' ? '超级管理中心' : activeTab === 'portfolios' ? '项目组合' : '所有项目'}</h1></div><span className="dashboard-account">{user.username} · {isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : '项目成员'}</span></header>
       <div className="dashboard-content">
         {activeTab==='teams'?<Teams onEnter={()=>{clearSelect();navigate('mine')}}/>:
-         activeTab==='time'||activeTab==='message'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:
+         activeTab==='message'?<Discussions key={user.teamId} projects={projects} userId={user.id} readOnly={isViewOnly}/>:activeTab==='time'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:
          activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}/>:
          activeTab === 'portfolios' ? <PortfolioManager projects={projects} readOnly={isViewOnly} /> : activeTab === 'users' && isAdministrator ? (
           <UserManagement key={user.teamId} teamId={user.teamId!} teamName={user.teamName || ''} projects={projects.length} onProjects={()=>navigate('projects')} />

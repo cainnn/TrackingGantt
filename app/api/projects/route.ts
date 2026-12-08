@@ -11,6 +11,10 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
 
   const access = projectAccessSql(auth.value)
+  if(req.nextUrl.searchParams.get('fields')==='menu'){
+    const menu=await pool.query(`SELECT p.id,p.name,p.health_status FROM projects p WHERE ${access.sql} ORDER BY p.name,p.id`,access.values)
+    return NextResponse.json(success(menu.rows))
+  }
   const projectsResult = await pool.query(
     `SELECT p.* FROM projects p WHERE ${access.sql} ORDER BY p.created_at DESC`, access.values,
   )

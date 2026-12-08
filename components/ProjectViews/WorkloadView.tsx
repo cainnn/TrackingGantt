@@ -1,5 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
+import {exportWorkspaceTable} from '@/lib/client/exportWorkspaceTable'
 import type { VirtualAllocation } from '@/lib/teamWorkspace'
 import type { Task } from '@/types'
 import { dayNumber, dayString, workload, type TaskMeta, type Resource } from '@/lib/projectWorkspace'
@@ -8,8 +9,9 @@ export default function WorkloadView({ tasks, meta, resources, statusDate, onTas
   onAllocate?:(task:Task,element:HTMLElement)=>void; allocations?:VirtualAllocation[]; tasks: Task[]; meta: Record<string, TaskMeta>; resources: Resource[]; statusDate: string | null; onTask: (id: string) => void; onEstimate?: (id: string, hours: number | null) => void; readOnly?: boolean
 }) {
   const [anchor, setAnchor] = useState<string | null>(null), [mode, setMode] = useState('tasks'), [selected, setSelected] = useState<string[]>([])
+  const [days,setDays]=useState(14),[query,setQuery]=useState(''),[over,setOver]=useState(false)
   const start = dayNumber(anchor ?? statusDate ?? getTodayYmd()) ?? 0
-  const rows = useMemo(() => workload(tasks, meta, resources, start), [tasks, meta, resources, start])
+  const rows = useMemo(() => workload(tasks, meta, resources, start,days), [tasks, meta, resources, start,days])
   const [virtualSelection,setVirtualSelection]=useState(false),[selectedName,setSelectedName]=useState(''),[pickTask,setPickTask]=useState('')
   const virtualRows=useMemo(()=>{
     const groups=new Map<string,VirtualAllocation[]>()
@@ -24,15 +26,19 @@ export default function WorkloadView({ tasks, meta, resources, statusDate, onTas
         const t=a.task_id?byTask.get(a.task_id):null
         if(t){assigned.push({...t,assignee:name});estimates[t.id]={effortHours:a.quantity}}
       }
-      return {...workload(assigned,estimates,[{name,hoursPerDay:capacity}],start)[0],id,virtual:true}
+      return {...workload(assigned,estimates,[{name,hoursPerDay:capacity}],start,days)[0],id,virtual:true}
     })
-  },[allocations,tasks,start])
-  const allRows=[...rows.map(row=>({...row,id:row.name,virtual:false})),...virtualRows]
+  },[allocations,tasks,start,days])
+  const allRows=[...rows.map(row=>({...row,id:row.name,virtual:false})),...virtualRows].filter(row=>row.name.toLowerCase().includes(query.toLowerCase())&&(!over||row.cells.some(c=>c.hours>c.capacity)))
   return <section className="view-panel" aria-label="工作负载">
-    <div className="view-heading"><div><h2>工作负载</h2><p>按人员查看未来两周的任务分布；预计工时均摊到任务覆盖的周一至周五，周末容量为 0。</p></div><select aria-label="负载统计方式" value={mode} onChange={e => setMode(e.target.value)}><option value="tasks">任务数</option><option value="hours">预计工时</option><option value="percent">容量占比</option></select></div>
-    <div className="view-controls"><button onClick={() => setAnchor(dayString(start - 14))}>上一周期</button><input aria-label="工作负载起始日期" type="date" value={dayString(start)} onChange={e => e.target.value && setAnchor(e.target.value)} /><button onClick={() => setAnchor(dayString(start + 14))}>下一周期</button><button onClick={() => setAnchor(null)}>回到状态日期</button></div>
+    <div className="view-heading"><div><h2>工作负载</h2><p>按人员查看所选周期的任务分布；预计工时均摊到任务覆盖的周一至周五，周末容量为 0。</p></div><select aria-label="负载统计方式" value={mode} onChange={e => setMode(e.target.value)}><option value="tasks">任务数</option><option value="hours">预计工时</option><option value="percent">容量占比</option></select></div>
+    <div className="view-controls"><button onClick={() => setAnchor(dayString(start - days))}>上一周期</button><input aria-label="工作负载起始日期" type="date" value={dayString(start)} onChange={e => e.target.value && setAnchor(e.target.value)} /><button onClick={() => setAnchor(dayString(start + days))}>下一周期</button><button onClick={() => setAnchor(null)}>回到参考日期</button>
+      <select aria-label="工作负载周期" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30].map(n=><option key={n} value={n}>{n} 天</option>)}</select>
+      <input type="search" aria-label="搜索资源" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索人员或虚拟资源"/>
+      <label><input type="checkbox" checked={over} onChange={e=>setOver(e.target.checked)}/> 仅超载</label>
+      <button onClick={()=>void exportWorkspaceTable('工作负载',['资源',...Array.from({length:days},(_,i)=>dayString(start+i))],allRows.map(r=>[r.name,...r.cells.map(c=>mode==='tasks'?c.taskIds.length:mode==='hours'?+c.hours.toFixed(2):c.capacity?Math.round(100*c.hours/c.capacity)+'%':c.hours?'超载':'—')]))}>导出 Excel</button></div>
     {onAllocate&&!readOnly&&<div className="resource-tools"><label>分配人员 <select value={pickTask} onChange={e=>setPickTask(e.target.value)}><option value="">选择任务</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select></label><button disabled={!pickTask} onClick={e=>{const t=tasks.find(t=>t.id===pickTask);if(t)onAllocate(t,e.currentTarget)}}>设置人员工时</button></div>}
-    <div className="load-table-scroll"><table className="workspace-table load-table"><thead><tr><th>人员</th>{Array.from({ length: 14 }, (_, i) => <th key={i}>{dayString(start + i).slice(5)}<small>{['日','一','二','三','四','五','六'][new Date((start+i)*86400000).getUTCDay()]}</small></th>)}</tr></thead><tbody>{allRows.map(row => <tr key={(row.virtual?'virtual:':'person:')+row.id}><th>{row.name}{row.virtual?' · 虚拟资源':''}</th>{row.cells.map((cell, i) => <td key={i}><button className={`load-cell ${cell.hours > cell.capacity ? 'is-overloaded' : cell.taskIds.length ? 'has-work' : ''}`} disabled={!cell.taskIds.length} onClick={() => {setSelected(cell.taskIds);setVirtualSelection(row.virtual);setSelectedName(row.name)}} title={`${cell.taskIds.length} 项任务；预计 ${cell.hours.toFixed(1)} 小时；容量 ${cell.capacity} 小时；${cell.missingEstimates} 项未估算`}>
+    <div className="load-table-scroll"><table className="workspace-table load-table"><thead><tr><th>人员</th>{Array.from({ length: days }, (_, i) => <th key={i}>{dayString(start + i).slice(5)}<small>{['日','一','二','三','四','五','六'][new Date((start+i)*86400000).getUTCDay()]}</small></th>)}</tr></thead><tbody>{allRows.map(row => <tr key={(row.virtual?'virtual:':'person:')+row.id}><th>{row.name}{row.virtual?' · 虚拟资源':''}</th>{row.cells.map((cell, i) => <td key={i}><button className={`load-cell ${cell.hours > cell.capacity ? 'is-overloaded' : cell.taskIds.length ? 'has-work' : ''}`} disabled={!cell.taskIds.length} onClick={() => {setSelected(cell.taskIds);setVirtualSelection(row.virtual);setSelectedName(row.name)}} title={`${cell.taskIds.length} 项任务；预计 ${cell.hours.toFixed(1)} 小时；容量 ${cell.capacity} 小时；${cell.missingEstimates} 项未估算`}>
       {mode === 'tasks' ? cell.taskIds.length || '—' : mode === 'hours' ? cell.taskIds.length ? `${cell.hours.toFixed(1)}h` : '—' : cell.capacity ? `${Math.round(cell.hours / cell.capacity * 100)}%` : cell.hours ? '超载' : '—'}{mode !== 'tasks' && cell.missingEstimates > 0 && <small>待估算 {cell.missingEstimates}</small>}
     </button></td>)}</tr>)}</tbody></table></div>
     {!allRows.length && <div className="workspace-empty">暂无人员和任务</div>}

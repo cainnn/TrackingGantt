@@ -325,3 +325,39 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .system-console-toolbar [aria-selected=true] {border-color:#1968b0;color:#175fa2}
 .console-action {padding:7px 13px;background:#185d9b;color:white;border-radius:6px;font-size:14px}
 .console-search {margin:14px;max-width:calc(100% - 28px)}
+
+.workspace-navigation .directory-control {display:flex;padding:0;gap:0}
+.directory-control > :first-child {flex:1;display:flex;align-items:center;gap:12px;padding:11px 12px}
+.directory-control > :last-child {min-width:32px;margin-right:4px;color:#466177;font-size:20px}
+.workspace-navigation .project-directory {display:grid;align-items:stretch;max-height:300px;overflow:auto;padding:8px;gap:4px;background:#f5f8fa}
+.project-directory input,.project-directory select {width:100%;border:1px solid #d2dde4;border-radius:4px;padding:5px;background:white}
+.project-directory a {padding:6px;overflow-wrap:anywhere}
+.workspace-sidebar {background:#fff}
+.mobile-workspace-toggle,.workspace-scrim {display:none}
+.discussion-layout {display:grid;grid-template-columns:minmax(220px,32%) 1fr;border:1px solid #d6e0e7;border-radius:8px;overflow:hidden;min-height:430px;background:white}
+.discussion-layout aside {border-right:1px solid #d6e0e7;max-height:70vh;overflow:auto}
+.thread-row {width:100%;display:block;text-align:left;padding:12px 16px;border-bottom:1px solid #e5ebef}
+.thread-row[aria-pressed=true],.thread-row:hover {background:#eaf3fc}
+.thread-row small,.conversation header small {display:block;color:#586e80}
+.thread-row b {float:right;font-size:12px;color:#9a5214;background:#ffedcd;border-radius:12px;padding:1px 6px}
+.conversation {padding:18px 20px;min-width:0}
+.conversation header {border-bottom:1px solid #d9e2e9;padding-bottom:12px}
+.conversation h3 {font-size:20px;font-weight:600}
+.conversation a,.discussion-pages button,.conversation li button {color:#1964a2;font-size:13px;margin-right:10px}
+.conversation ul {max-height:45vh;overflow:auto}
+.conversation li {margin:12px 0;padding:10px 12px;background:#f5f8fa;border-radius:6px}
+.conversation li p {white-space:pre-wrap;overflow-wrap:anywhere}
+.conversation time {margin-left:12px;font-size:12px;color:#647987}
+.conversation textarea {display:block;width:100%;min-height:68px;margin:10px 0;border:1px solid #c8d4df;border-radius:5px;padding:8px}
+.scope-picker {position:relative}.scope-picker summary {cursor:pointer;padding:7px 10px;border:1px solid #cbd5df;border-radius:5px}.scope-picker>div {position:absolute;z-index:5;min-width:220px;max-height:280px;overflow:auto;padding:10px;background:white;box-shadow:0 5px 16px #172f4b25}.scope-picker label {display:flex;padding:4px;gap:6px}
+.register-group th {background:#eef4f8}.report-details {margin-bottom:28px}.portfolio-dashboard {display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.portfolio-dashboard progress {width:100%;accent-color:#2474ac}
+@media(max-width:800px){.directory-control>:last-child {display:none}.discussion-layout{grid-template-columns:minmax(160px,35%) 1fr}.conversation{padding:12px}}
+@media(max-width:540px){
+  .workspace-shell {padding-top:36px}.mobile-workspace-toggle {display:block;position:absolute;top:4px;left:10px;z-index:51;padding:3px 8px;border:1px solid #cbd5df;border-radius:4px;background:white}
+  .nav-open .workspace-sidebar {display:flex;position:fixed;inset:0 auto 0 0;width:min(285px,85vw);z-index:50;padding:40px 12px 12px}
+  .nav-open .workspace-sidebar .sidebar-label,.nav-open .workspace-brand .min-w-0 {display:block}
+  .nav-open .workspace-navigation>* {justify-content:flex-start}.nav-open .directory-control>:last-child {display:block}
+  .workspace-scrim {display:block;position:fixed;inset:0;background:#16253155;z-index:49}
+  .discussion-layout {display:block}.discussion-layout aside {max-height:240px;border-right:0;border-bottom:1px solid #d6e0e7}
+}
+.unread-dot {display:inline-block;width:8px;height:8px;border-radius:50%;background:#ec8924;flex:none}.portfolio-task-row {font-size:12px}.portfolio-task-row>a {padding-left:20px}

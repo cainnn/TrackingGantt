@@ -22,6 +22,10 @@ export function GET(req:NextRequest) {
     const allocations=mode==='reports'||mode==='load'?await virtualAllocations(db,ids):[]
     const time=mode==='reports'?(await db.query(`SELECT project_id,sum(minutes)::int AS minutes FROM workspace_entries
       WHERE kind='time' AND project_id=ANY($1::uuid[]) GROUP BY project_id`,[ids])).rows:[]
-    return {projects,tasks,allocations,time}
+    const logs=mode==='reports'?(await db.query(`SELECT e.project_id,t.name AS task_name,u.username,e.entry_date,e.minutes,e.note
+      FROM workspace_entries e LEFT JOIN tasks t ON t.id=e.task_id LEFT JOIN users u ON u.id=e.user_id
+      WHERE e.kind='time' AND e.project_id=ANY($1::uuid[]) AND ($2 OR e.user_id=$3)
+      ORDER BY e.entry_date DESC,e.created_at DESC,e.id`,[ids,user.role==='administrator',user.userId])).rows:[]
+    return {projects,tasks,allocations,time,logs}
   })
 }

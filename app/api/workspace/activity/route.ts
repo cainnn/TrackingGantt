@@ -19,12 +19,28 @@ export function GET(req: NextRequest) {
     }
     const kind=params.get('kind'), offset=Number(params.get('offset')||0), project=params.get('project')
     if (!['time','message','file'].includes(kind||'') || !Number.isSafeInteger(offset) || offset<0) throw new InputError('无效查询')
-    const access=projectAccessSql(user,5)
+    const from=params.get('from')||null,to=params.get('to')||null
+    if ((from&&!isCalendarDate(from))||(to&&!isCalendarDate(to))||(from&&to&&from>to)) throw new InputError('日期范围无效')
+    const search=(params.get('q')||'').trim().slice(0,200)
+    const ext=(params.get('extension')||'').toLowerCase().slice(0,16)
+    const access=projectAccessSql(user,8)
+    const source=`FROM workspace_entries e JOIN projects p ON p.id=e.project_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN tasks t ON t.id=e.task_id
+      WHERE e.kind=$1 AND (e.kind<>'time' OR e.user_id=$2) AND ($3::uuid IS NULL OR p.id=$3) AND (${access.sql})
+      AND ($4::date IS NULL OR e.entry_date>=$4) AND ($5::date IS NULL OR e.entry_date<=$5)
+      AND ($6='' OR strpos(lower(concat_ws(' ',e.file_name,e.note,t.name,p.name,u.username)),lower($6))>0)
+      AND ($7='' OR right(lower(e.file_name),length($7)+1)='.'||$7)`
+    const values=[kind,user.userId,project?id(project):null,from,to,search,ext,...access.values]
+    const group=params.get('group')
+    if(group && kind==='time'){
+      const field=({project:'p.name',date:'e.entry_date::text',task:"coalesce(t.name,'整个项目')"} as Record<string,string>)[group]
+      if(!field||!['project','date','task'].includes(group)) throw new InputError('分组无效')
+      return (await db.query(`SELECT ${field} AS label,sum(e.minutes)::int AS minutes,count(*)::int AS count ${source}
+        GROUP BY ${field}${group==='project'?',p.id':group==='task'?',t.id,p.id':''} ORDER BY ${field}`,values)).rows
+    }
+    const paging=params.get('export')==='1' && kind==='time' ? '' : ` LIMIT 51 OFFSET $${values.length+1}`
     return (await db.query(`SELECT e.id,e.project_id,p.name AS project_name,u.username,e.task_id,t.name AS task_name,
       e.note,e.entry_date,e.minutes,e.file_name,octet_length(e.content) AS bytes,e.created_at,(e.user_id=$2) AS own
-      FROM workspace_entries e JOIN projects p ON p.id=e.project_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN tasks t ON t.id=e.task_id
-      WHERE e.kind=$1 AND (e.kind<>'time' OR e.user_id=$2) AND ($3::uuid IS NULL OR p.id=$3) AND (${access.sql})
-      ORDER BY e.created_at DESC,e.id DESC LIMIT 51 OFFSET $4`,[kind,user.userId,project?id(project):null,offset,...access.values])).rows
+      ${source} ORDER BY e.entry_date DESC,e.created_at DESC,e.id DESC ${paging}`,paging?[...values,offset]:values)).rows
   })
 }
 
@@ -33,6 +49,9 @@ export function POST(req:NextRequest) {
     if (req.nextUrl.searchParams.has('upload')) {
       const project=id(req.nextUrl.searchParams.get('project'))
       await projectScope(db,user,project)
+      const rawTask=req.nextUrl.searchParams.get('task')
+      const task=rawTask?id(rawTask):null
+      if(task && !(await db.query('SELECT 1 FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted FOR KEY SHARE',[task,project])).rowCount) throw new InputError('请选择该项目中的任务')
       const name=label(req.nextUrl.searchParams.get('name'),255)
       if (Number(req.headers.get('content-length'))>maxFile) throw new InputError('单个附件最多 5 MB',413)
       const reader=req.body?.getReader()
@@ -46,7 +65,7 @@ export function POST(req:NextRequest) {
         if (size>maxFile) {await reader.cancel(); throw new InputError('单个附件最多 5 MB',413)}
         chunks.push(next.value)
       }
-      const result=await db.query("INSERT INTO workspace_entries(project_id,user_id,kind,file_name,content) VALUES($1,$2,'file',$3,$4) RETURNING id",[project,user.userId,name,Buffer.concat(chunks)])
+      const result=await db.query("INSERT INTO workspace_entries(project_id,user_id,kind,file_name,content,task_id) VALUES($1,$2,'file',$3,$4,$5) RETURNING id",[project,user.userId,name,Buffer.concat(chunks),task])
       return result.rows[0]
     }
     const data=await body(req), project=id(data.project)
@@ -62,6 +81,13 @@ export function POST(req:NextRequest) {
     if (task && !(await db.query('SELECT id FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted',[task,project])).rowCount) throw new InputError('任务已删除或不属于项目')
     const note=kind==='message'?label(data.note,4000):(data.note?label(data.note,2000):'')
     if (kind==='time' && (!isCalendarDate(data.date)||!Number.isInteger(data.minutes)||data.minutes<1||data.minutes>1440)) throw new InputError('请选择有效日期，工时范围为 1–1440 分钟')
+    if (data.action==='edit') {
+      const changed=await db.query(`UPDATE workspace_entries SET note=$1,minutes=$2,entry_date=coalesce($3::date,entry_date)
+        WHERE id=$4 AND project_id=$5 AND user_id=$6 AND kind=$7 RETURNING id`,
+        [note,kind==='time'?data.minutes:null,kind==='time'?data.date:null,id(data.id),project,user.userId,kind])
+      if(!changed.rowCount) throw new InputError('记录不存在或无权编辑',404)
+      return changed.rows[0]
+    }
     return (await db.query(`INSERT INTO workspace_entries(project_id,user_id,task_id,kind,note,entry_date,minutes)
       VALUES($1,$2,$3,$4,$5,COALESCE($6::date,CURRENT_DATE),$7) RETURNING id`,[project,user.userId,task,kind,note,kind==='time'?data.date:null,kind==='time'?data.minutes:null])).rows[0]
   })
