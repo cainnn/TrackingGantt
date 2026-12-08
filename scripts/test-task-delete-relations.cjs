@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const puppeteer = require('puppeteer');
 const base = process.argv[2] || 'http://127.0.0.1:3138';
-const login = process.env.DELETE_TEST_USER || 'root', password = process.env.DELETE_TEST_PASSWORD || 'root123';
+const login = process.env.DELETE_TEST_USER || 'admin', password = process.env.DELETE_TEST_PASSWORD || 'admin123';
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gantt-delete-relations-'));
 const projects = [], errors = [];
 let token, browser, page;

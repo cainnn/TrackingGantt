@@ -55,7 +55,7 @@ async function columns() {
 async function openTask(id) { await page.click(cell(id, 'name')); await click('编辑任务'); await page.waitForSelector(modal); }
 function pass(message) { console.log(`PASS ${message}`); }
 async function main() {
-  token = (await api('/auth/login', 'POST', { login: process.env.DATE_TEST_ROOT || 'root', password: process.env.DATE_TEST_PASSWORD || 'root123' })).token;
+  token = (await api('/auth/login', 'POST', { login: process.env.DATE_TEST_ROOT || 'admin', password: process.env.DATE_TEST_PASSWORD || 'admin123' })).token;
   const suffix = randomUUID().slice(0, 8), username = `date-${suffix}`, password = randomUUID();
   const user = await api('/users', 'POST', { username, password, email: `${username}@example.test`, role: 'admin' }, 201); users.push(user);
   for (const precision of ['day', 'minute']) {

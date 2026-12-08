@@ -34,6 +34,12 @@ export default function DashboardPage() {
     }
     read();window.addEventListener('popstate',read);return()=>window.removeEventListener('popstate',read)
   },[])
+  useEffect(()=>{
+    if(user && user.role!=='administrator' && activeTab==='users'){
+      window.history.replaceState(null,'','/dashboard?view=mine')
+      setActiveTab('mine')
+    }
+  },[user,activeTab])
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('recent')
   const [loadError, setLoadError] = useState('')
@@ -165,19 +171,19 @@ export default function DashboardPage() {
   return (
     <WorkspaceShell section={activeTab} username={user.username} administrator={isAdministrator}
       teamName={user.teamName} onSectionChange={navigate} onLogout={handleLogout}
-      onCreate={isViewOnly ? undefined : () => { navigate('projects'); setCreating(true) }}>
-      <header className="dashboard-header"><div><div className="project-breadcrumb">我的工作区</div><h1>{isTeamSection(activeTab)?TEAM_SECTIONS[activeTab]:activeTab==='teams'?'团队与成员':activeTab === 'users' ? '用户与项目' : activeTab === 'portfolios' ? '项目组合' : '所有项目'}</h1></div><span className="dashboard-account">{user.username} · {isAdministrator ? '管理员' : isViewOnly ? '只读成员' : '项目成员'}</span></header>
+      onCreate={!isAdministrator ? undefined : () => { navigate('projects'); setCreating(true) }}>
+      <header className="dashboard-header"><div><div className="project-breadcrumb">我的工作区</div><h1>{isTeamSection(activeTab)?TEAM_SECTIONS[activeTab]:activeTab==='teams'?'团队与成员':activeTab === 'users' ? '超级管理中心' : activeTab === 'portfolios' ? '项目组合' : '所有项目'}</h1></div><span className="dashboard-account">{user.username} · {isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : '项目成员'}</span></header>
       <div className="dashboard-content">
         {activeTab==='teams'?<Teams onEnter={()=>{clearSelect();navigate('mine')}}/>:
          activeTab==='time'||activeTab==='message'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:
          activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}/>:
          activeTab === 'portfolios' ? <PortfolioManager projects={projects} readOnly={isViewOnly} /> : activeTab === 'users' && isAdministrator ? (
-          <UserManagement />
+          <UserManagement key={user.teamId} teamId={user.teamId!} teamName={user.teamName || ''} projects={projects.length} onProjects={()=>navigate('projects')} />
         ) : (
         <>
         <div className="flex items-center justify-between mb-6">
           <div><h2 className="text-lg font-semibold text-gray-800">{isAdministrator ? '全部项目' : '我的项目'} <span className="project-count">{projects.length}</span></h2><p className="mt-1 text-sm text-gray-500">查看计划，推进任务，按状态日期跟踪项目进展。</p></div>
-          {!isViewOnly && (
+          {isAdministrator && (
           <button
             onClick={() => setCreating(true)}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
@@ -187,7 +193,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {creating && (
+        {creating && isAdministrator && (
           <form onSubmit={handleCreate} className="mb-6 p-4 bg-white rounded-lg border border-gray-200 shadow-sm space-y-3">
             <div className="flex gap-2">
               <input
@@ -303,11 +309,11 @@ export default function DashboardPage() {
           <div className="text-center text-gray-500 py-12">加载中...</div>
         ) : visibleProjects.length === 0 ? (
           <div className="text-center text-gray-500 py-12">
-            {search ? '没有匹配的项目，请调整搜索条件。' : isViewOnly ? '暂无可访问的项目，请联系管理员关联。' : '暂无项目，点击「新建项目」开始'}
+            {search ? '没有匹配的项目，请调整搜索条件。' : !isAdministrator ? '暂无可访问的项目，请联系管理员关联。' : '暂无项目，点击「新建项目」开始'}
           </div>
         ) : (
           <>
-            {!isViewOnly && (
+            {isAdministrator && (
               <div className="mb-3 flex items-center gap-2 text-sm">
                 <button
                   onClick={selectAll}
@@ -340,6 +346,7 @@ export default function DashboardPage() {
                   key={p.id}
                   project={p}
                   readOnly={isViewOnly}
+                  canManage={isAdministrator}
                   selected={selectedIds.has(p.id)}
                   onToggleSelect={() => toggleSelect(p.id)}
                 />

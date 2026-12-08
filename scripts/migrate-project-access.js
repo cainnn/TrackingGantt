@@ -15,7 +15,7 @@ const pool = new Pool({
 async function main() {
   try {
     await pool.query(fs.readFileSync(path.join(__dirname, 'migrate-project-memberships.sql'), 'utf8'));
-    console.log('用户项目关联迁移完成，root 管理员已就绪。');
+    console.log('用户项目关联迁移完成。');
   } finally {
     await pool.end();
   }

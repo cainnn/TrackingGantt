@@ -24,7 +24,7 @@ async function scroll(index, id) { await page.$eval('[data-gantt-grid]', (el, in
 async function open(project) {
   await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
-  await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'root'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'root123'); await button('登录');
+  await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'admin'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'admin123'); await button('登录');
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
   // Project preferences arrive separately and restore scroll over two frames.
   await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
@@ -41,7 +41,7 @@ async function editName(id,name){await taskModal(id);await fill(`${modal} input`
 async function editEnd(id,value){await taskModal(id);const input=await page.evaluateHandle(modal=>[...document.querySelectorAll(`${modal} label`)].find(l=>l.textContent.trim().startsWith('结束')).parentElement.querySelector('input'),modal);assert.ok(input.asElement());await input.evaluate((el,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));},value);await frame();await input.evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));await frame();await modalButton('保存');await page.waitForSelector(modal,{hidden:true});}
 async function choice(key,side){await click(`[data-save-difference="${key}"] input[value="${side}"]`);}
 async function main(){
- token=(await api('/auth/login','POST',{login:process.env.SAVE_TEST_ROOT||'root',password:process.env.SAVE_TEST_PASSWORD||'root123'})).token;
+ token=(await api('/auth/login','POST',{login:process.env.SAVE_TEST_ROOT||'admin',password:process.env.SAVE_TEST_PASSWORD||'admin123'})).token;
  browser=await puppeteer.launch({headless:true,args:['--no-sandbox']});page=await browser.newPage();await page.setViewport({width:1700,height:1050});await page.emulateTimezone('Asia/Shanghai');page.setDefaultTimeout(20000);page.setDefaultNavigationTimeout(90000);page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{if(d.type()==='alert')errors.push(d.message());await d.accept();});
  for(const precision of ['day','minute']){
   const minute=precision==='minute',unit=minute?60:1440,at=n=>new Date(Date.UTC(2030,0,1,minute?9:0)+n*unit*60000).toISOString().slice(0,19);

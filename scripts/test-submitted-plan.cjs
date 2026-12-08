@@ -28,7 +28,7 @@ function task(name, parent_id = null, index = 0) {
 async function state(id) { return (await api(`/tasks/${id}`)).value; }
 
 (async () => {
-  token = (await api('/auth/login', 'POST', {login: process.env.SAVE_TEST_ROOT || 'root', password: process.env.SAVE_TEST_PASSWORD || 'root123'})).value.token;
+  token = (await api('/auth/login', 'POST', {login: process.env.SAVE_TEST_ROOT || 'admin', password: process.env.SAVE_TEST_PASSWORD || 'admin123'})).value.token;
   const p = await project('批量保存'), foreign = await project('跨项目隔离');
   const other = task('其他项目任务');
   await api(`/tasks/${foreign}`, 'POST', [other], 201);

@@ -29,8 +29,9 @@ async function newUser(label, role = 'admin') {
   return { ...user, ...(await login(username.toUpperCase())) };
 }
 async function newProject(session, label, extra = {}) {
-  const project = await api(session.token, '/projects', 'POST', { name: `权限回归-${suffix}-${label}`, ...extra }, 201);
+  const project = await api(root.token, '/projects', 'POST', { name: `权限回归-${suffix}-${label}`, ...extra }, 201);
   projects.push(project.id);
+  await association(session.id,project.id);
   return project;
 }
 async function association(userId, projectId, linked = true) {
@@ -59,7 +60,7 @@ async function denied(token, project, task) {
     [`/tasks/direct-fix/${project}`, 'POST', {}], [`/tasks/fix-project/${project}`, 'POST', {}],
     [`/tasks/reset-date/${project}`, 'POST', {}], [`/tasks/enable-auto-schedule/${project}`, 'POST', {}],
     ['/share-links', 'POST', { projectId: project }],
-  ]) await api(token, path, method, body, 404);
+  ]) await api(token, path, method, body, path===`/projects/${project}` ? 403 : 404);
 }
 
 async function runUi(member, project) {
@@ -70,11 +71,11 @@ async function runUi(member, project) {
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewport({ width: 1440, height: 1050 });
   await page.goto(`${base}/login`, { waitUntil: 'networkidle0' });
-  await page.type('input[type="text"]', process.env.ACCESS_TEST_ROOT || 'root');
-  await page.type('input[type="password"]', process.env.ACCESS_TEST_PASSWORD || 'root123');
+  await page.type('input[type="text"]', process.env.ACCESS_TEST_ROOT || 'admin');
+  await page.type('input[type="password"]', process.env.ACCESS_TEST_PASSWORD || 'admin123');
   await page.click('button[type="submit"]');
   await page.waitForFunction(() => location.pathname === '/dashboard');
-  await page.locator('button::-p-text(用户与项目)').click();
+  await page.waitForFunction(() => location.search.includes('view=users'));
   await page.waitForSelector('#association-user-search');
   await page.type('#association-user-search', member.username);
   await page.click(`[data-user-id="${member.id}"]`);
@@ -131,7 +132,7 @@ async function runUi(member, project) {
 }
 
 async function main() {
-  root = await login(process.env.ACCESS_TEST_ROOT || 'root', process.env.ACCESS_TEST_PASSWORD || 'root123');
+  root = await login(process.env.ACCESS_TEST_ROOT || 'admin', process.env.ACCESS_TEST_PASSWORD || 'admin123');
   assert.equal(root.user.role, 'administrator');
   if (process.argv.includes('--list-fixtures')) {
     console.log((await api(root.token, '/users')).filter(u => /^access_[a-z0-9]+_(owner|member|view)$/.test(u.username)).map(u => ({id:u.id, username:u.username})));
@@ -188,7 +189,7 @@ async function main() {
   await association(member.id, p.id);
   await association(member.id, p.id); // idempotent; creator is still associated
   const entries = await api(root.token, '/users/projects');
-  assert.deepEqual(new Set(entries.find(x => x.id === p.id).member_ids), new Set([owner.id, member.id]));
+  assert.deepEqual(new Set(entries.find(x => x.id === p.id).member_ids), new Set([root.user.id, owner.id, member.id]));
   await readable(member.token, p.id, t.id);
   await api(member.token, `/tasks/${p.id}`, 'PUT', { id: t.id, name: '已关联用户编辑' });
   await api(member.token, `/tasks/${p.id}`, 'PUT', { id: t.id, parent_id: foreign.id }, 400);
@@ -216,6 +217,8 @@ async function main() {
   const { Pool } = require('pg');
   const pool = new Pool({ host: process.env.DB_HOST || 'localhost', port: +(process.env.DB_PORT || 5432), database: process.env.DB_NAME || 'gantt_app', user: process.env.DB_USER || 'postgres', password: process.env.DB_PASSWORD || '' });
   try {
+    // Model a pre-migration project whose creator was an ordinary account.
+    await pool.query('UPDATE projects SET user_id=$2 WHERE id=$1 AND name=$3',[p.id,owner.id,p.name]);
     const before = (await pool.query('SELECT password_hash FROM users WHERE id = $1', [root.user.id])).rows[0].password_hash;
     await pool.query(require('node:fs').readFileSync(require('node:path').join(__dirname, 'migrate-project-memberships.sql'), 'utf8'));
     assert.equal((await pool.query('SELECT 1 FROM project_memberships WHERE project_id = $1 AND user_id = $2', [p.id, owner.id])).rowCount, 0);

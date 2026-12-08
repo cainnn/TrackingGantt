@@ -36,8 +36,8 @@ BEGIN
       SELECT id, user_id FROM projects ON CONFLICT DO NOTHING;
 
     INSERT INTO users (username, email, password_hash, role)
-    VALUES ('root', 'root@gantt.local', '$2b$10$PAdOBgjckyHOzaayF6eXNuR/pfcLQDReH1ygiJ/2bnLqiMq8lduQW', 'administrator')
-    ON CONFLICT (username) DO UPDATE SET role = 'administrator', password_hash = EXCLUDED.password_hash;
+    VALUES ('root', 'root@gantt.local', '$2b$10$PAdOBgjckyHOzaayF6eXNuR/pfcLQDReH1ygiJ/2bnLqiMq8lduQW', 'admin')
+    ON CONFLICT (username) DO NOTHING;
 
     INSERT INTO app_migrations (name) VALUES ('project-memberships-v1');
   END IF;

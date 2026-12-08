@@ -240,15 +240,14 @@ CREATE TRIGGER update_dependencies_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
 
--- 插入超级管理员用户（用户名: administrator  密码: admin123）
--- 可管理用户：创建、删除用户，修改密码
+-- 保留历史普通账号
 INSERT INTO users (username, email, password_hash, role)
-VALUES ('administrator', 'administrator@example.com', '$2b$10$Zwy3LDurO3iD6N7Bowlj0uZDvAg33n7R7adAFsKzjN1FzL7RUn3pS', 'administrator')
+VALUES ('administrator', 'administrator@example.com', '$2b$10$Zwy3LDurO3iD6N7Bowlj0uZDvAg33n7R7adAFsKzjN1FzL7RUn3pS', 'admin')
 ON CONFLICT (username) DO NOTHING;
 
 -- 插入默认管理员用户（首次初始化）
-INSERT INTO users (username, email, password_hash)
-VALUES ('admin', 'admin@example.com', '$2b$10$aGgOBHIbgTHw2xtl9gGjb.63smMtPpt.TpyFrlkX/COt1sq/hB9cq')
+INSERT INTO users (username, email, password_hash,role)
+VALUES ('admin', 'admin@example.com', '$2b$10$aGgOBHIbgTHw2xtl9gGjb.63smMtPpt.TpyFrlkX/COt1sq/hB9cq','administrator')
 ON CONFLICT (username) DO NOTHING;
 
 -- 插入预置项目管理员用户（密码均为 用户名 + 123）

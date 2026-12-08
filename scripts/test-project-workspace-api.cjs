@@ -9,14 +9,15 @@ async function api(token,path,method='GET',body,status=200) {
   const data=await r.json();assert.equal(r.status,status,`${method} ${path}: ${JSON.stringify(data)}`);assert.equal(data.ok,status<400);checks++;return data.value;
 }
 async function run(){
-  root=await api(null,'/auth/login','POST',{login:process.env.WORKSPACE_TEST_USER||'root',password:process.env.WORKSPACE_TEST_PASSWORD||'root123'});
+  root=await api(null,'/auth/login','POST',{login:process.env.WORKSPACE_TEST_USER||'admin',password:process.env.WORKSPACE_TEST_PASSWORD||'admin123'});
   const suffix=Date.now().toString(36),password=randomUUID();
   const username=`workspace_${suffix}`;
   const u=await api(root.token,'/users','POST',{username,email:`${username}@example.com`,password,role:'admin'},201);users.push(u.id);
   const member=await api(null,'/auth/login','POST',{login:username,password});
   const viewer=await api(null,'/auth/login','POST',{login:'view',password:'view123'});
   async function project(token,name){const p=await api(token,'/projects','POST',{name:`${name} · ${suffix}`,start_date:'2026-12-01',end_date:'2026-12-31',status_date:'2026-12-07',use_template:false},201);projects.push(p.id);return p}
-  const p=await project(member.token,'IDC 网络扩容验证'),q=await project(root.token,'DPI 配套工程验证');
+  const p=await project(root.token,'IDC 网络扩容验证'),q=await project(root.token,'DPI 配套工程验证');
+  await api(root.token,'/users/projects','POST',{userId:u.id,projectId:p.id});
   const taskId=randomUUID();
   await api(member.token,`/tasks/${p.id}`,'POST',{id:taskId,name:'设备安装与联调',task_code:'1',assignee:'张工',start_date:'2026-12-04T00:00:00',end_date:'2026-12-10T00:00:00',duration:8640,duration_unit:'minute',auto_schedule:false},201);
   const path=`/projects/${p.id}/workspace`;

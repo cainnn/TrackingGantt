@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const puppeteer = require('puppeteer');
 const base = process.argv[2] || 'http://127.0.0.1:3147';
-const login = process.env.SAVE_TEST_ROOT || 'root', password = process.env.SAVE_TEST_PASSWORD || 'root123';
+const login = process.env.SAVE_TEST_ROOT || 'admin', password = process.env.SAVE_TEST_PASSWORD || 'admin123';
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gantt-copy-drag-'));
 const projects = [], errors = [], dialogs = [];
 let token, browser, page;

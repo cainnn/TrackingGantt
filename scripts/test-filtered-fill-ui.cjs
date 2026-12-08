@@ -37,7 +37,7 @@ async function fillDown(key = 'Control') {
   await page.keyboard.down(key); await page.keyboard.press('d'); await page.keyboard.up(key);
 }
 async function main() {
-  const login = process.env.FILTER_FILL_TEST_USER || 'root', password = process.env.FILTER_FILL_TEST_PASSWORD || 'root123';
+  const login = process.env.FILTER_FILL_TEST_USER || 'admin', password = process.env.FILTER_FILL_TEST_PASSWORD || 'admin123';
   token = (await api('/auth/login', 'POST', { login, password })).token;
   browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
   page = await browser.newPage(); await page.setViewport({ width: 1680, height: 1080 });

@@ -34,8 +34,8 @@ async function changeMembership(req: NextRequest, associate: boolean) {
   try {
     await client.query('BEGIN')
     // Lock the target user while checking their role and updating an association.
-    const user = await client.query(`SELECT CASE WHEN role IN ('owner','manager') THEN 'administrator' ELSE role END AS role
-      FROM team_members WHERE user_id=$1 AND team_id=$2 FOR UPDATE`,[userId,auth.value.teamId])
+    const user = await client.query(`SELECT u.role FROM users u WHERE u.id=$1 AND (u.role='administrator' OR EXISTS
+        (SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id=$2)) FOR UPDATE`,[userId,auth.value.teamId])
     const project = await client.query('SELECT id FROM projects WHERE id=$1 AND team_id=$2 FOR KEY SHARE',[projectId,auth.value.teamId])
     if (!user.rows.length || !project.rows.length) {
       await client.query('ROLLBACK')

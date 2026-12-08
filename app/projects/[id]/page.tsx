@@ -308,7 +308,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   if (!user) return null
 
   return (
-    <WorkspaceShell teamName={user.teamName} createLink={!isViewOnly} section="gantt" username={user.username} onLeave={e => {
+    <WorkspaceShell teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
     }}>
       <header className="project-workspace-header">

@@ -2,7 +2,7 @@ import { getAccessibleProject } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { getAuthUser, requireWrite, requireAdministrator } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { isPlanningStatus } from '@/lib/planningStatus'
 import { normalizeCustomFields, CustomFieldError } from '@/lib/taskCustomFields'
@@ -37,6 +37,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
     end_date?: string | null
     status_date?: string | null
     planning_status?: unknown
+  }
+  if (Object.hasOwn(body, 'name')) {
+    const denied = requireAdministrator(auth); if (denied) return denied
   }
   if (Object.hasOwn(body, 'planning_status') && !isPlanningStatus(planning_status)) {
     return NextResponse.json(failure('计划状态必须是草稿态或稳定态', 400), { status: 400 })
@@ -129,7 +132,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = requireAdministrator(auth); if (writeBlock) return writeBlock
   const { id } = await params
 
   if (!isUuid(id)) return NextResponse.json(failure('Project not found', 404), { status: 404 })

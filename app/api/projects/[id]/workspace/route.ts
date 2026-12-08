@@ -6,9 +6,9 @@ import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
 import { isProjectHealth, validateTaskMeta, validateResources } from '@/lib/projectWorkspace'
 
-const memberSql=`SELECT u.id,u.username,CASE WHEN tm.role IN ('owner','manager') THEN 'administrator' WHEN tm.role='viewer' THEN 'view' ELSE 'admin' END AS role
+const memberSql=`SELECT u.id,u.username,CASE WHEN u.role='administrator' THEN 'administrator' WHEN tm.role='viewer' THEN 'view' ELSE 'admin' END AS role
   FROM projects p JOIN team_members tm ON tm.team_id=p.team_id JOIN users u ON u.id=tm.user_id
-  WHERE p.id=$1 AND (tm.role IN ('owner','manager') OR EXISTS(SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=u.id))`
+  WHERE p.id=$1 AND (u.role='administrator' OR EXISTS(SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=u.id))`
 type Params = { params: Promise<{ id: string }> }
 export async function GET(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)

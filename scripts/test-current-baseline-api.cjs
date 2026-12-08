@@ -74,7 +74,7 @@ async function run(precision) {
   console.log(`PASS ${precision}: no-version baseline, immutable dates/duration, persistence, retry, tampering, stale sources, concurrent writes, version compatibility, project isolation`);
 }
 (async () => {
-  token = (await api('/auth/login', 'POST', { login: process.env.SAVE_TEST_ROOT || 'root', password: process.env.SAVE_TEST_PASSWORD || 'root123' })).token;
+  token = (await api('/auth/login', 'POST', { login: process.env.SAVE_TEST_ROOT || 'admin', password: process.env.SAVE_TEST_PASSWORD || 'admin123' })).token;
   await run('day'); await run('minute');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   for (const id of projects.reverse()) {

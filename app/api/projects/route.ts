@@ -3,7 +3,7 @@ import { projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { getAuthUser, requireAdministrator } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 
 export async function GET(req: NextRequest) {
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = requireAdministrator(auth); if (writeBlock) return writeBlock
 
   const body = await req.json()
   const { name, start_date, end_date, status_date, copy_from, time_granularity, use_template } = body as {

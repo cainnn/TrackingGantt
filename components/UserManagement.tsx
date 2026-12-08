@@ -2,6 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
+import {useAppDispatch} from '@/store/hooks'
+import {setCredentials} from '@/store/slices/authSlice'
+import {setProjects} from '@/store/slices/projectSlice'
+import {postTeam,teamRequest} from '@/lib/client/teamRequest'
+import type {User} from '@/types'
 import UserProjectAccess from './UserProjectAccess'
 
 interface UserRow {
@@ -9,6 +14,7 @@ interface UserRow {
   username: string
   email: string
   role: string
+  team_role?: string | null
   created_at: string
 }
 
@@ -18,7 +24,24 @@ const ROLE_LABELS: Record<string, string> = {
   view: '只读',
 }
 
-export default function UserManagement() {
+export default function UserManagement({teamId,teamName,projects,onProjects}:{
+  teamId:string; teamName:string; projects:number; onProjects:()=>void
+}) {
+  const dispatch=useAppDispatch()
+  const [teams,setTeams]=useState<{id:string;name:string}[]>([])
+  const [switching,setSwitching]=useState(false)
+  const [search,setSearch]=useState('')
+  useEffect(()=>{
+    teamRequest<{teams:{id:string;name:string}[]}>('/api/teams').then(d=>setTeams(d.teams)).catch(e=>setError(e.message))
+  },[])
+  async function selectTeam(team:string) {
+    setSwitching(true)
+    try {
+      const session=await postTeam<{user:User;token:string}>('/api/teams',{action:'switch',team})
+      dispatch(setProjects([]))
+      dispatch(setCredentials(session))
+    } catch(error) { setError((error as Error).message);setSwitching(false) }
+  }
   const [activeTab, setActiveTab] = useState<'users' | 'projects'>('projects')
   const [newRole, setNewRole] = useState('admin')
   const [users, setUsers] = useState<UserRow[]>([])
@@ -39,7 +62,7 @@ export default function UserManagement() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await authFetch('/api/users')
+      const res = await authFetch('/api/users?scope=all')
       const data = await res.json()
       if (!res.ok || !data.ok) throw new Error(data.error ?? '加载用户失败')
       setUsers(data.value)
@@ -62,7 +85,7 @@ export default function UserManagement() {
       })
       const data = await res.json()
       if (data.ok) {
-        setUsers(prev => [...prev, data.value])
+        await fetchUsers()
         setNewUsername(''); setNewEmail(''); setNewPassword(''); setNewRole('admin')
         setShowCreate(false)
         setActiveTab('projects')
@@ -114,17 +137,21 @@ export default function UserManagement() {
   if (loading) return <div className="text-gray-500 text-sm py-4">加载中...</div>
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-gray-800">用户与项目管理</h2>
-        <button
-          onClick={() => { setShowCreate(true); setActiveTab('users') }}
-          className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
-        >
-          + 新建用户
-        </button>
+    <section className="system-console" aria-label="超级管理员控制台">
+      <div className="system-console-summary">
+        <label>管理团队<select value={teamId} disabled={switching} onChange={e=>void selectTeam(e.target.value)}>
+          {teams.length?teams.map(t=><option key={t.id} value={t.id}>{t.name}</option>):<option value={teamId}>{teamName}</option>}
+        </select></label>
+        <div><span>当前团队项目</span><strong>{projects}</strong></div>
+        <div><span>全站账号</span><strong>{users.length}</strong></div>
       </div>
-
+      <div className="system-console-toolbar">
+        <div role="tablist" aria-label="管理内容">
+          {([{id:'projects',label:'项目管理'},{id:'users',label:'人员管理'}] as const).map(t=><button key={t.id} role="tab" aria-selected={activeTab===t.id} onClick={()=>{setActiveTab(t.id);setShowCreate(false)}}>{t.label}</button>)}
+        </div>
+        {activeTab==='projects'?<button className="console-action" onClick={onProjects}>管理团队项目 →</button>:
+        <button className="console-action" onClick={()=>setShowCreate(true)}>＋ 新建用户</button>}
+      </div>
       {error && (
         <div className="mb-4 bg-red-50 text-red-700 p-3 rounded text-sm">{error}</div>
       )}
@@ -179,14 +206,9 @@ export default function UserManagement() {
         </form>
       )}
 
-      <div className="mb-5 flex gap-2 border-b border-gray-200" role="tablist" aria-label="管理内容">
-        {([{ id: 'projects', label: '项目关联' }, { id: 'users', label: '用户账号' }] as const).map(tab => (
-          <button key={tab.id} role="tab" aria-selected={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
-            className={`border-b-2 px-4 py-2 text-sm font-medium ${activeTab === tab.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500'}`}>{tab.label}</button>
-        ))}
-      </div>
-      {activeTab === 'projects' ? <UserProjectAccess users={users} /> : (
+      {activeTab === 'projects' ? <UserProjectAccess users={users.filter(u=>u.team_role || u.role==='administrator')} /> : (
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-x-auto">
+        <input className="console-search" type="search" aria-label="搜索全站账号" placeholder="按用户名或邮箱搜索" value={search} onChange={e=>setSearch(e.target.value)}/>
         <table className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
@@ -198,7 +220,7 @@ export default function UserManagement() {
             </tr>
           </thead>
           <tbody>
-            {users.map(u => (
+            {users.filter(u=>(u.username+' '+u.email).toLowerCase().includes(search.trim().toLowerCase())).map(u => (
               <tr key={u.id} className="border-b border-gray-100 hover:bg-gray-50">
                 <td className="px-4 py-2.5 font-medium text-gray-900">{u.username}</td>
                 <td className="px-4 py-2.5 text-gray-600">{u.email}</td>
@@ -267,6 +289,6 @@ export default function UserManagement() {
         </table>
       </div>
       )}
-    </div>
+    </section>
   )
 }

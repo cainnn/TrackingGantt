@@ -22,7 +22,7 @@ async function fill(selector, value) { await page.$eval(selector, (input, value)
 async function open(project) {
   await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
-  await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'root'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'root123'); await button('登录');
+  await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'admin'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'admin123'); await button('登录');
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
   // Project preferences arrive separately and restore scroll over two frames.
   await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
@@ -41,7 +41,7 @@ const align='[role="dialog"][aria-label="保存前排程提示"]';
 async function saved(){await page.waitForFunction(()=>{const b=document.querySelector('[data-action=save-plan]');return b?.disabled&&!b.textContent.includes('保存中')});await frame();}
 async function reasonInputs(){await page.$$eval('[role="dialog"][aria-label="变更审核"] textarea',els=>els.forEach(el=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'按任务类型和限制类型对齐无前置任务');el.dispatchEvent(new Event('input',{bubbles:true}))}));await frame();}
 async function main() {
- token=(await api('/auth/login','POST',{login:process.env.SAVE_TEST_ROOT||'root',password:process.env.SAVE_TEST_PASSWORD||'root123'})).token;
+ token=(await api('/auth/login','POST',{login:process.env.SAVE_TEST_ROOT||'admin',password:process.env.SAVE_TEST_PASSWORD||'admin123'})).token;
  browser=await puppeteer.launch({headless:true,args:['--no-sandbox']});page=await browser.newPage();await page.setViewport({width:1800,height:1080});await page.emulateTimezone('Asia/Shanghai');page.setDefaultTimeout(30000);page.setDefaultNavigationTimeout(90000);
  await page.evaluateOnNewDocument(()=>{const NativeDate=Date;const now=NativeDate.parse('2030-01-15T01:17:00Z');window.Date=class extends NativeDate{constructor(...args){super(...(args.length?args:[now]))}static now(){return now}}});
  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{errors.push(d.message());await d.accept()});

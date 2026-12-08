@@ -23,7 +23,7 @@ async function scroll(index, id) { await page.$eval('[data-gantt-grid]', (el, in
 async function open(project) {
   await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
-  await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'root'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'root123'); await button('登录');
+  await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'admin'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'admin123'); await button('登录');
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
   // Project preferences arrive separately and restore scroll over two frames.
   await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
@@ -41,7 +41,7 @@ async function rename(id, value) {
 }
 async function waitSaved() { await page.waitForFunction(() => { const b = document.querySelector('[data-action=save-plan]'); return b?.disabled && b.textContent.trim() === '保存'; }); }
 async function main() {
-  token = (await api('/auth/login', 'POST', { login: process.env.SAVE_TEST_ROOT || 'root', password: process.env.SAVE_TEST_PASSWORD || 'root123' })).token;
+  token = (await api('/auth/login', 'POST', { login: process.env.SAVE_TEST_ROOT || 'admin', password: process.env.SAVE_TEST_PASSWORD || 'admin123' })).token;
   browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] }); page = await browser.newPage(); await page.setViewport({ width: 1800, height: 1080 }); await page.emulateTimezone('Asia/Shanghai');
   page.setDefaultTimeout(30000); page.setDefaultNavigationTimeout(90000);
   const dialogs = [];

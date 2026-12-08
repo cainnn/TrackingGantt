@@ -15,7 +15,7 @@ export default function Teams({onEnter}:{onEnter:()=>void}) {
   const [revision,setRevision]=useState(0),[name,setName]=useState(''),[code,setCode]=useState(''),[invitation,setInvitation]=useState(''),[role,setRole]=useState('member')
   useEffect(()=>{let current=true;teamRequest<Directory>('/api/teams').then(d=>current&&setData(d)).catch(e=>current&&setError(e.message));return()=>{current=false}},[revision,user.teamId])
   const current=data?.teams.find(t=>t.id===data.current)
-  const manage=current?.role==='owner'||current?.role==='manager'
+  const manage=user.role==='administrator'
   async function act(action:string,values:Record<string,string>) {
     if (busy) return
     setBusy(true);setError('')
@@ -35,8 +35,8 @@ export default function Teams({onEnter}:{onEnter:()=>void}) {
     {current&&<h3>{current.name} · 成员</h3>}
     {manage&&<div className="resource-tools"><select aria-label="邀请角色" value={role} onChange={e=>setRole(e.target.value)}><option value="member">成员</option><option value="viewer">只读成员</option></select><button disabled={busy} onClick={()=>act('invite',{role})}>生成邀请码</button>{invitation&&<label>7 天内有效，可使用一次 <input readOnly value={invitation} onFocus={e=>e.target.select()}/></label>}</div>}
     <table className="workspace-table"><thead><tr><th>成员</th><th>角色</th><th>操作</th></tr></thead><tbody>{data?.members.map(m=>{
-      const editable=manage&&m.id!==user.id&&m.role!=='owner'&&(current?.role==='owner'||m.role!=='manager')
-      return <tr key={m.id}><td>{m.username}</td><td>{editable?<select aria-label={m.username+'的团队角色'} disabled={busy} value={m.role} onChange={e=>act('role',{user:m.id,role:e.target.value})}>{(current?.role==='owner'?['manager','member','viewer'] as const:['member','viewer'] as const).map(k=><option value={k} key={k}>{roles[k]}</option>)}</select>:roles[m.role]}</td>
+      const editable=manage&&m.id!==user.id
+      return <tr key={m.id}><td>{m.username}</td><td>{editable?<select aria-label={m.username+'的团队角色'} disabled={busy} value={m.role} onChange={e=>act('role',{user:m.id,role:e.target.value})}>{(m.role==='owner'?['owner','manager','member','viewer'] as const:['manager','member','viewer'] as const).map(k=><option value={k} key={k}>{roles[k]}</option>)}</select>:roles[m.role]}</td>
         <td>{editable&&<button disabled={busy} onClick={()=>confirm('将该成员移出当前团队并撤销项目访问权限？')&&act('remove',{user:m.id})}>移出团队</button>}</td></tr>})}</tbody></table>
   </section>
 }

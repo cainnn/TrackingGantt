@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const base = process.env.LAYOUT_TEST_URL || 'http://127.0.0.1:3127';
-const login = process.env.LAYOUT_TEST_USER || 'root', password = process.env.LAYOUT_TEST_PASSWORD || 'root123';
+const login = process.env.LAYOUT_TEST_USER || 'admin', password = process.env.LAYOUT_TEST_PASSWORD || 'admin123';
 const prefix = `布局验收-${randomUUID().slice(0, 8)}`;
 const projects = [], users = [], errors = [];
 let token, browser, page, failNextSave = false;

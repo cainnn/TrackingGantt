@@ -2,8 +2,8 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const base = process.env.SAVE_TEST_URL || 'http://127.0.0.1:3107';
-const rootLogin = process.env.SAVE_TEST_ROOT || 'root';
-const rootPassword = process.env.SAVE_TEST_PASSWORD || 'root123';
+const rootLogin = process.env.SAVE_TEST_ROOT || 'admin';
+const rootPassword = process.env.SAVE_TEST_PASSWORD || 'admin123';
 const prefix = `保存回归-${randomUUID().slice(0, 8)}-`;
 const projects = [];
 let token, browser;

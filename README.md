@@ -29,11 +29,10 @@ npm run db:init
 
 默认会写入以下测试账号：
 
-- root 超级管理员：`root` / `root123`（首次迁移设置，重复迁移不会重置密码）
-- 超级管理员：`administrator` / `admin123`
-- 默认管理员：`admin` / `admin123`
-- 预置管理员：`adminqu`、`adminnn`、`admingl`、`adminlz`、`adminyl`、`adminbs`、`adminhc`、`admingg`、`adminqz`、`adminwz`、`adminbh`、`admincz`、`adminlb`、`adminhz`、`adminfcg`
-- 预置管理员密码：均为 `用户名 + 123`，例如 `adminqu123`
+- 唯一超级管理员为 `admin`。登录后打开「超级管理中心」。
+- 历史账号 `root` 和 `administrator` 保留身份、原密码及项目关联，以普通成员身份登录。
+- 预置成员包括 `adminqu`、`adminnn`、`admingl` 等。
+- 预置成员密码：均为 `用户名 + 123`，例如 `adminqu123`
 - 只读用户：`view` / `view123`
 
 ### 3) Run dev server
@@ -54,14 +53,14 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ### 用户与项目关联
 
-已有数据库在启动新版前运行 `npm run db:access`，自动读取 `.env.local` 中的数据库配置。
+已有数据库先运行 `npm run db:access`，再运行 `node --env-file=.env.local scripts/migrate-project-workspace.cjs`。
 新数据库的 `npm run db:init` 和常规 VPS 部署会自动执行相同迁移。
 
-以 `root` 登录后，进入「用户与项目」，可新建普通或只读用户、修改密码，并在「项目关联」中管理访问权限：
+以 `admin` 登录「超级管理中心」，可切换全站团队，创建、重命名、删除项目，管理账号和项目访问权限。「人员管理」可检索全站账号，新增账号加入当前选中的团队。
 
 - 将项目拖到用户卡片上，或将用户拖到项目上，添加关联。
 - 选中用户后，在「已关联」与「未关联」两栏之间拖动项目，添加或移除关联；也可使用关联、移除按钮。
-- 普通用户默认只能访问自己创建的项目；root 可增加或撤销关联，包括撤销创建人的访问权限。
+- 普通用户通过项目关联获得访问权限。admin 可增加或撤销关联，包括撤销历史创建人的访问权限。
 - 同一项目可关联多个用户。普通用户可编辑关联项目，只读用户只能查看关联项目；超级管理员始终可管理全部项目。
 - 关联保存后，后续 API 请求立即使用新权限，无需重新登录。已签发的临时分享链接仍按原有有效期与项目范围工作。
 - 新建或修改密码时只要求密码非空，允许使用少于 6 位的密码。
@@ -492,7 +491,7 @@ npm run build
 WORKSPACE_TEST_URL=http://127.0.0.1:3160 node scripts/test-project-workspace-api.cjs
 ```
 
-API 验证需连接已迁移的独立测试环境，默认使用测试库初始化账号 `root` 和 `view`。管理员可通过 `WORKSPACE_TEST_USER` / `WORKSPACE_TEST_PASSWORD` 指定。脚本创建并清理本次临时项目与账号，覆盖保存、版本冲突、分享限制、撤销访问权和组合隔离；`WORKSPACE_TEST_KEEP=1` 可保留演示数据。
+API 验证需连接已迁移的独立测试环境，默认使用测试库初始化账号 `admin` 和 `view`。管理员可通过 `WORKSPACE_TEST_USER` / `WORKSPACE_TEST_PASSWORD` 指定。脚本创建并清理本次临时项目与账号，覆盖保存、版本冲突、分享限制、撤销访问权和组合隔离；`WORKSPACE_TEST_KEEP=1` 可保留演示数据。
 
 设计范围、业务约束和验收记录见 [工作区重构说明](docs/ganttpro-workspace-refactor.md)。
 
@@ -504,6 +503,6 @@ API 验证需连接已迁移的独立测试环境，默认使用测试库初始�
 
 「人员 → 虚拟资源」可创建或从本团队目录选取资源。人工按小时计价，材料按数量计价，固定成本按每次分配的金额计入预算。人工资源出现在工作负载中。报告按项目显示状态日期进度、登记工时和虚拟资源预算。「我的时间记录」展示本人登记，「沟通中心」和「附件」按项目权限共享。单个附件上限为 5 MB。
 
-升级前备份 PostgreSQL。已有库执行上文的 `node --env-file=.env.local scripts/migrate-project-workspace.cjs`，按顺序迁移工作区、资源和团队。租户迁移以事务执行，首次把原账号、项目、个人组合和已有虚拟资源归入 My Team，保留账号 ID、密码散列以及项目成员关系。旧超级管理员成为默认团队所有者，旧普通和只读账号分别成为成员和只读成员。重复运行不会把后建的团队或已移除的成员重新归入默认团队。新注册账号获得自己的团队。
+升级前备份 PostgreSQL。已有库执行上文的 `node --env-file=.env.local scripts/migrate-project-workspace.cjs`，按顺序迁移工作区、资源和团队。租户迁移以事务执行，首次把原账号、项目、个人组合和已有虚拟资源归入 My Team，保留账号 ID、密码散列以及项目成员关系。权限迁移将默认团队的所有者和全站管理权交给 admin。旧超级管理员成为普通成员，旧只读成员保持只读。重复运行不会把后建的团队或已移除的成员重新归入默认团队。新注册账号获得自己的团队。
 
 隔离测试命令为 `node scripts/test-team-workspace.cjs`。通过 WORKSPACE_TEST_URL 指定测试站点，通过 DB_HOST、DB_PORT、DB_NAME、DB_USER 指定其本地测试数据库，库名须以 _test 结尾。脚本验证账号迁移后的登录、团队邀请、项目权限、多人负载、跨团队切换、资源分配、工时、消息及附件，并清理本轮测试数据。

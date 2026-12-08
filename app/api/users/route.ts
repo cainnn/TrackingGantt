@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import {reservedUsername} from '@/lib/server/accountScope'
 import bcrypt from 'bcryptjs'
 import pool from '@/lib/db'
 import { getAuthUser, requireAdministrator } from '@/lib/middleware'
@@ -15,8 +16,10 @@ export async function GET(req: NextRequest) {
   const block = requireAdministrator(auth)
   if (!auth.ok || block) return block!
   try {
-    const result = await pool.query(`SELECT u.id,u.username,u.email,u.created_at,CASE WHEN m.role IN ('owner','manager') THEN 'administrator' WHEN m.role='viewer' THEN 'view' ELSE 'admin' END AS role
-      FROM users u JOIN team_members m ON m.user_id=u.id WHERE m.team_id=$1 ORDER BY u.created_at,u.id`,[auth.value.teamId])
+    const all = req.nextUrl.searchParams.get('scope') === 'all'
+    const result = await pool.query(`SELECT u.id,u.username,u.email,u.created_at,u.role,m.role AS team_role
+      FROM users u LEFT JOIN team_members m ON m.user_id=u.id AND m.team_id=$1
+      WHERE $2 OR m.user_id IS NOT NULL OR u.role='administrator' ORDER BY u.created_at,u.id`,[auth.value.teamId,all])
     return NextResponse.json(success(result.rows))
   } catch (error) { return serverError(error) }
 }
@@ -33,8 +36,8 @@ export async function POST(req: NextRequest) {
   const email = body.email.trim()
   const password = body.password as string
   const role = body.role ?? 'admin'
-  if (!username || username.length > 50 || username.toLowerCase() === 'root' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255) {
-    return NextResponse.json(failure('请填写有效的用户名和邮箱（root 为保留账号）', 400), { status: 400 })
+  if (!username || username.length > 50 || reservedUsername(username) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255) {
+    return NextResponse.json(failure('请填写有效的用户名和邮箱（请选择非保留用户名）', 400), { status: 400 })
   }
   if (!password) {
     return NextResponse.json(failure('密码不能为空', 400), { status: 400 })
@@ -70,11 +73,8 @@ export async function PUT(req: NextRequest) {
   try {
     const passwordHash = await bcrypt.hash(body.password, 10)
     const result = await pool.query(
-      `UPDATE users u SET password_hash=$1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 AND u.role<>'administrator'
-       AND EXISTS(SELECT 1 FROM users a JOIN teams t ON t.legacy WHERE a.id=$3 AND a.role='administrator' AND t.id=$4)
-       AND EXISTS(SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id=$4)
-       AND NOT EXISTS(SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id<>$4) RETURNING u.id`,
-      [passwordHash,body.userId,auth.value.userId,auth.value.teamId],
+      `UPDATE users u SET password_hash=$1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 RETURNING u.id`,
+      [passwordHash,body.userId],
     )
     if (!result.rowCount) return NextResponse.json(failure('用户不存在', 404), { status: 404 })
     return NextResponse.json(success({ message: '密码已更新' }))
@@ -93,9 +93,7 @@ export async function DELETE(req: NextRequest) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const user = await client.query(`SELECT u.role FROM users u JOIN team_members m ON m.user_id=u.id JOIN teams t ON t.id=m.team_id
-      WHERE u.id=$1 AND t.id=$2 AND t.legacy AND EXISTS(SELECT 1 FROM users a WHERE a.id=$3 AND a.role='administrator')
-      AND NOT EXISTS(SELECT 1 FROM team_members other WHERE other.user_id=u.id AND other.team_id<>t.id) FOR UPDATE OF u`,[body.userId,auth.value.teamId,auth.value.userId])
+    const user = await client.query(`SELECT role FROM users WHERE id=$1 FOR UPDATE`,[body.userId])
     if (!user.rows.length || user.rows[0].role === 'administrator') {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('用户不存在或为受保护的管理员账号', 400), { status: 400 })
@@ -105,6 +103,10 @@ export async function DELETE(req: NextRequest) {
     if (owned.rows.length) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('该用户仍有创建的项目，不能删除账号；可在项目关联中移除访问权限', 409), { status: 409 })
+    }
+    if ((await client.query("SELECT 1 FROM team_members WHERE user_id=$1 AND role='owner' LIMIT 1",[body.userId])).rowCount) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure('该账号仍是团队所有者', 409), { status: 409 })
     }
     await client.query('DELETE FROM users WHERE id = $1', [body.userId])
     await client.query('COMMIT')

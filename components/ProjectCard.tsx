@@ -10,12 +10,13 @@ import type { Project } from '@/types'
 
 interface ProjectCardProps {
   project: Project
+  canManage?: boolean
   readOnly?: boolean
   selected?: boolean
   onToggleSelect?: () => void
 }
 
-export default function ProjectCard({ project, readOnly, selected, onToggleSelect }: ProjectCardProps) {
+export default function ProjectCard({ project, readOnly, canManage, selected, onToggleSelect }: ProjectCardProps) {
   const dispatch = useAppDispatch()
   const [healthError, setHealthError] = useState('')
   const [healthSaving, setHealthSaving] = useState(false)
@@ -71,7 +72,7 @@ export default function ProjectCard({ project, readOnly, selected, onToggleSelec
   return (
     <div className={`project-card border rounded-lg p-4 hover:shadow-md transition-shadow bg-white ${selected ? 'border-blue-400 ring-1 ring-blue-200' : 'border-gray-200'}`}>
       <div className="flex items-start justify-between">
-        {!readOnly && onToggleSelect && (
+        {canManage && onToggleSelect && (
           <input
             type="checkbox"
             checked={!!selected}
@@ -119,7 +120,7 @@ export default function ProjectCard({ project, readOnly, selected, onToggleSelec
                   </span>
                 )}
               </Link>
-              {!readOnly && (
+              {canManage && (
               <button
                 onClick={handleEdit}
                 className="text-gray-400 hover:text-blue-600 text-xs"
@@ -174,7 +175,7 @@ export default function ProjectCard({ project, readOnly, selected, onToggleSelec
             <div className="workspace-progress-track" role="progressbar" aria-label="项目进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} /></div>
           </div>
         </div>
-        {!readOnly && (
+        {canManage && (
         <button
           onClick={handleDelete}
           className="ml-2 text-gray-400 hover:text-red-600 text-sm"

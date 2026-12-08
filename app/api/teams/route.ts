@@ -5,8 +5,9 @@ import {createTeam,teamSession} from '@/lib/server/teamSession'
 const digest=(secret:string)=>createHash('sha256').update(secret).digest('hex')
 export function GET(req:NextRequest) {
   return teamApi(req,async(db,user)=>{
-    const teams=(await db.query(`SELECT t.id,t.name,m.role FROM teams t JOIN team_members m ON m.team_id=t.id
-      WHERE m.user_id=$1 ORDER BY t.name,t.id`,[user.userId])).rows
+    const teams=(await db.query(`SELECT t.id,t.name,CASE WHEN $2 THEN 'owner' ELSE m.role END AS role FROM teams t
+      LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=$1
+      WHERE $2 OR m.user_id IS NOT NULL ORDER BY t.name,t.id`,[user.userId,user.role==='administrator'])).rows
     const members=(await db.query(`SELECT u.id,u.username,m.role FROM team_members m JOIN users u ON u.id=m.user_id
       WHERE m.team_id=$1 ORDER BY u.username`,[user.teamId])).rows
     return {teams,members,current:user.teamId}
@@ -28,8 +29,7 @@ export function POST(req:NextRequest) {
       return teamSession(db,req,user.userId,invite.team_id)
     }
     await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[user.teamId])
-    const actor=(await db.query("SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2",[user.teamId,user.userId])).rows[0]
-    if (!actor||!['owner','manager'].includes(actor.role)) throw new InputError('需要团队管理权限',403)
+    if (user.role!=='administrator') throw new InputError('仅超级管理员可管理团队人员',403)
     if (data.action==='invite') {
       if (!['member','viewer'].includes(data.role)) throw new InputError('邀请角色无效')
       const code=randomBytes(24).toString('base64url')
@@ -38,10 +38,10 @@ export function POST(req:NextRequest) {
     }
     const target=id(data.user)
     if (target===user.userId) throw new InputError('请由其他所有者管理自己的角色')
-    const old=(await db.query('SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE',[user.teamId,target])).rows[0]
-    if (!old || old.role==='owner' || (actor.role!=='owner' && old.role==='manager')) throw new InputError('无法管理该成员',403)
+    const old=(await db.query('SELECT m.role,u.role AS account_role FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 FOR UPDATE OF m',[user.teamId,target])).rows[0]
+    if (!old || old.account_role==='administrator') throw new InputError('无法管理该成员',403)
     if (data.action==='role') {
-      if (!['member','viewer',...(actor.role==='owner'?['manager']:[])].includes(data.role)) throw new InputError('角色无效')
+      if (!['member','viewer','manager'].includes(data.role)) throw new InputError('角色无效')
       await db.query('UPDATE team_members SET role=$3 WHERE team_id=$1 AND user_id=$2',[user.teamId,target,data.role])
     } else if(data.action==='remove'){
       await db.query('DELETE FROM project_memberships m USING projects p WHERE p.id=m.project_id AND p.team_id=$1 AND m.user_id=$2',[user.teamId,target])

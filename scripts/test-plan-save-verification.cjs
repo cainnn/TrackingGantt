@@ -5,7 +5,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { planTaskDeletion } = require('../.test-dist/lib/taskDeletion.js');
 const { findPlanSaveMismatches } = require('../.test-dist/lib/planSaveVerification.js');
 const base = process.argv[2] || 'http://127.0.0.1:3147';
-const login = process.env.SAVE_TEST_ROOT || 'root', password = process.env.SAVE_TEST_PASSWORD || 'root123';
+const login = process.env.SAVE_TEST_ROOT || 'admin', password = process.env.SAVE_TEST_PASSWORD || 'admin123';
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gantt-save-verification-'));
 const projects = [];
 let token, browser, page;

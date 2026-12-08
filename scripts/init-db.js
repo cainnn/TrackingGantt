@@ -62,6 +62,7 @@ async function initDatabase() {
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-project-workspace.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-workspace-team.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-workspace-tenants.sql'), 'utf8'));
+    await client.query(fs.readFileSync(path.join(__dirname, 'migrate-workspace-unique-admin.sql'), 'utf8'));
     console.log('✓ 数据库初始化完成');
 
     // 显示测试数据
@@ -85,9 +86,7 @@ async function initDatabase() {
     const users = await client.query('SELECT username FROM users ORDER BY username LIMIT 1');
     if (users.rows.length > 0) {
       console.log(`\n测试账号：`);
-      console.log(`  超级管理员: administrator / admin123`);
-      console.log(`  root 管理员: root / root123（仅首次迁移设置）`);
-      console.log(`  默认管理员: admin / admin123`);
+      console.log('  超级管理员: admin');
       console.log(`  预置管理员: adminqu 等账号，密码均为 用户名 + 123`);
       console.log(`  只读账号: view / view123`);
       console.log(`  \n提示：也可以访问 http://localhost:3000/register 注册新账号`);

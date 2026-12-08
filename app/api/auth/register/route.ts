@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import {reservedUsername} from '@/lib/server/accountScope'
 import bcrypt from 'bcryptjs'
 import pool from '@/lib/db'
 import {createTeam,teamSession} from '@/lib/server/teamSession'
@@ -16,8 +17,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(failure('username, email and password are required', 400), { status: 400 })
   }
 
-  if (username.trim().toLowerCase() === 'root') {
-    return NextResponse.json(failure('root 为系统保留账号', 400), { status: 400 })
+  if (reservedUsername(username) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    return NextResponse.json(failure('请使用有效邮箱和非保留用户名', 400), { status: 400 })
   }
 
   const userRole = 'admin'
