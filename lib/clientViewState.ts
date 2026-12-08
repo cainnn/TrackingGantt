@@ -1,3 +1,4 @@
+import { normalizeWorkspaceFilters, type WorkspaceFilters } from './workspaceFilters'
 import { normalizeTaskDateFilter, type TaskDateFilter } from './taskDateFilter'
 
 // This schema deliberately contains only presentation preferences, never tasks,
@@ -20,6 +21,7 @@ export interface SavedGanttView {
   name: string
   search: string
   dateFilter?: TaskDateFilter | null
+  workspaceFilters?: WorkspaceFilters
   columns: string[]
   indicators: { deadlineDate: boolean; constraintDate: boolean }
   colW: number
@@ -54,6 +56,8 @@ export function normalizeSavedView(value: unknown): SavedGanttView | null {
   const chart = value.chart
   const dateFilter = normalizeTaskDateFilter(value.dateFilter)
   if (dateFilter === undefined) return null
+  const workspaceFilters = value.workspaceFilters === undefined ? undefined : normalizeWorkspaceFilters(value.workspaceFilters)
+  if (workspaceFilters === null) return null
   if (!finite(chart.centerTime, -8640000000000000, 8640000000000000) || !finite(chart.scrollTop, 0, 100000000)
     || !finite(chart.nameWidth, 1, 20000) || !finite(chart.panelWidth, 1, 20000)
     || typeof chart.panelCollapsed !== 'boolean' || typeof chart.rightCollapsed !== 'boolean'
@@ -65,6 +69,7 @@ export function normalizeSavedView(value: unknown): SavedGanttView | null {
   return {
     id: value.id, name: value.name.trim(), search: value.search, columns: [...new Set(value.columns)],
     ...(value.dateFilter !== undefined ? { dateFilter } : {}),
+    ...(workspaceFilters ? { workspaceFilters } : {}),
     indicators: { deadlineDate: value.indicators.deadlineDate, constraintDate: value.indicators.constraintDate },
     colW: value.colW, critical: value.critical,
     chart: {

@@ -1,4 +1,7 @@
 export interface User {
+  teamId?: string
+  teamName?: string
+  teamRole?: string
   id: string
   username: string
   email: string
@@ -33,6 +36,7 @@ export interface TaskCustomField {
 export type TaskCustomValues = Record<string, string>
 
 export interface Project {
+  health_status?: import('../lib/projectWorkspace').ProjectHealth
   id: string
   user_id: string
   name: string

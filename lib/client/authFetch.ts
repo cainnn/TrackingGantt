@@ -22,7 +22,7 @@ export function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Pro
   const isWrite = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE'
   const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
   const isLayoutSave = method === 'PUT' && /^\/api\/projects\/[\da-f-]+\/view-preferences$/i.test(path)
-  if (isWrite && !isLayoutSave && state.auth.user?.role === 'view') {
+  if (isWrite && path !== '/api/teams' && !isLayoutSave && state.auth.user?.role === 'view') {
     return Promise.resolve(new Response(JSON.stringify({ ok: true, value: null }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },

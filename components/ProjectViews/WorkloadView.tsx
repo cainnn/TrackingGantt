@@ -1,0 +1,42 @@
+'use client'
+import { useMemo, useState } from 'react'
+import type { VirtualAllocation } from '@/lib/teamWorkspace'
+import type { Task } from '@/types'
+import { dayNumber, dayString, workload, type TaskMeta, type Resource } from '@/lib/projectWorkspace'
+import { getTodayYmd } from '@/lib/statusDatePolicy'
+export default function WorkloadView({ tasks, meta, resources, statusDate, onTask, onEstimate, onAllocate, allocations=[], readOnly = false }: {
+  onAllocate?:(task:Task,element:HTMLElement)=>void; allocations?:VirtualAllocation[]; tasks: Task[]; meta: Record<string, TaskMeta>; resources: Resource[]; statusDate: string | null; onTask: (id: string) => void; onEstimate?: (id: string, hours: number | null) => void; readOnly?: boolean
+}) {
+  const [anchor, setAnchor] = useState<string | null>(null), [mode, setMode] = useState('tasks'), [selected, setSelected] = useState<string[]>([])
+  const start = dayNumber(anchor ?? statusDate ?? getTodayYmd()) ?? 0
+  const rows = useMemo(() => workload(tasks, meta, resources, start), [tasks, meta, resources, start])
+  const [virtualSelection,setVirtualSelection]=useState(false),[selectedName,setSelectedName]=useState(''),[pickTask,setPickTask]=useState('')
+  const virtualRows=useMemo(()=>{
+    const groups=new Map<string,VirtualAllocation[]>()
+    const byTask=new Map(tasks.map(t=>[t.id,t]))
+    for(const a of allocations) if(a.kind==='labor'){
+      const group=groups.get(a.id)??[]; group.push(a);groups.set(a.id,group)
+    }
+    return [...groups.entries()].map(([id,group])=>{
+      const name=group[0].name, capacity=Math.min(...group.map(a=>a.capacity))
+      const assigned:Task[]=[], estimates:Record<string,TaskMeta>={}
+      for(const a of group){
+        const t=a.task_id?byTask.get(a.task_id):null
+        if(t){assigned.push({...t,assignee:name});estimates[t.id]={effortHours:a.quantity}}
+      }
+      return {...workload(assigned,estimates,[{name,hoursPerDay:capacity}],start)[0],id,virtual:true}
+    })
+  },[allocations,tasks,start])
+  const allRows=[...rows.map(row=>({...row,id:row.name,virtual:false})),...virtualRows]
+  return <section className="view-panel" aria-label="工作负载">
+    <div className="view-heading"><div><h2>工作负载</h2><p>按人员查看未来两周的任务分布；预计工时均摊到任务覆盖的周一至周五，周末容量为 0。</p></div><select aria-label="负载统计方式" value={mode} onChange={e => setMode(e.target.value)}><option value="tasks">任务数</option><option value="hours">预计工时</option><option value="percent">容量占比</option></select></div>
+    <div className="view-controls"><button onClick={() => setAnchor(dayString(start - 14))}>上一周期</button><input aria-label="工作负载起始日期" type="date" value={dayString(start)} onChange={e => e.target.value && setAnchor(e.target.value)} /><button onClick={() => setAnchor(dayString(start + 14))}>下一周期</button><button onClick={() => setAnchor(null)}>回到状态日期</button></div>
+    {onAllocate&&!readOnly&&<div className="resource-tools"><label>分配人员 <select value={pickTask} onChange={e=>setPickTask(e.target.value)}><option value="">选择任务</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select></label><button disabled={!pickTask} onClick={e=>{const t=tasks.find(t=>t.id===pickTask);if(t)onAllocate(t,e.currentTarget)}}>设置人员工时</button></div>}
+    <div className="load-table-scroll"><table className="workspace-table load-table"><thead><tr><th>人员</th>{Array.from({ length: 14 }, (_, i) => <th key={i}>{dayString(start + i).slice(5)}<small>{['日','一','二','三','四','五','六'][new Date((start+i)*86400000).getUTCDay()]}</small></th>)}</tr></thead><tbody>{allRows.map(row => <tr key={(row.virtual?'virtual:':'person:')+row.id}><th>{row.name}{row.virtual?' · 虚拟资源':''}</th>{row.cells.map((cell, i) => <td key={i}><button className={`load-cell ${cell.hours > cell.capacity ? 'is-overloaded' : cell.taskIds.length ? 'has-work' : ''}`} disabled={!cell.taskIds.length} onClick={() => {setSelected(cell.taskIds);setVirtualSelection(row.virtual);setSelectedName(row.name)}} title={`${cell.taskIds.length} 项任务；预计 ${cell.hours.toFixed(1)} 小时；容量 ${cell.capacity} 小时；${cell.missingEstimates} 项未估算`}>
+      {mode === 'tasks' ? cell.taskIds.length || '—' : mode === 'hours' ? cell.taskIds.length ? `${cell.hours.toFixed(1)}h` : '—' : cell.capacity ? `${Math.round(cell.hours / cell.capacity * 100)}%` : cell.hours ? '超载' : '—'}{mode !== 'tasks' && cell.missingEstimates > 0 && <small>待估算 {cell.missingEstimates}</small>}
+    </button></td>)}</tr>)}</tbody></table></div>
+    {!allRows.length && <div className="workspace-empty">暂无人员和任务</div>}
+    <div className="view-note">红色表示已估算工时超过容量。未估算工时不计为零工作量；请点击日期格补充估算。未分配任务没有人员容量。</div>
+    {selected.length > 0 && <div className="view-card"><div className="view-heading"><h3>当日任务</h3><button onClick={() => setSelected([])}>关闭</button></div>{selected.map(id => { const task = tasks.find(t => t.id === id); return task && <div className="load-task" key={id}><button onClick={() => onTask(id)}>{task.name}</button><span>{selectedName}</span>{!virtualSelection&&meta[id]?.people&&<span>{meta[id].people?.find(p=>p.username===selectedName)?.hours??0} 小时（任务总分配）</span>}{!virtualSelection&&!meta[id]?.people&&<label>预计工时 <input key={`${id}-${meta[id]?.effortHours}`} aria-label={`${task.name}预计工时`} type="number" min="0" max="100000" step="0.5" placeholder="未估算" defaultValue={meta[id]?.effortHours ?? ''} disabled={readOnly || !onEstimate} onBlur={e => { const hours = e.target.value === '' ? null : Number(e.target.value); if (hours !== (meta[id]?.effortHours ?? null) && (hours === null || Number.isFinite(hours) && hours >= 0 && hours <= 100000)) onEstimate?.(id, hours) }} /></label>}</div> })}</div>}
+  </section>
+}

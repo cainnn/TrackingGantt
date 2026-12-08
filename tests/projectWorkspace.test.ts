@@ -1,0 +1,42 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { boardStage, calendarTasks, dayNumber, taskDays, workingDays, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
+import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
+import { validatePortfolio } from '../lib/portfolio'
+import { computeTimeBasedPercent } from '../lib/projectProgress'
+import type { Task } from '../types'
+function task(id:string,patch:Partial<Task>={}):Task { return {id,project_id:'p',parent_id:null,task_code:id,name:id,assignee:'张工',start_date:'2026-11-02T00:00:00',end_date:'2026-11-04T00:00:00',duration:2880,duration_unit:'minute',percent_done:0,is_milestone:false,note:null,order_index:0,is_deleted:false,deleted_at:null,created_at:'',updated_at:'',...patch} }
+test('health labels are independent of plan submission lifecycle',()=>{assert.ok(isProjectHealth('none'));assert.ok(isProjectHealth('at_risk'));assert.equal(isProjectHealth('draft'),false);assert.equal(isProjectHealth('__proto__'),false)})
+test('manual board workflow never rewrites date-based progress',()=>{const t=task('a');assert.equal(boardStage(t,{},'2026-11-03'),'in_progress');assert.equal(boardStage(t,{a:{stage:'closed'}},'2026-11-03'),'closed');assert.equal(computeTimeBasedPercent(t,'2026-11-03'),50);assert.equal(t.percent_done,0)})
+test('calendar treats midnight end as exclusive and milestones as points',()=>{const day=dayNumber('2026-11-04')!;assert.equal(calendarTasks([task('a')],day).length,0);assert.equal(calendarTasks([task('m',{start_date:'2026-11-04',end_date:'2026-11-04',duration:0,is_milestone:true})],day).length,1);assert.deepEqual(taskDays(task('x',{end_date:'2026-11-04T10:15:00'})),{start:day-2,end:day});assert.equal(dayNumber('2026-02-31'),null)})
+test('working-day arithmetic stays correct over DST and weekends',()=>{assert.equal(workingDays(dayNumber('2026-10-30')!,dayNumber('2026-11-05')!),5);assert.equal(workingDays(dayNumber('2026-11-07')!,dayNumber('2026-11-08')!),0)})
+test('workload distributes estimates and merges same assignee across projects without multiplying capacity',()=>{const rows=workload([task('a'),task('b',{project_id:'other'})],{a:{effortHours:12},b:{effortHours:8}},[{name:'张工',hoursPerDay:8}],dayNumber('2026-11-02')!,3);assert.equal(rows.length,1);assert.equal(rows[0].cells[0].hours,10);assert.equal(rows[0].cells[0].capacity,8);assert.equal(rows[0].cells[2].hours,0)})
+test('missing estimates and unassigned tasks are explicit and never inflate estimates using duration',()=>{const row=workload([task('a',{assignee:null})],{},[],dayNumber('2026-11-02')!,1)[0];assert.equal(row.name,'未分配');assert.equal(row.cells[0].missingEstimates,1);assert.equal(row.cells[0].hours,0);assert.equal(row.cells[0].capacity,0)})
+test('weekend-only tasks retain estimated work at zero normal capacity',()=>{const row=workload([task('a',{start_date:'2026-11-07',end_date:'2026-11-09'})],{a:{effortHours:4}},[],dayNumber('2026-11-07')!,2)[0];assert.deepEqual(row.cells.map(c=>c.hours),[2,2]);assert.deepEqual(row.cells.map(c=>c.capacity),[0,0])})
+test('summary and deleted tasks are excluded from view metrics',()=>{assert.deepEqual(leafTasks([task('s'),task('c',{parent_id:'s'}),task('d',{is_deleted:true})]).map(t=>t.id),['c'])})
+test('all filter predicates must match the same task',()=>{const f={...emptyFilters(),assignee:'李工',stage:'closed',progress:'started' as const};assert.equal(matchesWorkspaceFilters(task('a'),f,{a:{stage:'closed'}},'2026-11-03'),false);assert.equal(matchesWorkspaceFilters(task('a',{assignee:'李工'}),f,{a:{stage:'closed'}},'2026-11-03'),true);assert.equal(normalizeWorkspaceFilters({...f,type:'invalid'}),null)})
+test('finest timeline scale is hours and legacy minute zooms clamp safely',()=>{assert.equal(clampTimelineZoom(2880),1440);assert.equal(timelineScale(1440),'小时');assert.equal(timelineScale(28),'天');assert.equal(clampTimelineZoom(NaN),28)})
+test('metadata validates finite effort, capacity and unique names',()=>{assert.throws(()=>validateTaskMeta({effortHours:NaN}));assert.throws(()=>validateTaskMeta({stage:'__proto__'}));assert.throws(()=>validateResources([{name:'A',hoursPerDay:8},{name:' A ',hoursPerDay:8}]));assert.throws(()=>validateResources([{name:'A',hoursPerDay:25}]));assert.deepEqual(validateTaskMeta({effortHours:0}),{effortHours:0})})
+test('portfolio input rejects invalid IDs and bounds names, deduplicating valid members',()=>{const id='11111111-1111-4111-8111-111111111111';assert.deepEqual(validatePortfolio({name:'  网络工程 ',projectIds:[id,id]}),{name:'网络工程',description:'',projectIds:[id]});assert.throws(()=>validatePortfolio({name:'',projectIds:[]}));assert.throws(()=>validatePortfolio({name:'a',projectIds:['not-a-project']}))})
+
+test('column migration recognizes only old shipped defaults, preserving custom and empty layouts', async()=>{
+  const {isLegacyDefaultColumns}=await import('../lib/taskColumnLayout.js')
+  const old=['assignee','status','pct','start','duration','pred','succ','lag','taskType','ctype','cdate','ddate']
+  assert.equal(isLegacyDefaultColumns(old),true)
+  assert.equal(isLegacyDefaultColumns(old.filter(k=>k!=='taskType')),true)
+  assert.equal(isLegacyDefaultColumns([]),false)
+  assert.equal(isLegacyDefaultColumns(['assignee','start']),false)
+  assert.equal(isLegacyDefaultColumns([...old].reverse()),false)
+})
+
+test('allocating two project members distributes their own hours without charging the old assignee again',()=>{
+  const start=dayNumber('2026-11-02')!
+  const t=task('shared',{assignee:'原责任人'})
+  const meta={shared:{effortHours:99,people:[{userId:'a',username:'甲',hours:20},{userId:'b',username:'乙',hours:4}]}}
+  const rows=workload([t],meta,[],start,2)
+  assert.deepEqual(rows.find(r=>r.name==='甲')?.cells.map(c=>c.hours),[10,10])
+  assert.deepEqual(rows.find(r=>r.name==='乙')?.cells.map(c=>c.hours),[2,2])
+  assert.equal(rows.some(r=>r.name==='原责任人'),false)
+  assert.equal(matchesWorkspaceFilters(t,{...emptyFilters(),assignee:'乙'},meta,null),true)
+  assert.deepEqual(workload([t],{shared:{people:[]}},[],start,1).map(r=>r.name),['未分配'])
+})

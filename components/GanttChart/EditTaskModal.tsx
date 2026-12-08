@@ -508,9 +508,9 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="编辑任务" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+    <div role="dialog" aria-modal="true" aria-label="编辑任务" className="task-detail-backdrop fixed inset-0 z-50 flex justify-end bg-slate-900/15"
          onClick={onClose}>
-      <div className={`bg-white rounded-lg shadow-xl ${tab === 'pred' || tab === 'succ' ? 'w-[720px]' : 'w-[540px]'} max-w-[calc(100vw-32px)] max-h-[90vh] flex flex-col`}
+      <div className={`task-detail-panel bg-white shadow-xl w-[720px] max-w-full h-full flex flex-col`}
            onClick={e => e.stopPropagation()}>
 
         {/* Header */}
@@ -523,9 +523,10 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
               </span>
             )}
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+          <button aria-label="关闭任务详情" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
         </div>
 
+        <div className="px-5 py-4 border-b border-gray-100"><div className="text-xs text-gray-400 mb-1">任务详情</div><div className="text-lg font-semibold text-gray-900 break-words">{task.name}</div></div>
         {/* Tabs */}
         <div className="flex border-b flex-none overflow-x-auto">
           {([

@@ -15,6 +15,8 @@ export interface JwtPayload {
   userId: string
   username: string
   role: 'administrator' | 'admin' | 'view'
+  teamId?: string
+  teamRole?: string
   shareProjectId?: string
 }
 

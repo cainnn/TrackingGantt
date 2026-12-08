@@ -7,7 +7,7 @@ import { isUuid } from './projectAccessPolicy'
 export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>> {
   const cookie = req.cookies.get('token')?.value
   const header = req.headers.get('authorization')?.replace('Bearer ', '')
-  const token = cookie ?? header
+  const token = header ?? cookie
 
   if (!token) {
     return failure('Unauthorized', 401)
@@ -18,10 +18,13 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
   if (!isUuid(auth.value.userId)) return failure('Unauthorized', 401)
   if (!auth.value.shareProjectId) {
     try {
-      const result = await pool.query('SELECT username, role FROM users WHERE id = $1', [auth.value.userId])
+      const result = await pool.query(`SELECT u.username,tm.role AS team_role,tm.team_id,
+        CASE WHEN tm.role IN ('owner','manager') THEN 'administrator' WHEN tm.role='viewer' THEN 'view' ELSE 'admin' END AS role
+        FROM users u JOIN team_members tm ON tm.user_id=u.id JOIN teams t ON t.id=tm.team_id WHERE u.id=$1
+        AND (tm.team_id=$2::uuid OR ($2 IS NULL AND t.legacy))`, [auth.value.userId, auth.value.teamId ?? null])
       const user = result.rows[0]
       if (!user || !['administrator', 'admin', 'view'].includes(user.role)) return failure('Unauthorized', 401)
-      return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role } }
+      return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role, teamId:user.team_id, teamRole:user.team_role } }
     } catch (error) {
       console.error('Authentication lookup failed:', error)
       return failure('数据库连接失败', 500)

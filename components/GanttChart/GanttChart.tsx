@@ -13,6 +13,9 @@ import { taskBranchIds } from '@/lib/taskTree'
 import { planDependencyRemoval } from '@/lib/dependencyRemoval'
 import { buildSaveDiff } from '@/lib/clientSave'
 import EditTaskModal from './EditTaskModal'
+import type {AllocationTarget} from './PeopleAllocationPicker'
+import type {TaskMeta} from '@/lib/projectWorkspace'
+import TaskColumnMenu from './TaskColumnMenu'
 import DateCellEditor from './DateCellEditor'
 import { formatDateDisplay, parseDateInput } from '@/lib/clientDateInput'
 import DependencyTaskPicker from './DependencyTaskPicker'
@@ -55,7 +58,7 @@ const MINUTE_TIMELINE_DAYS = 7
 // ─── Left-panel columns ────────────────────────────────────────────────────
 const COL_NUM    =  52
 const COL_CHECK  =  32
-const COL_NAME   = 160
+const COL_NAME   = 280
 const COL_ASSIGN =  72
 const COL_PCT    =  48
 const COL_DUR    =  48
@@ -75,8 +78,9 @@ export { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE, CONSTRAINT_NEEDS_DATE } from
 import { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE } from './constants'
 import { computeTaskStatus, STATUS_META } from '@/lib/taskStatus'
 // Optional column keys (编号 and 任务名称 are always shown)
-export type OptionalCol = 'assignee' | 'pct' | 'duration' | 'start' | 'end' | 'pred' | 'succ' | 'lag' | 'taskType' | 'ctype' | 'cdate' | 'ddate' | 'status' | 'inactive' | 'slack' | 'baselineStart' | 'baselineFinish' | 'baselineDuration'
+export type OptionalCol = 'assigned' | 'assignee' | 'pct' | 'duration' | 'start' | 'end' | 'pred' | 'succ' | 'lag' | 'taskType' | 'ctype' | 'cdate' | 'ddate' | 'status' | 'inactive' | 'slack' | 'baselineStart' | 'baselineFinish' | 'baselineDuration'
 export const OPTIONAL_COL_META: { key: OptionalCol; label: string; width: number }[] = [
+  { key:'assigned', label:'已分配', width:108 },
   { key: 'assignee',   label: '责任人',   width: COL_ASSIGN },
   { key: 'status',     label: '状态',     width: COL_STATUS },
   { key: 'pct',        label: '完成',     width: COL_PCT },
@@ -96,7 +100,7 @@ export const OPTIONAL_COL_META: { key: OptionalCol; label: string; width: number
   { key: 'baselineFinish', label: '基线完成偏差', width: 120 },
   { key: 'baselineDuration', label: '基线工期偏差', width: 120 },
 ]
-export const DEFAULT_VISIBLE_COLS: OptionalCol[] = ['assignee', 'status', 'pct', 'start', 'duration', 'pred', 'succ', 'lag', 'taskType', 'ctype', 'cdate', 'ddate']
+export const DEFAULT_VISIBLE_COLS: OptionalCol[] = []
 
 // 指示器配置：在任务条上绘制附加标记
 export interface IndicatorsConfig {
@@ -205,10 +209,13 @@ interface ConnectState {
 
 // ─── Props ─────────────────────────────────────────────────────────────────
 interface Props {
+  assignmentMeta?:Record<string,TaskMeta>
+  onAllocate?:(target:AllocationTarget)=>void
   projectId: string
   isMinute?: boolean  // 项目精度：true=分钟级，false=天级
   statusDate?: string | null
   colW?: number
+  taskPredicate?: (task: Task) => boolean
   searchQuery?: string
   dateRange?: TaskDateRange | null
   traceHighlight?: TraceHighlight | null
@@ -230,10 +237,11 @@ interface Props {
 }
 
 export default function GanttChart({
-  projectId,
+  projectId, assignmentMeta, onAllocate,
   isMinute = false,
   statusDate,
   colW: colWProp,
+  taskPredicate,
   searchQuery = '',
   dateRange = null,
   traceHighlight = null,
@@ -250,6 +258,7 @@ export default function GanttChart({
   discardSignal = 0,
   timelineRequest, onColWChange, viewRestore, onCaptureReady,
 }: Props) {
+  const assignedLabel=useCallback((task:Task)=>assignmentMeta?.[task.id]?.people?.map(p=>p.username).join('、') ?? task.assignee ?? '',[assignmentMeta])
   const dispatch    = useAppDispatch()
   const realTasks   = useAppSelector(s => s.tasks.tasks)
   const realDeps    = useAppSelector(s => s.tasks.dependencies)
@@ -296,7 +305,7 @@ export default function GanttChart({
   useEffect(() => {
     setPreviewStatusDate(null)
     onStatusDatePreviewChange?.(null)
-  }, [statusDate, onStatusDatePreviewChange])
+  }, [statusDate, viewSnapshot?.versionId, onStatusDatePreviewChange])
   useEffect(() => {
     if (discardSignal === 0) return
     setPreviewStatusDate(null)
@@ -838,6 +847,7 @@ export default function GanttChart({
 
     // Combine predicates before adding ancestors so different children cannot satisfy different filters.
     const predicates: ((task: Task) => boolean)[] = []
+    if (taskPredicate) predicates.push(taskPredicate)
     if (dateRange) predicates.push(task => taskMatchesDateRange(task, dateRange))
 
     // 搜索过滤
@@ -861,6 +871,7 @@ export default function GanttChart({
     if (activeFilterEntries.length > 0) {
       const colVal = (t: Task, k: OptionalCol): string => {
         switch (k) {
+          case 'assigned': return assignedLabel(t)
           case 'assignee':   return t.assignee ?? ''
           case 'pct':        return String(t.percent_done ?? 0)
           case 'duration':   return String(t.duration ?? '')
@@ -893,6 +904,7 @@ export default function GanttChart({
     if (sortCol && sortDir) {
       const getSortVal = (t: Task): number | string => {
         switch (sortCol) {
+          case 'assigned': return assignedLabel(t)
           case 'assignee':   return t.assignee ?? ''
           case 'pct':        return t.percent_done ?? 0
           case 'duration':   return t.duration ?? 0
@@ -937,7 +949,7 @@ export default function GanttChart({
     }
 
     return rows
-  }, [flatRows, previewMap, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
+  }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
   const rowDropTarget = useCallback((index: number | null) => {
     if (index === null || !displayRows.length) return null
@@ -2057,6 +2069,7 @@ export default function GanttChart({
   // ── Delete selected dependency ──────────────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (leftRef.current?.closest('[inert]')) return
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedDep && document.activeElement?.tagName !== 'INPUT') {
         removeDependenciesAndCollapse([selectedDep])
         setSelectedDep(null)
@@ -2374,6 +2387,7 @@ export default function GanttChart({
     return {
       slack: 110, baselineStart: 140, baselineFinish: 140, baselineDuration: 140,
       name:       Math.max(MIN_NAME_W, headerW('任务名称'), contentW(t => t.name ?? '') + 32),
+      assigned: Math.max(headerW('已分配'),contentW(assignedLabel)),
       assignee:   Math.max(headerW('责任人'),   contentW(t => t.assignee ?? '')),
       pct:        Math.max(headerW('完成'),     contentW(t => `${Math.round(t.percent_done ?? 0)}%`)),
       duration:   Math.max(headerW('持续时间'), contentW(t => {
@@ -2398,7 +2412,7 @@ export default function GanttChart({
       status:     Math.max(headerW('状态'),     contentW(t => t.status ?? '')),
       inactive:   Math.max(headerW('无效'),     contentW(t => t.inactive ? '是' : '否')),
     } as Record<OptionalCol | 'name', number>
-  }, [rightCollapsed, tasks])
+  }, [rightCollapsed, tasks,assignedLabel])
 
   // Right columns: only include visible optional columns
   const RIGHT_COL_BASES = useMemo(() =>
@@ -2414,7 +2428,7 @@ export default function GanttChart({
   const leftInnerW = Math.max(leftNaturalW, effectivePanelW)
   // Map visible column keys to their computed widths
   const visibleColWidths = useMemo(() => {
-    const map: Record<OptionalCol, number> = { assignee: 0, pct: 0, duration: 0, start: 0, end: 0, pred: 0, succ: 0, lag: 0, taskType: 0, ctype: 0, cdate: 0, ddate: 0, status: 0, inactive: 0, slack: 0, baselineStart: 0, baselineFinish: 0, baselineDuration: 0 }
+    const map: Record<OptionalCol, number> = { assigned:0, assignee: 0, pct: 0, duration: 0, start: 0, end: 0, pred: 0, succ: 0, lag: 0, taskType: 0, ctype: 0, cdate: 0, ddate: 0, status: 0, inactive: 0, slack: 0, baselineStart: 0, baselineFinish: 0, baselineDuration: 0 }
     const visibleKeys = OPTIONAL_COL_META.filter(c => visibleCols.includes(c.key)).map(c => c.key)
     visibleKeys.forEach((k, i) => { map[k] = rightColWidths[i] ?? 0 })
     return map
@@ -2451,6 +2465,7 @@ export default function GanttChart({
       return st
     }
     const builder: Record<OptionalCol, (t: Task) => string> = {
+      assigned: assignedLabel,
       assignee:   t => t.assignee ?? '',
       pct:        t => String(t.percent_done ?? 0),
       duration:   t => t.duration != null ? String(t.duration) : '',
@@ -2478,7 +2493,7 @@ export default function GanttChart({
       out[k] = [...s].sort()
     })
     return out
-  }, [tasks, deps, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown])
+  }, [tasks, deps, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown,assignedLabel])
 
   const colDisplayLabel = useCallback((k: OptionalCol, v: string): string => {
     if (v === '') return '（空）'
@@ -2747,6 +2762,7 @@ export default function GanttChart({
         const summary = summarySet.has(id), incoming = dependencyIndex.incoming.get(id) ?? []
         // Copy uses the complete plan, including rows not mounted in the DOM.
         switch (col) {
+          case 'assigned': return assignedLabel(task)
           case 'assignee': return task.assignee ?? ''
           case 'duration': return task.duration == null ? '' : isMinute
             ? task.duration >= 60 && task.duration % 60 === 0 ? `${task.duration / 60}小时` : `${task.duration}分钟`
@@ -2946,7 +2962,8 @@ export default function GanttChart({
           </div>
           <div style={{ width: nameColW, paddingLeft: 4, minWidth: MIN_NAME_W, position: 'relative' }}
                className="h-full flex items-end pb-1 border-r border-gray-200 flex-none">
-            任务名称
+            <span className="flex-1 text-center self-center">任务名称</span>
+            {onVisibleColsChange && <TaskColumnMenu columns={OPTIONAL_COL_META} selected={visibleCols} onChange={onVisibleColsChange} />}
             {/* Name column resize handle — wider grab zone with hover highlight */}
             <div
               className="group/resize"
@@ -2956,6 +2973,7 @@ export default function GanttChart({
               <div className="absolute left-1/2 top-1/4 -translate-x-1/2 w-[2px] h-1/2 rounded bg-transparent group-hover/resize:bg-blue-400 transition-colors" />
             </div>
           </div>
+          {renderColHeader('assigned','已分配',visibleColWidths.assigned)}
           {renderColHeader('assignee', '责任人', colAssignW)}
           {renderColHeader('status', '状态', colStatusW)}
           {renderColHeader('duration', '持续时间', colDurW)}
@@ -3125,6 +3143,10 @@ export default function GanttChart({
                   })}
 
                   {/* ── Assignee cell ─────────────────────────────── */}
+                  {visibleColWidths.assigned>0&&<div data-col="assigned" data-task-cell={t.id} style={{width:visibleColWidths.assigned,order:colOrderOf('assigned')}} className="allocation-cell">
+                    {!summarySet.has(t.id)&&<button disabled={readOnly||!onAllocate} title={'分配人员 · '+t.name}
+                      onClick={e=>{e.stopPropagation();const rect=e.currentTarget.getBoundingClientRect();onAllocate?.({task:t,left:rect.left,bottom:rect.bottom})}}>
+                      {assignedLabel(t)||'未分配'}</button>}</div>}
                   {colAssignW > 0 && (
                   <div style={{ width: colAssignW, order: colOrderOf('assignee') }}
                        className={`flex items-center border-r border-gray-100 h-full flex-none px-1 overflow-hidden ${cellRing('assignee')}`}
@@ -3599,7 +3621,7 @@ export default function GanttChart({
           >
             <rect x={0} y={0} width={Math.max(totalW, 800)} height={HDR_H} fill="#f9fafb" />
             <line x1={0} y1={HDR_H} x2={Math.max(totalW, 800)} y2={HDR_H} stroke="#d1d5db" />
-            {!isMinute ? (
+            {colW < 240 ? (
               <>
                 {/* ── 天级项目：月头 + 周/日（保持稳定版样式） ─── */}
                 {(() => {
@@ -3659,74 +3681,6 @@ export default function GanttChart({
                       )
                     })
                 }
-              </>
-            ) : colW >= 1200 ? (
-              <>
-                {/* ── 分钟级 + 高缩放：顶 = 日期+小时（每小时一格），二 = 15min ── */}
-                {(() => {
-                  // 顶层：每小时一格，标签 'MM-DD HH'
-                  const WEEKDAY_CN = ['日', '一', '二', '三', '四', '五', '六']
-                  const hourW = colW / 24
-                  const totalHours = totalDays * 24
-                  const pad = (n: number) => String(n).padStart(2, '0')
-                  const nodes: React.ReactNode[] = []
-                  for (const h of tickIndices(hourW, totalHours)) {
-                    const d = Math.floor(h / 24)
-                    const hh = h % 24
-                    const date = addDays(origin, d)
-                    const x = h * hourW
-                    const isMidnight = hh === 0
-                    const dow = date.getDay()
-                    const wknd = dow === 0 || dow === 6
-                    // 标签自适应
-                    const label = hourW < 45
-                      ? `${pad(hh)}`
-                      : hourW < 90
-                      ? `${pad(date.getMonth()+1)}-${pad(date.getDate())} ${pad(hh)}`
-                      : `${pad(date.getMonth()+1)}月${pad(date.getDate())}日(${WEEKDAY_CN[dow]}) ${pad(hh)}时`
-                    nodes.push(
-                      <g key={`hth${h}`}>
-                        {wknd && (
-                          <rect x={x} y={0} width={hourW} height={HDR_H1} fill="#f3f4f6" opacity={0.3} />
-                        )}
-                        <line x1={x} y1={0} x2={x} y2={HDR_H1}
-                              stroke={isMidnight ? '#9ca3af' : '#e5e7eb'} />
-                        <text x={x + hourW / 2} y={HDR_H1 - 8} fontSize={11} textAnchor="middle"
-                              fill={wknd ? '#9ca3af' : '#374151'} fontWeight={isMidnight ? 700 : 600}>
-                          {label}
-                        </text>
-                      </g>
-                    )
-                  }
-                  return nodes
-                })()}
-                {(() => {
-                  // 二级：15min 槽（每小时 4 格），标签居中显示 00/15/30/45。
-                  const slotW = colW / 96
-                  const totalSlots = totalDays * 96
-                  const showLabel = slotW >= 12
-                  const nodes: React.ReactNode[] = []
-                  for (const s of tickIndices(slotW, totalSlots)) {
-                    const slotInHour = s % 4
-                    const mm = String(slotInHour * 15).padStart(2, '0')
-                    const x = s * slotW
-                    const isHourBoundary = slotInHour === 0
-                    nodes.push(
-                      <g key={`hs${s}`}>
-                        <line x1={x} y1={HDR_H1} x2={x} y2={HDR_H}
-                              stroke={isHourBoundary ? '#d1d5db' : '#f3f4f6'} />
-                        {showLabel && (
-                          <text x={x + slotW / 2} y={HDR_H - 6} fontSize={9}
-                                textAnchor="middle"
-                                fill={isHourBoundary ? '#374151' : '#9ca3af'}>
-                            {mm}
-                          </text>
-                        )}
-                      </g>
-                    )
-                  }
-                  return nodes
-                })()}
               </>
             ) : (
               <>

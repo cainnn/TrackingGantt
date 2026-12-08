@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import pool from '@/lib/db'
-import { signToken } from '@/lib/auth'
+import {teamSession} from '@/lib/server/teamSession'
 import { success, failure } from '@/lib/result'
 
 export async function POST(req: NextRequest) {
@@ -29,9 +29,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(failure('Invalid credentials', 401), { status: 401 })
     }
 
-    const token = signToken({ userId: user.id, username: user.username, role: user.role ?? 'admin' })
-    const { password_hash: _, ...userWithoutHash } = user
-
     // Record login log
     const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
       ?? req.headers.get('x-real-ip')
@@ -42,17 +39,7 @@ export async function POST(req: NextRequest) {
       [user.id, ip, userAgent]
     )
 
-    const response = NextResponse.json(success({ user: userWithoutHash, token }))
-    const proto = req.headers.get('x-forwarded-proto') ?? 'http'
-    response.cookies.set('token', token, {
-      httpOnly: true,
-      // If you're serving over plain HTTP (common on IP-only VPS without TLS),
-      // Secure cookies won't be sent by browsers, leading to 401 on every API call.
-      secure: proto === 'https',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7,
-    })
-    return response
+    return await teamSession(pool,req,user.id)
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error'
     const isDbError = /connect|ECONNREFUSED|password|database/i.test(msg)

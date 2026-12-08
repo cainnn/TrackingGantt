@@ -19,6 +19,11 @@ const projectSlice = createSlice({
   name: 'project',
   initialState,
   reducers: {
+    setProjectHealth(state, action: PayloadAction<{ projectId: string; health: import('@/lib/projectWorkspace').ProjectHealth }>) {
+      const project = state.projects.find(p => p.id === action.payload.projectId)
+      if (project) project.health_status = action.payload.health
+      if (state.currentProject?.id === action.payload.projectId) state.currentProject.health_status = action.payload.health
+    },
     setPlanBaseline(state, action: PayloadAction<{ projectId: string; baseline: PlanBaseline }>) {
       const { projectId, baseline } = action.payload
       const project = state.projects.find(p => p.id === projectId)
@@ -75,7 +80,7 @@ const projectSlice = createSlice({
 })
 
 export const {
-  setProjects, addProject, updateProject, deleteProject,
+  setProjects, addProject, updateProject, deleteProject, setProjectHealth,
   setCurrentProject, setStatusDate, setPlanningStatus, setCustomFields, setPlanBaseline, setLoading, setError,
 } = projectSlice.actions
 export default projectSlice.reducer

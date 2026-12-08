@@ -50,7 +50,7 @@ export default function LoginForm() {
           return
         }
         dispatch(setCredentials(data.value))
-        router.push('/dashboard')
+        router.push(data.value.user.role==='administrator'?'/dashboard':'/dashboard?view=mine')
       } else {
         setLocalError(data.error ?? '登录失败')
       }

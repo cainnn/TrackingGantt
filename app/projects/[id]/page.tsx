@@ -1,16 +1,17 @@
 'use client'
 
+import { isLegacyDefaultColumns } from '@/lib/taskColumnLayout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
-import { initializeDraft, resetDraft, hasDraftChanges, beginDraftSave, failDraftSave } from '@/store/draftHistory'
-import { setTasks, clearTasks, clearViewSnapshot, setSelectedIds } from '@/store/slices/tasksSlice'
+import { initializeDraft, resetDraft, hasDraftChanges, beginDraftSave, failDraftSave, labelDraftStep } from '@/store/draftHistory'
+import { setTasks, clearTasks, clearViewSnapshot, setSelectedIds, updateTasks, markDirty } from '@/store/slices/tasksSlice'
 import { toDateTimeStr } from '@/lib/clientTime'
 import type { SaveBaseline } from '@/lib/clientSave'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import type { Task } from '@/types'
-import { setCurrentProject } from '@/store/slices/projectSlice'
+import { setCurrentProject, setProjectHealth } from '@/store/slices/projectSlice'
 import { setVersions } from '@/store/slices/versionsSlice'
 import { setProjectLines, clearProjectLines } from '@/store/slices/projectLinesSlice'
 import ScheduleImpactPanel from '@/components/GanttChart/ScheduleImpactPanel'
@@ -27,6 +28,15 @@ import { resolveTaskDateFilter, type TaskDateFilter } from '@/lib/taskDateFilter
 import { useProjectViews } from '@/lib/client/useProjectViews'
 import { useLivePlan } from '@/lib/client/useLivePlan'
 import Link from 'next/link'
+import WorkspaceShell from '@/components/WorkspaceShell'
+import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttChart/PeopleAllocationPicker'
+import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/ProjectViews/ProjectViews'
+import ProjectHealthSelect from '@/components/ProjectHealthSelect'
+import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
+import { useWorkspace } from '@/lib/client/useWorkspace'
+import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
+import { emptyFilters, matchesWorkspaceFilters, TIMELINE_ZOOM, clampTimelineZoom } from '@/lib/workspaceFilters'
+import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
 import { computeProjectProgressPercent } from '@/lib/projectProgress'
 import { DEFAULT_VISIBLE_COLS, OPTIONAL_COL_META, DEFAULT_INDICATORS, type OptionalCol, type IndicatorsConfig } from '@/components/GanttChart/GanttChart'
@@ -41,8 +51,8 @@ const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
 })
 
 // colW = 像素 / 天。分钟项目可缩小查看全局，编辑和吸附仍保留分钟精度。
-const ZOOM_LEVELS_DAY    = [3, 5, 7, 14, 21, 28, 35, 42, 49, 56]
-const ZOOM_LEVELS_MINUTE = [24, 60, 120, 240, 480, 720, 1440, 2880]
+const ZOOM_LEVELS_DAY: number[] = [...TIMELINE_ZOOM]
+const ZOOM_LEVELS_MINUTE: number[] = [...TIMELINE_ZOOM]
 
 export default function ProjectPage() {
   const params    = useParams()
@@ -75,7 +85,14 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [discardSignal, setDiscardSignal] = useState(0)
   const [loadedBaseline, setLoadedBaseline] = useState<(SaveBaseline & { projectId: string }) | null>(null)
   const progressStatusDate = previewStatusDate ?? effectiveStatusDate
-  const projectProgressPct = useMemo(() => computeProjectProgressPercent(tasks, progressStatusDate), [tasks, progressStatusDate])
+  const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
+  const projectProgressPct = useMemo(() => computeProjectProgressPercent(displayedTasks, progressStatusDate), [displayedTasks, progressStatusDate])
+  const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
+  const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
+  const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
+  const [filters, setFilters] = useState(emptyFilters)
+  const viewWorkspace = useMemo(() => viewSnapshot ? emptyWorkspace() : workspace.data, [viewSnapshot, workspace.data])
+  const taskPredicate = useCallback((task: Task) => matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate), [filters, viewWorkspace.taskMeta, progressStatusDate])
   // 项目精度（创建时固定）
   const isMinute = currentProject?.time_granularity === 'minute'
   const zoomLevels = isMinute ? ZOOM_LEVELS_MINUTE : ZOOM_LEVELS_DAY
@@ -122,28 +139,22 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [visibleCols, setVisibleCols] = useState<OptionalCol[]>(() => {
     if (typeof window === 'undefined') return DEFAULT_VISIBLE_COLS
     try {
-      const saved = localStorage.getItem(`gantt-cols-v2-${projectId}`)
+      const current = localStorage.getItem(`gantt-cols-v3-${projectId}`)
+      const saved = current ?? localStorage.getItem(`gantt-cols-v2-${projectId}`)
       if (saved) {
-        const parsed = JSON.parse(saved) as OptionalCol[]
+        const parsed: unknown = JSON.parse(saved)
         const validKeys = new Set(OPTIONAL_COL_META.map(c => c.key))
-        const filtered = Array.isArray(parsed) ? parsed.filter(k => validKeys.has(k)) : []
-        if (filtered.length > 0) {
-          if (!filtered.includes('taskType')) {
-            const idx = filtered.includes('ctype')
-              ? filtered.indexOf('ctype')
-              : (filtered.includes('lag') ? filtered.indexOf('lag') + 1 : filtered.length)
-            return [...filtered.slice(0, idx), 'taskType', ...filtered.slice(idx)]
-          }
-          return filtered
+        if (Array.isArray(parsed)) {
+          const filtered = [...new Set(parsed.filter(k => validKeys.has(k)))] as OptionalCol[]
+          return !current && isLegacyDefaultColumns(filtered) ? [] : filtered
         }
-        if (Array.isArray(parsed) && parsed.length === 0) return []
       }
     } catch { /* ignore */ }
     return DEFAULT_VISIBLE_COLS
   })
   const handleVisibleColsChange = useCallback((cols: OptionalCol[]) => {
     setVisibleCols(cols)
-    try { localStorage.setItem(`gantt-cols-v2-${projectId}`, JSON.stringify(cols)) } catch { /* ignore */ }
+    try { localStorage.setItem(`gantt-cols-v3-${projectId}`, JSON.stringify(cols)) } catch { /* ignore */ }
   }, [projectId])
 
   const [indicators, setIndicators] = useState<IndicatorsConfig>(() => {
@@ -164,14 +175,24 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const applyLayout = useCallback((view: SavedGanttView) => {
     setSearchQuery(view.search)
+    setFilters(view.workspaceFilters ?? emptyFilters())
     setDateFilter(view.dateFilter ?? null)
     setVisibleCols(view.columns.filter(c => OPTIONAL_COL_META.some(m => m.key === c)) as OptionalCol[])
     setIndicators(view.indicators)
-    setColW(view.colW)
+    setColW(clampTimelineZoom(view.colW))
     setShowCriticalPath(view.critical)
     setViewRestore(prev => ({ state: view.chart, id: (prev?.id ?? 0) + 1 }))
   }, [])
   const layouts = useProjectViews(projectId, loadedBaseline?.projectId === projectId, applyLayout)
+  const openedTask=useRef('')
+  useEffect(()=>{
+    if(layouts.loading || loadedBaseline?.projectId!==projectId) return
+    const id=new URLSearchParams(window.location.search).get('task')
+    if(!id || openedTask.current===id || !tasks.some(t=>t.id===id))return
+    openedTask.current=id;setFilters(emptyFilters());setDateFilter(null);setSearchQuery('')
+    dispatch(setSelectedIds([id]));setExpandAllSignal(n=>n+1);setFocusSignal(n=>n+1)
+  },[projectId,tasks,loadedBaseline,layouts.loading,dispatch])
+
   const livePlan = useLivePlan(projectId, loadedBaseline?.projectId === projectId && !layouts.loading,
     restoring || showAI || showProjectLines, plan => {
       const chart = chartCapture.current?.()
@@ -282,30 +303,39 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const handleCaptureReady = useCallback((capture: (() => ChartViewState) | null) => { chartCapture.current = capture }, [])
 
+  const confirmLeave = () => !(draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) || confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')
+
   if (!user) return null
 
   return (
-    <div className="flex flex-col h-screen bg-white">
-      <header className="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-4">
-        <Link href="/dashboard" onClick={e => {
-          if ((draftChanged || draftHistory.uncertain || draftHistory.saving) && !confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')) e.preventDefault()
-        }} className="text-sm text-gray-500 hover:text-gray-700">
-          ← 返回项目列表
-        </Link>
-        <h1 className="text-lg font-semibold text-gray-900">
-          {currentProject?.name ?? '加载中...'}
-          {currentProject?.name != null && (
-            <span className="text-blue-600 font-semibold tabular-nums">
-              （{projectProgressPct}%）
-            </span>
-          )}
-        </h1>
+    <WorkspaceShell teamName={user.teamName} createLink={!isViewOnly} section="gantt" username={user.username} onLeave={e => {
+      if (!confirmLeave()) e.preventDefault()
+    }}>
+      <header className="project-workspace-header">
+        <div className="project-heading-main">
+          <div className="project-breadcrumb"><Link href="/dashboard" onClick={e => { if (!confirmLeave()) e.preventDefault() }}>我的工作区</Link> <span>/</span> 项目</div>
+          <div className="project-title-row"><h1 title={currentProject?.name}>{currentProject?.name ?? '加载中…'}</h1>
+            {!viewSnapshot && <ProjectHealthSelect value={workspace.ready ? workspace.health : currentProject?.health_status} disabled={isViewOnly || workspace.loading || workspace.saving || !workspace.ready} onChange={async health => {
+              if (await workspace.save({ action: 'health', health })) dispatch(setProjectHealth({ projectId, health }))
+            }} />}
+            <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : isViewOnly ? '只读项目' : normalizePlanningStatus(currentProject?.planning_status) === 'stable' ? '稳定计划' : '草稿计划'}</span>
+          </div>
+        </div>
+        <div className="project-heading-progress" title="按状态日期计算，叶子任务按工期加权">
+          <span>项目进度 <strong data-project-progress>{projectProgressPct}%</strong></span>
+          <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
+        </div>
         {loadedBaseline && <button type="button" aria-label="检查后台更新" disabled={livePlan.checking || draftHistory.saving}
           title="每 10 秒检查后台更新；切回页面时立即检查。编辑中的内容会保留。" onClick={livePlan.check}
-          className={`ml-auto shrink-0 text-xs ${livePlan.error ? 'text-red-600' : livePlan.pending ? 'text-amber-700' : 'text-gray-500'}`}>
-          {livePlan.checking ? '检查更新中…' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : livePlan.updated ? '已同步 · 检查更新' : '自动同步 · 检查更新'}
+          className={`project-sync ${livePlan.error ? 'text-red-600' : livePlan.pending ? 'text-amber-700' : 'text-gray-500'}`}>
+          {livePlan.checking ? '检查更新中…' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'}
         </button>}
       </header>
+      <nav className="project-view-nav" aria-label="项目视图">
+        {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
+        <span className="project-view-date"><i />{isMinute ? '状态时间' : '状态日期'} <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</span>
+      </nav>
+      {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
 
       {viewSnapshot && (
@@ -352,9 +382,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {layouts.error && <div role="alert" className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
         <span>{layouts.error}</span><button type="button" disabled={layouts.loading || layouts.saving} className="text-blue-600" onClick={layouts.reload}>重新加载布局</button>
       </div>}
+      <div hidden={workspaceView==='people'&&!draftChanged}>
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
         initialBaseline={loadedBaseline}
+        displayStatusDate={progressStatusDate}
+        onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
+        filterControls={<WorkspaceFilter meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />}
         remotePlan={livePlan.pending}
         projectId={projectId}
         readOnly={isViewOnly}
@@ -370,11 +404,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         })}
         onExpandAll={() => setExpandAllSignal(n => n + 1)}
         onCollapseAll={() => setCollapseAllSignal(n => n + 1)}
-        onFocusTask={() => { setDateFilter(null); setSearchQuery(''); setFocusSignal(n => n + 1) }}
-        onTimelineNavigate={kind => setTimelineRequest(prev => ({ kind, id: (prev?.id ?? 0) + 1 }))}
+        onFocusTask={() => { setWorkspaceView('gantt'); setDateFilter(null); setSearchQuery(''); setFocusSignal(n => n + 1) }}
+        onTimelineNavigate={kind => { setWorkspaceView('gantt'); setTimelineRequest(prev => ({ kind, id: (prev?.id ?? 0) + 1 })) }}
         viewControls={saveRequest => <SavedViewsMenu projectId={projectId} layouts={layouts} saveRequest={saveRequest} capture={() => {
           const chart = chartCapture.current?.()
-          return chart ? { search: searchQuery, dateFilter, columns: visibleCols, indicators, colW, critical: showCriticalPath, chart } : null
+          return chart ? { search: searchQuery, dateFilter, workspaceFilters: filters, columns: visibleCols, indicators, colW, critical: showCriticalPath, chart } : null
         }} apply={applyLayout} />}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -385,26 +419,27 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           // Reveal matching descendants even if the user previously collapsed their parent.
           if (value) setExpandAllSignal(n => n + 1)
         }}
-        onToggleAI={() => setShowAI(v => !v)}
-        onAutoAI={(msg: string) => { setShowAI(true); setPendingAIMessage(msg) }}
+        onToggleAI={() => { setWorkspaceView('gantt'); setShowAI(v => !v) }}
+        onAutoAI={(msg: string) => { setWorkspaceView('gantt'); setShowAI(true); setPendingAIMessage(msg) }}
         impactOpen={impactOpen}
-        onToggleImpact={() => setImpactOpen(v => !v)}
+        onToggleImpact={() => { setWorkspaceView('gantt'); setImpactOpen(v => !v) }}
         traceOpen={traceOpen}
-        onToggleTrace={() => setTraceOpen(v => !v)}
-        onDrivingPath={() => { setTraceOpen(true); setTraceMode('driving'); setTraceTolerance(0) }}
+        onToggleTrace={() => { setWorkspaceView('gantt'); setTraceOpen(v => !v) }}
+        onDrivingPath={() => { setWorkspaceView('gantt'); setTraceOpen(true); setTraceMode('driving'); setTraceTolerance(0) }}
         onAllPredecessors={() => {
           if (!traceFocus) return
+          setWorkspaceView('gantt')
           const graph = traceGraph ?? buildDependencyGraph(viewSnapshot?.tasks ?? tasks, viewSnapshot?.dependencies ?? dependencies)
           const path = traceDependencyPath(graph, traceFocus, 'upstream')
           setTraceOpen(true); setTraceMode('upstream'); setTraceOnly(true)
           setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...path.taskIds], id: (prev?.id ?? 0) + 1 }))
         }}
         showCriticalPath={showCriticalPath}
-        onToggleCriticalPath={() => setShowCriticalPath(v => !v)}
+        onToggleCriticalPath={() => { setWorkspaceView('gantt'); setShowCriticalPath(v => !v) }}
         onToggleProjectLines={() => setShowProjectLines(v => !v)}
         showComparison={showComparison}
-        onToggleComparison={() => setShowComparison(v => !v)}
-        onShowComparison={() => setShowComparison(true)}
+        onToggleComparison={() => { setWorkspaceView('gantt'); setShowComparison(v => !v) }}
+        onShowComparison={() => { setWorkspaceView('gantt'); setShowComparison(true) }}
         visibleCols={visibleCols}
         onVisibleColsChange={handleVisibleColsChange}
         indicators={indicators}
@@ -415,25 +450,36 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         }}
       />}
 
+      </div>
       {showProjectLines && (
         <ProjectLinesPanel readOnly={isViewOnly} projectId={projectId} onClose={() => setShowProjectLines(false)} />
       )}
 
-      <div className="flex-1 min-h-0 overflow-hidden flex">
+      <div className="relative flex-1 min-h-0 overflow-hidden flex">
+      {workspaceView !== 'gantt' && <ProjectViews key={workspaceView} view={workspaceView} projectId={projectId}
+        tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
+        statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
+        busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
+        baseline={viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline} onSave={workspace.save}
+        onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
+        onAssign={(task, name) => { if (isViewOnly) return; dispatch(labelDraftStep({ label: '分配责任人', directTaskIds: [task.id] })); dispatch(updateTasks([{ ...task, assignee: name || null }])); dispatch(markDirty([task.id])) }}
+        onLocate={id => { setWorkspaceView('gantt'); setSearchQuery(''); setDateFilter(null); setFilters(emptyFilters()); dispatch(setSelectedIds([id])); setFocusSignal(n => n + 1) }} />}
+      <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex" inert={workspaceView !== 'gantt'} style={workspaceView !== 'gantt' ? { visibility: 'hidden' } : undefined}>
         <div className="flex-1 min-w-0 overflow-hidden">
-          {loadedBaseline?.projectId === projectId && !layouts.loading ? <GanttChart
+          {loadedBaseline?.projectId === projectId && !layouts.loading ? <GanttChart assignmentMeta={viewWorkspace.taskMeta} onAllocate={workspace.ready&&!isViewOnly?setAllocation:undefined}
             projectId={projectId}
             isMinute={isMinute}
             statusDate={effectiveStatusDate}
             colW={colW}
             searchQuery={searchQuery}
+            taskPredicate={taskPredicate}
             dateRange={dateRange}
             traceHighlight={traceHighlight}
             expandAllSignal={expandAllSignal}
             collapseAllSignal={collapseAllSignal}
             focusSignal={focusSignal}
             timelineRequest={timelineRequest}
-            onColWChange={setColW}
+            onColWChange={width => setColW(clampTimelineZoom(width))}
             viewRestore={viewRestore}
             onCaptureReady={handleCaptureReady}
             showCriticalPath={showCriticalPath}
@@ -462,6 +508,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           />
         )}
       </div>
+      </div>
       <PlanningWizard />
       {traceOpen && traceGraph && <DependencyTracePanel key={viewSnapshot?.versionId ?? 'current'} graph={traceGraph}
         focusId={traceFocus} mode={traceMode} path={tracePath} targetId={traceTarget} tolerance={traceTolerance}
@@ -471,6 +518,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onClear={() => { setTraceMode('direct'); setTraceOnly(false) }}
         onFit={() => setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...(tracePath?.taskIds ?? [])], id: (prev?.id ?? 0) + 1 }))}
         onLocate={id => { dispatch(setSelectedIds([id])); setSearchQuery(''); setDateFilter(null); setFocusSignal(n => n + 1) }} />}
-    </div>
+      {allocation&&!isViewOnly&&['gantt','workload'].includes(workspaceView)&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
+        members={workspace.members} meta={workspace.data.taskMeta[allocation.task.id]} busy={workspace.saving||workspace.loading} error={workspace.error}
+        canAdd={user.role==='administrator'} onReload={workspace.reload} onClose={()=>setAllocation(null)}
+        onSave={people=>workspace.save({action:'people',taskId:allocation.task.id,people})}/>}
+    </WorkspaceShell>
   )
 }

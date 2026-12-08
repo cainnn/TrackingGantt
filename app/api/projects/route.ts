@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
       : ((srcProject?.time_granularity as 'day' | 'minute' | undefined) ?? 'day')
 
   const result = await pool.query(
-    'INSERT INTO projects (user_id, name, start_date, end_date, status_date, time_granularity, custom_fields) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) RETURNING *',
+    'INSERT INTO projects (user_id, name, start_date, end_date, status_date, time_granularity, custom_fields, team_id) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb,$8) RETURNING *',
     [
       auth.value.userId,
       name,
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
       end_date ?? (srcProject?.end_date as string | null) ?? null,
       status_date ?? (srcProject?.status_date as string | null) ?? null,
       granularity,
-      JSON.stringify(srcProject?.custom_fields ?? []),
+      JSON.stringify(srcProject?.custom_fields ?? []),auth.value.teamId,
     ]
   )
   const newProject = result.rows[0]

@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useAppDispatch } from '@/store/hooks'
-import { deleteProject, updateProject } from '@/store/slices/projectSlice'
+import ProjectHealthSelect from './ProjectHealthSelect'
+import { deleteProject, updateProject, setProjectHealth } from '@/store/slices/projectSlice'
 import { authFetch } from '@/lib/client/authFetch'
 import type { Project } from '@/types'
 
@@ -16,6 +17,8 @@ interface ProjectCardProps {
 
 export default function ProjectCard({ project, readOnly, selected, onToggleSelect }: ProjectCardProps) {
   const dispatch = useAppDispatch()
+  const [healthError, setHealthError] = useState('')
+  const [healthSaving, setHealthSaving] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState(project.name)
   const [loading, setLoading] = useState(false)
@@ -66,7 +69,7 @@ export default function ProjectCard({ project, readOnly, selected, onToggleSelec
   const progressColor = progress >= 80 ? 'text-green-600' : progress >= 50 ? 'text-blue-600' : progress >= 20 ? 'text-yellow-600' : 'text-gray-600'
 
   return (
-    <div className={`border rounded-lg p-4 hover:shadow-md transition-shadow bg-white ${selected ? 'border-blue-400 ring-1 ring-blue-200' : 'border-gray-200'}`}>
+    <div className={`project-card border rounded-lg p-4 hover:shadow-md transition-shadow bg-white ${selected ? 'border-blue-400 ring-1 ring-blue-200' : 'border-gray-200'}`}>
       <div className="flex items-start justify-between">
         {!readOnly && onToggleSelect && (
           <input
@@ -107,7 +110,7 @@ export default function ProjectCard({ project, readOnly, selected, onToggleSelec
           ) : (
             <div className="flex items-center gap-2 mb-2">
               <Link href={`/projects/${project.id}`} className="flex-1 min-w-0 flex items-center gap-1.5">
-                <h3 className="font-semibold text-gray-900 hover:text-blue-600 truncate">
+                <h3 title={project.name} className="font-semibold text-gray-900 hover:text-blue-600 line-clamp-2">
                   {project.name}
                 </h3>
                 {project.time_granularity === 'minute' && (
@@ -127,7 +130,17 @@ export default function ProjectCard({ project, readOnly, selected, onToggleSelec
               )}
             </div>
           )}
-          <div className="text-sm text-gray-500 space-y-1">
+          <div className="mb-3"><ProjectHealthSelect value={project.health_status} disabled={readOnly || healthSaving} onChange={async health => {
+            setHealthSaving(true); setHealthError('')
+            try {
+              const before = await authFetch(`/api/projects/${project.id}/workspace`); const initial = await before.json()
+              if (!before.ok || !initial.ok) throw new Error(initial.error ?? '无法读取项目状态')
+              const result = await authFetch(`/api/projects/${project.id}/workspace`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'health', health, revision: initial.value.revision }) }); const data = await result.json()
+              if (!result.ok || !data.ok) throw new Error(data.error ?? '保存状态失败')
+              dispatch(setProjectHealth({ projectId: project.id, health }))
+            } catch (e) { setHealthError((e as Error).message) } finally { setHealthSaving(false) }
+          }} />{healthError && <p role="alert" className="text-xs text-red-600">{healthError}</p>}</div>
+          <div className="text-sm text-gray-500 space-y-2">
             <div className="flex items-center gap-1">
               <span className="text-gray-500">开始：</span>
               {(() => {
@@ -152,12 +165,13 @@ export default function ProjectCard({ project, readOnly, selected, onToggleSelec
               <p className="text-blue-600">
                 {project.time_granularity === 'minute' ? '状态时间' : '状态日期'}：{project.time_granularity === 'minute'
                   ? project.status_date.slice(0, 16).replace('T', ' ')
-                  : new Date(project.status_date).toLocaleDateString('zh-CN')}
+                  : project.status_date.slice(0, 10)}
               </p>
             )}
             <p className={`font-semibold ${progressColor}`}>
               进度：{progress}%
             </p>
+            <div className="workspace-progress-track" role="progressbar" aria-label="项目进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} /></div>
           </div>
         </div>
         {!readOnly && (

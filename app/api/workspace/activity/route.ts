@@ -1,0 +1,68 @@
+import type { NextRequest } from 'next/server'
+import { teamApi, body, InputError, id, label, projectScope } from '@/lib/server/teamApi'
+import { projectAccessSql } from '@/lib/projectAccessPolicy'
+import { isCalendarDate } from '@/lib/taskDateFilter'
+
+const maxFile = 5 * 1024 * 1024
+export function GET(req: NextRequest) {
+  return teamApi(req,async (db,user) => {
+    const params=req.nextUrl.searchParams
+    const download=params.get('download')
+    if (download) {
+      const access=projectAccessSql(user,2)
+      const result=await db.query(`SELECT e.file_name,e.content FROM workspace_entries e JOIN projects p ON p.id=e.project_id
+        WHERE e.id=$1 AND e.kind='file' AND (${access.sql})`,[id(download),...access.values])
+      if (!result.rowCount) throw new InputError('附件不存在',404)
+      const file=result.rows[0]
+      return new Response(new Uint8Array(file.content),{headers:{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff',
+        'Cache-Control':'private, no-store','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.file_name)}})
+    }
+    const kind=params.get('kind'), offset=Number(params.get('offset')||0), project=params.get('project')
+    if (!['time','message','file'].includes(kind||'') || !Number.isSafeInteger(offset) || offset<0) throw new InputError('无效查询')
+    const access=projectAccessSql(user,5)
+    return (await db.query(`SELECT e.id,e.project_id,p.name AS project_name,u.username,e.task_id,t.name AS task_name,
+      e.note,e.entry_date,e.minutes,e.file_name,octet_length(e.content) AS bytes,e.created_at,(e.user_id=$2) AS own
+      FROM workspace_entries e JOIN projects p ON p.id=e.project_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN tasks t ON t.id=e.task_id
+      WHERE e.kind=$1 AND (e.kind<>'time' OR e.user_id=$2) AND ($3::uuid IS NULL OR p.id=$3) AND (${access.sql})
+      ORDER BY e.created_at DESC,e.id DESC LIMIT 51 OFFSET $4`,[kind,user.userId,project?id(project):null,offset,...access.values])).rows
+  })
+}
+
+export function POST(req:NextRequest) {
+  return teamApi(req,async(db,user)=>{
+    if (req.nextUrl.searchParams.has('upload')) {
+      const project=id(req.nextUrl.searchParams.get('project'))
+      await projectScope(db,user,project)
+      const name=label(req.nextUrl.searchParams.get('name'),255)
+      if (Number(req.headers.get('content-length'))>maxFile) throw new InputError('单个附件最多 5 MB',413)
+      const reader=req.body?.getReader()
+      if (!reader) throw new InputError('缺少附件')
+      const chunks:Uint8Array[]=[]
+      let size=0
+      while (true) {
+        const next=await reader.read()
+        if (next.done) break
+        size+=next.value.length
+        if (size>maxFile) {await reader.cancel(); throw new InputError('单个附件最多 5 MB',413)}
+        chunks.push(next.value)
+      }
+      const result=await db.query("INSERT INTO workspace_entries(project_id,user_id,kind,file_name,content) VALUES($1,$2,'file',$3,$4) RETURNING id",[project,user.userId,name,Buffer.concat(chunks)])
+      return result.rows[0]
+    }
+    const data=await body(req), project=id(data.project)
+    await projectScope(db,user,project,true)
+    if (data.action==='remove') {
+      const removed=await db.query('DELETE FROM workspace_entries WHERE id=$1 AND project_id=$2 AND user_id=$3',[id(data.id),project,user.userId])
+      if (!removed.rowCount) throw new InputError('记录不存在或无权删除',404)
+      return true
+    }
+    const kind=data.kind
+    if (kind!=='time' && kind!=='message') throw new InputError('无效的记录类型')
+    const task=data.task?id(data.task):null
+    if (task && !(await db.query('SELECT id FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted',[task,project])).rowCount) throw new InputError('任务已删除或不属于项目')
+    const note=kind==='message'?label(data.note,4000):(data.note?label(data.note,2000):'')
+    if (kind==='time' && (!isCalendarDate(data.date)||!Number.isInteger(data.minutes)||data.minutes<1||data.minutes>1440)) throw new InputError('请选择有效日期，工时范围为 1–1440 分钟')
+    return (await db.query(`INSERT INTO workspace_entries(project_id,user_id,task_id,kind,note,entry_date,minutes)
+      VALUES($1,$2,$3,$4,$5,COALESCE($6::date,CURRENT_DATE),$7) RETURNING id`,[project,user.userId,task,kind,note,kind==='time'?data.date:null,kind==='time'?data.minutes:null])).rows[0]
+  })
+}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isLegacyDefaultColumns } from '../taskColumnLayout'
 import { authFetch } from './authFetch'
 import { normalizeProjectViewPreferences, readSavedViews, type ProjectViewPreferences, type SavedGanttView } from '../clientViewState'
 
@@ -34,7 +35,13 @@ export function useProjectViews(projectId: string, enabled: boolean, restore: (v
         }
         setPreferences(value)
         setReadOnly(!!data.value.readOnly)
-        if (value.currentView) restoreRef.current(value.currentView)
+        if (value.currentView) {
+          const current = value.currentView
+          // Migrate the old automatic default only. Named saved layouts are untouched.
+          restoreRef.current(isLegacyDefaultColumns(current.columns)
+            ? { ...current, columns: [], chart: { ...current.chart, nameWidth: 280, panelWidth: 364 } }
+            : current)
+        }
       } catch (error) {
         if (!cancelled) setError(error instanceof Error ? error.message : '加载项目布局失败，请重试')
       } finally { if (!cancelled) setLoading(false) }

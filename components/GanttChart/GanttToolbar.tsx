@@ -1,5 +1,6 @@
 'use client'
 
+import { TIMELINE_ZOOM, timelineScale } from '@/lib/workspaceFilters'
 import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react'
 import { useStore } from 'react-redux'
 import type { RootState } from '@/store'
@@ -174,6 +175,9 @@ async function copyText(text: string): Promise<boolean> {
 interface GanttToolbarProps {
   projectId: string
   initialBaseline: SaveBaseline
+  displayStatusDate?: string | null
+  filterControls?: React.ReactNode
+  onZoomChange?: (width: number) => void
   readOnly?: boolean
   isMinute?: boolean  // 项目精度：true=分钟级，false=天级
   colW: number
@@ -216,6 +220,7 @@ export default function GanttToolbar({
   initialBaseline,
   readOnly,
   isMinute = false,
+  displayStatusDate, filterControls, onZoomChange,
   colW, onZoomIn, onZoomOut,
   onExpandAll, onCollapseAll,
   onFocusTask,
@@ -281,8 +286,8 @@ export default function GanttToolbar({
   const [versionPanelOpen, setVersionPanelOpen] = useState(false)
   const [retroLogOpen, setRetroLogOpen] = useState(false)
   const [viewVersionOpen, setViewVersionOpen] = useState(false)
-  const zoomMin = isMinute ? 24 : 3
-  const zoomMax = isMinute ? 2880 : 56
+  const zoomMin = 3
+  const zoomMax = 1440
   const viewVersionRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!viewVersionOpen) return
@@ -1686,7 +1691,7 @@ export default function GanttToolbar({
             persisted: remotePlan, attempts: [...saveAttempts.current] })
         }}>核对后台更新</button>}
       </div>}
-      <div data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="relative z-20 border-b border-gray-200 bg-white">
+      <div data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
       <div data-toolbar-row="tasks" className="flex flex-wrap items-center gap-1.5 px-3 py-2">
 
         {readOnly && (
@@ -1737,8 +1742,7 @@ export default function GanttToolbar({
         {sep}
 
         {/* Group 4: Zoom + Focus + Indent/Outdent */}
-        <Ic title={`放大 (当前: ${colW}px)`} disabled={colW >= zoomMax} onClick={onZoomIn}><IcoZoomIn /></Ic>
-        <Ic title={`缩小 (当前: ${colW}px)`} disabled={colW <= zoomMin} onClick={onZoomOut}><IcoZoomOut /></Ic>
+        {onZoomChange ? <label className="timeline-zoom" title="时间轴最细显示到小时；任务排程精度保持不变"><input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1} value={Math.max(0, TIMELINE_ZOOM.findIndex(w => w >= colW))} onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} /><span>{timelineScale(colW)}</span></label> : <><Ic title={`放大 (当前: ${colW}px)`} disabled={colW >= zoomMax} onClick={onZoomIn}><IcoZoomIn /></Ic><Ic title={`缩小 (当前: ${colW}px)`} disabled={colW <= zoomMin} onClick={onZoomOut}><IcoZoomOut /></Ic></>}
         <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('all')}>显示全部</button>
         <button className="border border-gray-300 rounded px-2 h-8 text-xs disabled:opacity-40" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
         <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('status')}>回到状态日期</button>
@@ -1753,6 +1757,7 @@ export default function GanttToolbar({
         <button type="button" disabled={!!viewSnapshot} onClick={() => setBaselinePanelOpen(true)}
           title={viewSnapshot ? '返回当前计划后对比固定基线' : '设定基线，对比任务开始时间、完成时间和工期'}
           className="h-8 whitespace-nowrap rounded border border-blue-300 bg-white px-2.5 text-[13px] text-blue-700 hover:bg-blue-50 disabled:opacity-40">任务基线</button>
+        <details className="workspace-analysis-menu"><summary>排程与分析 <span aria-hidden="true">⌄</span></summary><div className="workspace-analysis-options" onClick={e => { if ((e.target as HTMLElement).closest('button:not(:disabled)')) e.currentTarget.closest('details')?.removeAttribute('open') }}>
         {onToggleTrace && <button type="button" aria-expanded={traceOpen} aria-controls="dependency-trace-panel" onClick={onToggleTrace}
           title="Dependency Tracer：查看并逐级跟踪当前任务的前置与后续依赖"
           className={`h-8 whitespace-nowrap rounded border px-2.5 text-[13px] ${traceOpen ? 'border-violet-300 bg-violet-50 text-violet-700' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>依赖跟踪</button>}
@@ -1770,12 +1775,14 @@ export default function GanttToolbar({
           onClick={() => { dispatch(clearComparison()); if (!showComparison || comparison) onShowComparison?.(); else onToggleComparison?.() }}>
           {showComparison && !comparison ? '隐藏' : '显示'}固定基线：{currentProject.plan_baseline.sourceVersionName}
         </button>}
+        </div></details>
         {history.uncertain && <span className="text-xs text-amber-700">上次保存结果待核对，请重试保存或放弃全部更改</span>}
         {/* Search */}
         <div className="flex items-center gap-1 border border-gray-300 rounded px-2 h-8 bg-white">
           <IcoSearch />
           <input
             type="text"
+            aria-label="搜索任务"
             placeholder="搜索任务..."
             value={searchQuery}
             onChange={e => onSearchChange(e.target.value)}
@@ -1786,7 +1793,7 @@ export default function GanttToolbar({
           )}
         </div>
 
-        <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />
+        {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
 
         <GanttDisplaySettings visibleCols={visibleCols} onVisibleColsChange={onVisibleColsChange}
           indicators={indicators} onIndicatorsChange={onIndicatorsChange}
@@ -1950,19 +1957,19 @@ export default function GanttToolbar({
           </>
         )}
 
-        {/* 只读模式下仍允许调整状态日期（本地生效，不落库） */}
+        {/* 历史日期来自所查看快照；普通只读账户仍可本地预览。 */}
         {readOnly && (
           <>
             {sep}
             <span className="text-xs text-gray-500 whitespace-nowrap">{isMinute ? '状态时间' : '状态日期'}</span>
-            <YmdDateInput
-              value={currentProject?.status_date ?? ''}
+            {viewSnapshot ? <span data-history-status-date className="inline-flex h-8 items-center rounded border border-amber-200 bg-amber-50 px-2.5 text-xs text-amber-800" title="历史版本的状态日期；可在时间轴上拖动日期线进行本地预览">{formatStatusDate(displayStatusDate ?? versions.find(v => v.id === viewSnapshot.versionId)?.status_date) || '未设置'}</span> : <YmdDateInput
+              value={displayStatusDate ?? currentProject?.status_date ?? ''}
               onChange={handleStatusDatePick}
               includeTime={isMinute}
               min={statusDateRange.min}
               max={statusDateRange.max}
               minuteStep={isMinute ? 1 : 15}
-            />
+            />}
           </>
         )}
 

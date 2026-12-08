@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import pool from '@/lib/db'
-import { signToken } from '@/lib/auth'
+import {createTeam,teamSession} from '@/lib/server/teamSession'
 import { success, failure } from '@/lib/result'
 
 export async function POST(req: NextRequest) {
@@ -23,29 +23,25 @@ export async function POST(req: NextRequest) {
   const userRole = 'admin'
   const passwordHash = await bcrypt.hash(password, 10)
 
+  const db=await pool.connect()
   try {
-    const result = await pool.query(
+    await db.query('BEGIN')
+    const result = await db.query(
       'INSERT INTO users (username, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id, username, email, role, created_at',
       [username.trim(), email.trim(), passwordHash, userRole]
     )
     const user = result.rows[0]
-    const token = signToken({ userId: user.id, username: user.username, role: user.role })
-
-    const response = NextResponse.json(success({ user, token }), { status: 201 })
-    const proto = req.headers.get('x-forwarded-proto') ?? 'http'
-    response.cookies.set('token', token, {
-      httpOnly: true,
-      secure: proto === 'https',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7,
-    })
+    const team=await createTeam(db,user.id,user.username+' 的团队')
+    const response=await teamSession(db,req,user.id,team,201)
+    await db.query('COMMIT')
     return response
   } catch (err: unknown) {
+    await db.query('ROLLBACK')
     const pgErr = err as { code?: string }
     if (pgErr.code === '23505') {
       return NextResponse.json(failure('Username or email already exists', 409), { status: 409 })
     }
     console.error(err)
     return NextResponse.json(failure('Server error', 500), { status: 500 })
-  }
+  } finally {db.release()}
 }

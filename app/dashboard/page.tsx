@@ -8,7 +8,12 @@ import ProjectCard from '@/components/ProjectCard'
 import { logout } from '@/store/slices/authSlice'
 import { authFetch } from '@/lib/client/authFetch'
 import UserManagement from '@/components/UserManagement'
-import AppLogo from '@/components/AppLogo'
+import PortfolioManager from '@/components/PortfolioManager'
+import Teams from '@/components/TeamWorkspace/Teams'
+import Activity from '@/components/TeamWorkspace/Activity'
+import Overview from '@/components/TeamWorkspace/Overview'
+import {TEAM_SECTIONS,isTeamSection} from '@/lib/teamWorkspace'
+import WorkspaceShell, {type DashboardSection} from '@/components/WorkspaceShell'
 
 export default function DashboardPage() {
   const dispatch = useAppDispatch()
@@ -17,7 +22,22 @@ export default function DashboardPage() {
   const isViewOnly = user?.role === 'view'
   const isAdministrator = user?.role === 'administrator'
   const { projects } = useAppSelector(s => s.project)
-  const [activeTab, setActiveTab] = useState<'projects' | 'users'>('projects')
+  const [activeTab, setActiveTab] = useState<DashboardSection>('projects')
+  function navigate(section:DashboardSection){
+    setActiveTab(section)
+    window.history.pushState(null,'',section==='projects'?'/dashboard':'/dashboard?view='+section)
+  }
+  useEffect(()=>{
+    const read=()=>{const params=new URLSearchParams(window.location.search),v=params.get('view')
+      setActiveTab(isTeamSection(v)||v==='teams'||v==='portfolios'||v==='users'?v:'projects')
+      if(params.get('create')==='1')setCreating(true)
+    }
+    read();window.addEventListener('popstate',read);return()=>window.removeEventListener('popstate',read)
+  },[])
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState('recent')
+  const [loadError, setLoadError] = useState('')
+  const visibleProjects = projects.filter(p => p.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : sort === 'progress' ? (b.progress ?? 0) - (a.progress ?? 0) : b.created_at.localeCompare(a.created_at))
   const [creating, setCreating] = useState(false)
   const [newProjectName, setNewProjectName] = useState('')
   const [newGranularity, setNewGranularity] = useState<'day' | 'minute'>('day')
@@ -36,10 +56,10 @@ export default function DashboardPage() {
       return next
     })
   }
-  const selectAll = () => setSelectedIds(new Set(projects.map(p => p.id)))
+  const selectAll = () => setSelectedIds(new Set(visibleProjects.map(p => p.id)))
   const invertSelect = () => setSelectedIds(prev => {
     const next = new Set<string>()
-    for (const p of projects) if (!prev.has(p.id)) next.add(p.id)
+    for (const p of visibleProjects) if (!prev.has(p.id)) next.add(p.id)
     return next
   })
   const clearSelect = () => setSelectedIds(new Set())
@@ -71,13 +91,18 @@ export default function DashboardPage() {
       router.push('/login')
       return
     }
+    let current=true
+    setLoading(true);setLoadError('')
     authFetch('/api/projects')
       .then(r => r.json())
       .then(data => {
+        if (!current) return
         if (data.ok) dispatch(setProjects(data.value))
+        else setLoadError(data.error ?? '项目加载失败，请刷新重试')
       })
-      .catch(() => {})
-      .finally(() => setLoading(false))
+      .catch(() => current && setLoadError('无法加载项目，请检查网络后刷新重试'))
+      .finally(() => current && setLoading(false))
+    return ()=>{current=false}
   }, [user, token, dispatch, router])
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -138,48 +163,20 @@ export default function DashboardPage() {
   if (!user) return null
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
-        <AppLogo />
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-gray-600">你好，{user.username}</span>
-          <button onClick={handleLogout} className="text-sm text-gray-500 hover:text-gray-700">
-            退出登录
-          </button>
-        </div>
-      </header>
-      <main className={`${isAdministrator && activeTab === 'users' ? 'max-w-7xl' : 'max-w-4xl'} mx-auto px-6 py-8`}>
-        {isAdministrator && (
-          <div className="flex gap-1 mb-6 border-b border-gray-200">
-            <button
-              onClick={() => setActiveTab('projects')}
-              className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                activeTab === 'projects'
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              项目管理
-            </button>
-            <button
-              onClick={() => setActiveTab('users')}
-              className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                activeTab === 'users'
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700'
-              }`}
-            >
-              用户与项目
-            </button>
-          </div>
-        )}
-
-        {activeTab === 'users' && isAdministrator ? (
+    <WorkspaceShell section={activeTab} username={user.username} administrator={isAdministrator}
+      teamName={user.teamName} onSectionChange={navigate} onLogout={handleLogout}
+      onCreate={isViewOnly ? undefined : () => { navigate('projects'); setCreating(true) }}>
+      <header className="dashboard-header"><div><div className="project-breadcrumb">我的工作区</div><h1>{isTeamSection(activeTab)?TEAM_SECTIONS[activeTab]:activeTab==='teams'?'团队与成员':activeTab === 'users' ? '用户与项目' : activeTab === 'portfolios' ? '项目组合' : '所有项目'}</h1></div><span className="dashboard-account">{user.username} · {isAdministrator ? '管理员' : isViewOnly ? '只读成员' : '项目成员'}</span></header>
+      <div className="dashboard-content">
+        {activeTab==='teams'?<Teams onEnter={()=>{clearSelect();navigate('mine')}}/>:
+         activeTab==='time'||activeTab==='message'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:
+         activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}/>:
+         activeTab === 'portfolios' ? <PortfolioManager projects={projects} readOnly={isViewOnly} /> : activeTab === 'users' && isAdministrator ? (
           <UserManagement />
         ) : (
         <>
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-semibold text-gray-800">{isAdministrator ? '全部项目' : '我的项目'}</h2>
+          <div><h2 className="text-lg font-semibold text-gray-800">{isAdministrator ? '全部项目' : '我的项目'} <span className="project-count">{projects.length}</span></h2><p className="mt-1 text-sm text-gray-500">查看计划，推进任务，按状态日期跟踪项目进展。</p></div>
           {!isViewOnly && (
           <button
             onClick={() => setCreating(true)}
@@ -300,11 +297,13 @@ export default function DashboardPage() {
           <div className="mb-6 bg-red-50 text-red-700 p-3 rounded text-sm">{createError}</div>
         )}
 
+        <div className="project-list-controls"><input aria-label="搜索项目" type="search" placeholder="搜索项目名称…" value={search} onChange={e => { setSearch(e.target.value); clearSelect() }} /><select aria-label="项目排序" value={sort} onChange={e => setSort(e.target.value)}><option value="recent">最近创建</option><option value="name">项目名称</option><option value="progress">进度从高到低</option></select><span>{visibleProjects.length} 个项目</span></div>
+        {loadError && <p role="alert" className="mb-4 text-sm text-red-600">{loadError}</p>}
         {loading ? (
           <div className="text-center text-gray-500 py-12">加载中...</div>
-        ) : projects.length === 0 ? (
+        ) : visibleProjects.length === 0 ? (
           <div className="text-center text-gray-500 py-12">
-            暂无项目，点击「新建项目」开始
+            {search ? '没有匹配的项目，请调整搜索条件。' : isViewOnly ? '暂无可访问的项目，请联系管理员关联。' : '暂无项目，点击「新建项目」开始'}
           </div>
         ) : (
           <>
@@ -313,7 +312,7 @@ export default function DashboardPage() {
                 <button
                   onClick={selectAll}
                   className="px-3 py-1.5 border border-gray-300 rounded text-gray-700 hover:bg-gray-100"
-                >全选</button>
+                >全选当前结果</button>
                 <button
                   onClick={invertSelect}
                   className="px-3 py-1.5 border border-gray-300 rounded text-gray-700 hover:bg-gray-100"
@@ -335,8 +334,8 @@ export default function DashboardPage() {
                 </span>
               </div>
             )}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.map(p => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              {visibleProjects.map(p => (
                 <ProjectCard
                   key={p.id}
                   project={p}
@@ -350,7 +349,7 @@ export default function DashboardPage() {
         )}
         </>
         )}
-      </main>
-    </div>
+      </div>
+    </WorkspaceShell>
   )
 }

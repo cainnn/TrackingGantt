@@ -1,0 +1,27 @@
+import type { NextRequest } from 'next/server'
+import { teamApi, InputError, id } from '@/lib/server/teamApi'
+import { virtualAllocations } from '@/lib/server/virtualAllocations'
+import { projectAccessSql } from '@/lib/projectAccessPolicy'
+
+export function GET(req:NextRequest) {
+  return teamApi(req,async(db,user)=>{
+    const params=req.nextUrl.searchParams, mode=params.get('view'), project=params.get('project')
+    if (!['mine','load','reports','choices'].includes(mode||'')) throw new InputError('视图无效')
+    const access=projectAccessSql(user,2)
+    const projects=(await db.query(`SELECT p.id,p.name,p.status_date,p.health_status,w.task_meta,w.resources
+      FROM projects p LEFT JOIN project_workspace w ON w.project_id=p.id
+      WHERE ($1::uuid IS NULL OR p.id=$1) AND (${access.sql}) ORDER BY p.name`,[project?id(project):null,...access.values])).rows
+    const ids=projects.map(p=>p.id)
+    const tasks=(await db.query(`SELECT t.id,t.project_id,t.name,t.assignee,t.start_date,t.end_date,t.duration,t.percent_done,t.is_milestone,t.inactive
+      FROM tasks t LEFT JOIN project_workspace w ON w.project_id=t.project_id WHERE t.project_id=ANY($1::uuid[]) AND NOT t.is_deleted
+      AND ($2::text IS NULL OR CASE WHEN (w.task_meta->t.id::text) ? 'people'
+        THEN (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$3::text))
+        ELSE lower(trim(t.assignee))=lower($2) END)
+      AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=t.id AND NOT c.is_deleted)
+      ORDER BY t.project_id,t.order_index,t.id`,[ids,mode==='mine'?user.username:null,user.userId])).rows
+    const allocations=mode==='reports'||mode==='load'?await virtualAllocations(db,ids):[]
+    const time=mode==='reports'?(await db.query(`SELECT project_id,sum(minutes)::int AS minutes FROM workspace_entries
+      WHERE kind='time' AND project_id=ANY($1::uuid[]) GROUP BY project_id`,[ids])).rows:[]
+    return {projects,tasks,allocations,time}
+  })
+}

@@ -1,0 +1,97 @@
+import type { Task } from '../types'
+import { isCalendarDate } from './taskDateFilter'
+import { computeTimeBasedPercent } from './projectProgress'
+
+export const PROJECT_HEALTH = {
+  none: { label: '无状态', color: '#d4d9de', text: '#36434d' },
+  on_track: { label: '按计划进行', color: '#deefdc', text: '#326637' },
+  at_risk: { label: '有风险', color: '#fbefce', text: '#8c6400' },
+  off_track: { label: '偏离计划', color: '#f7dede', text: '#bc2929' },
+} as const
+export type ProjectHealth = keyof typeof PROJECT_HEALTH
+export function isProjectHealth(value: unknown): value is ProjectHealth { return typeof value === 'string' && Object.hasOwn(PROJECT_HEALTH, value) }
+export const BOARD_STAGES = { open: '待处理', in_progress: '进行中', done: '已完成', closed: '已关闭' } as const
+export type BoardStage = keyof typeof BOARD_STAGES
+export interface PersonAllocation { userId:string; username:string; hours:number }
+export interface TaskMeta { people?:PersonAllocation[]; stage?: BoardStage; effortHours?: number | null }
+export interface Resource { name: string; hoursPerDay: number }
+export interface WorkspaceData { revision: number; taskMeta: Record<string, TaskMeta>; resources: Resource[] }
+export const emptyWorkspace = (): WorkspaceData => ({ revision: 0, taskMeta: {}, resources: [] })
+export function validateTaskMeta(value: unknown): TaskMeta {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('任务流程数据无效')
+  const v = value as Record<string, unknown>
+  if (Object.keys(v).some(k => !['stage', 'effortHours'].includes(k))) throw new Error('不支持的任务流程字段')
+  if (v.stage !== undefined && (typeof v.stage !== 'string' || !Object.hasOwn(BOARD_STAGES, v.stage))) throw new Error('任务流程状态无效')
+  if (v.effortHours != null && (typeof v.effortHours !== 'number' || !Number.isFinite(v.effortHours) || v.effortHours < 0 || v.effortHours > 100000)) throw new Error('预计工时须为 0–100000 小时')
+  return v as TaskMeta
+}
+export function validateResources(value: unknown): Resource[] {
+  if (!Array.isArray(value) || value.length > 500) throw new Error('最多支持 500 位人员')
+  const names = new Set<string>()
+  return value.map(r => {
+    if (!r || typeof r.name !== 'string' || !r.name.trim() || r.name.trim().length > 100 || typeof r.hoursPerDay !== 'number' || !Number.isFinite(r.hoursPerDay) || r.hoursPerDay < 0 || r.hoursPerDay > 24) throw new Error('人员姓名及每日容量（0–24小时）无效')
+    const name = r.name.trim()
+    if (names.has(name)) throw new Error('人员姓名不可重复')
+    names.add(name)
+    return { name, hoursPerDay: r.hoursPerDay }
+  })
+}
+export function leafTasks(tasks: Task[]): Task[] {
+  const active = tasks.filter(t => !t.is_deleted)
+  const parents = new Set(active.map(t => t.parent_id))
+  return active.filter(t => !parents.has(t.id))
+}
+export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null): BoardStage {
+  if (meta[task.id]?.stage) return meta[task.id].stage!
+  const p = computeTimeBasedPercent(task, statusDate)
+  return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'
+}
+// Calendar-day arithmetic deliberately uses UTC only for date parts, avoiding DST drift.
+export function dayNumber(value: string | null | undefined): number | null {
+  if (!value || !isCalendarDate(value.slice(0, 10))) return null
+  const result = Date.parse(value.slice(0, 10) + 'T00:00:00Z')
+  return Number.isFinite(result) ? Math.floor(result / 86400000) : null
+}
+export function dayString(day: number): string { return new Date(day * 86400000).toISOString().slice(0, 10) }
+export function workday(day: number): boolean { const d = new Date(day * 86400000).getUTCDay(); return d !== 0 && d !== 6 }
+export function workingDays(start: number, end: number): number {
+  if (end < start) return 0
+  const n = end - start + 1, weeks = Math.floor(n / 7)
+  let result = weeks * 5
+  for (let i = weeks * 7; i < n; i++) if (workday(start + i)) result++
+  return result
+}
+// End at 00:00 is exclusive for duration tasks; milestones occupy their date.
+export function taskDays(t: Task): { start: number; end: number } | null {
+  const start = dayNumber(t.start_date), end = dayNumber(t.end_date)
+  if (start == null || end == null || end < start) return null
+  const midnight = /^00:00(?::00(?:\.0+)?)?$/.test(t.end_date?.slice(11) || '00:00')
+  return { start, end: !t.is_milestone && end > start && midnight ? end - 1 : end }
+}
+export function calendarTasks(tasks: Task[], day: number): Task[] {
+  return leafTasks(tasks).filter(t => { const span = taskDays(t); return !!span && span.start <= day && span.end >= day })
+}
+export interface LoadCell { taskIds: string[]; hours: number; missingEstimates: number; capacity: number }
+export function workload(tasks: Task[], meta: Record<string, TaskMeta>, resources: Resource[], start: number, days = 14) {
+  const leaves = leafTasks(tasks).filter(t => !t.inactive)
+  const spans=leaves.flatMap(task=>{
+    const span=taskDays(task),entry=meta[task.id]
+    if(entry?.people?.length)return entry.people.map(person=>({task,span,name:person.username,effort:person.hours}))
+    const name=entry?.people?'未分配':task.assignee?.trim()||'未分配'
+    return [{task,span,name,effort:entry?.effortHours}]
+  })
+  const names=[...new Set([...resources.map(r=>r.name),...spans.map(row=>row.name)])].sort((a,b)=>a.localeCompare(b,'zh-CN'))
+  return names.map(name => ({ name, cells: Array.from({ length: days }, (_, i): LoadCell => {
+    const day = start + i
+    const capacity = name === '未分配' || !workday(day) ? 0 : resources.find(r => r.name === name)?.hoursPerDay ?? 8
+    const assigned = spans.filter(({name: assignee, span}) => assignee === name && span && span.start <= day && span.end >= day)
+    let hours = 0, missingEstimates = 0
+    for (const { effort, span } of assigned) {
+      if (effort == null) { missingEstimates++; continue }
+      const count = workingDays(span!.start, span!.end)
+      // Weekend-only work is shown on its scheduled days, with zero normal capacity.
+      if (count ? workday(day) : true) hours += effort / (count || span!.end - span!.start + 1)
+    }
+    return { taskIds: assigned.map(x => x.task.id), hours, missingEstimates, capacity }
+  }) }))
+}

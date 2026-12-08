@@ -11,17 +11,20 @@ function serverError(error: unknown) {
 }
 
 export async function GET(req: NextRequest) {
-  const block = requireAdministrator(await getAuthUser(req))
-  if (block) return block
+  const auth = await getAuthUser(req)
+  const block = requireAdministrator(auth)
+  if (!auth.ok || block) return block!
   try {
-    const result = await pool.query('SELECT id, username, email, role, created_at FROM users ORDER BY created_at, id')
+    const result = await pool.query(`SELECT u.id,u.username,u.email,u.created_at,CASE WHEN m.role IN ('owner','manager') THEN 'administrator' WHEN m.role='viewer' THEN 'view' ELSE 'admin' END AS role
+      FROM users u JOIN team_members m ON m.user_id=u.id WHERE m.team_id=$1 ORDER BY u.created_at,u.id`,[auth.value.teamId])
     return NextResponse.json(success(result.rows))
   } catch (error) { return serverError(error) }
 }
 
 export async function POST(req: NextRequest) {
-  const block = requireAdministrator(await getAuthUser(req))
-  if (block) return block
+  const auth = await getAuthUser(req)
+  const block = requireAdministrator(auth)
+  if (!auth.ok || block) return block!
   const body = await req.json().catch(() => null)
   if (!body || typeof body.username !== 'string' || typeof body.email !== 'string' || typeof body.password !== 'string') {
     return NextResponse.json(failure('用户名、邮箱和密码不能为空', 400), { status: 400 })
@@ -42,9 +45,10 @@ export async function POST(req: NextRequest) {
   try {
     const passwordHash = await bcrypt.hash(password, 10)
     const result = await pool.query(
-      `INSERT INTO users (username, email, password_hash, role) VALUES ($1, $2, $3, $4)
-       RETURNING id, username, email, role, created_at`,
-      [username, email, passwordHash, role],
+      `WITH u AS (INSERT INTO users (username,email,password_hash,role) VALUES($1,$2,$3,$4) RETURNING *),
+       m AS (INSERT INTO team_members(team_id,user_id,role) SELECT $5,id,CASE WHEN role='view' THEN 'viewer' ELSE 'member' END FROM u)
+       SELECT id,username,email,role,created_at FROM u`,
+      [username,email,passwordHash,role,auth.value.teamId],
     )
     return NextResponse.json(success(result.rows[0]), { status: 201 })
   } catch (error) {
@@ -56,8 +60,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const block = requireAdministrator(await getAuthUser(req))
-  if (block) return block
+  const auth = await getAuthUser(req)
+  const block = requireAdministrator(auth)
+  if (!auth.ok || block) return block!
   const body = await req.json().catch(() => null)
   if (!isUuid(body?.userId) || typeof body?.password !== 'string' || !body.password) {
     return NextResponse.json(failure('请提供有效的用户 ID 和新密码', 400), { status: 400 })
@@ -65,8 +70,11 @@ export async function PUT(req: NextRequest) {
   try {
     const passwordHash = await bcrypt.hash(body.password, 10)
     const result = await pool.query(
-      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING id',
-      [passwordHash, body.userId],
+      `UPDATE users u SET password_hash=$1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 AND u.role<>'administrator'
+       AND EXISTS(SELECT 1 FROM users a JOIN teams t ON t.legacy WHERE a.id=$3 AND a.role='administrator' AND t.id=$4)
+       AND EXISTS(SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id=$4)
+       AND NOT EXISTS(SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id<>$4) RETURNING u.id`,
+      [passwordHash,body.userId,auth.value.userId,auth.value.teamId],
     )
     if (!result.rowCount) return NextResponse.json(failure('用户不存在', 404), { status: 404 })
     return NextResponse.json(success({ message: '密码已更新' }))
@@ -76,7 +84,7 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const auth = await getAuthUser(req)
   const block = requireAdministrator(auth)
-  if (block) return block
+  if (!auth.ok || block) return block!
   const body = await req.json().catch(() => null)
   if (!isUuid(body?.userId)) return NextResponse.json(failure('请提供有效的用户 ID', 400), { status: 400 })
   if (auth.ok && auth.value.userId === body.userId) {
@@ -85,7 +93,9 @@ export async function DELETE(req: NextRequest) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const user = await client.query('SELECT role FROM users WHERE id = $1 FOR UPDATE', [body.userId])
+    const user = await client.query(`SELECT u.role FROM users u JOIN team_members m ON m.user_id=u.id JOIN teams t ON t.id=m.team_id
+      WHERE u.id=$1 AND t.id=$2 AND t.legacy AND EXISTS(SELECT 1 FROM users a WHERE a.id=$3 AND a.role='administrator')
+      AND NOT EXISTS(SELECT 1 FROM team_members other WHERE other.user_id=u.id AND other.team_id<>t.id) FOR UPDATE OF u`,[body.userId,auth.value.teamId,auth.value.userId])
     if (!user.rows.length || user.rows[0].role === 'administrator') {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('用户不存在或为受保护的管理员账号', 400), { status: 400 })
