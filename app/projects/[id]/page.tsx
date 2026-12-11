@@ -32,6 +32,7 @@ import WorkspaceShell from '@/components/WorkspaceShell'
 import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttChart/PeopleAllocationPicker'
 import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/ProjectViews/ProjectViews'
 import ProjectHealthSelect from '@/components/ProjectHealthSelect'
+import ProjectGuide from '@/components/ProjectViews/ProjectGuide'
 import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
 import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
@@ -113,6 +114,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   useEffect(() => { setDateFilter(null) }, [projectId])
   const [expandAllSignal,   setExpandAllSignal]   = useState(0)
   const [collapseAllSignal, setCollapseAllSignal] = useState(0)
+  const exportRows = useRef<(() => string[]) | null>(null)
+  const registerExportRows = useCallback((read: (() => string[]) | null) => { exportRows.current = read }, [])
+  const readExportRows = useCallback(() => exportRows.current?.() ?? [], [])
   const chartCapture = useRef<(() => ChartViewState) | null>(null)
   const [viewRestore, setViewRestore] = useState<{ state: ChartViewState; id: number } | undefined>()
   const [timelineRequest, setTimelineRequest] = useState<{ kind: 'all' | 'selection' | 'status' | 'tasks'; taskIds?: string[]; id: number } | undefined>()
@@ -349,6 +353,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <nav className="project-view-nav" aria-label="项目视图">
         {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
         <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>
+        <ProjectGuide key={workspaceView} view={workspaceView} />
       </nav>
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
@@ -401,6 +406,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
         initialBaseline={loadedBaseline}
+        getExportRows={readExportRows}
         displayStatusDate={progressStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
         filterControls={workspaceView==='gantt'?filterControls:null}
@@ -489,6 +495,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             timelineRequest={timelineRequest}
             onColWChange={width => setColW(clampTimelineZoom(width))}
             viewRestore={viewRestore}
+            onExportRowsReady={registerExportRows}
             onCaptureReady={handleCaptureReady}
             showCriticalPath={showCriticalPath}
             visibleCols={visibleCols}

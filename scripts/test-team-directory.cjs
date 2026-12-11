@@ -281,6 +281,7 @@ async function run(){
     await minutePage.close()
     await require('./check-task-list-ui.cjs')(browser,new URL('/projects/'+project,url).href,task)
     await require('./check-secondary-views-ui.cjs')(browser,new URL('/projects/'+project,url).href,name)
+    await require('./check-project-guide-ui.cjs')(browser,new URL('/projects/'+project,url).href)
     const recipient=await browser.newPage()
     await recipient.goto(new URL(first.path,url).href)
     await recipient.waitForFunction(()=>document.body.textContent.includes('已失效'))

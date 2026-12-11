@@ -1,5 +1,6 @@
 'use client'
 
+import { saveAs } from 'file-saver'
 import type { Task, Dependency, ProjectLine } from '@/types'
 
 // ── A4 landscape in pt ──────────────────────────────────────────────────
@@ -402,7 +403,7 @@ function renderVerticalLines(cd: ChartData, topY: number, bottomY: number): stri
     const sx = diffDaysExact(cd.origin, new Date(sdStr)) * cd.colW
     const sdLabel = fmtYmdHm(sdStr)
     parts.push(`<line x1="${sx}" y1="${topY}" x2="${sx}" y2="${bottomY}" stroke="#ef4444" stroke-width="1" stroke-dasharray="3,2"/>`)
-    parts.push(`<text x="${sx + 2}" y="${topY + 8}" font-size="7" fill="#ef4444" font-weight="600">状态 ${escXml(sdLabel)}</text>`)
+    parts.push(`<text x="${sx + 2}" y="${topY + 8}" font-size="7" fill="#ef4444" font-weight="600">状态日期 ${escXml(sdLabel)}</text>`)
   }
   if (cd.projectLines) {
     for (const pl of cd.projectLines) {
@@ -416,21 +417,21 @@ function renderVerticalLines(cd: ChartData, topY: number, bottomY: number): stri
 }
 
 // ── Build single-page SVG (key tasks already filtered to fit one A4 page) ──
-function buildSinglePageSvg(cd: ChartData): { svg: string; width: number; height: number } {
+function buildSinglePageSvg(cd: ChartData, height = A4H): { svg: string; width: number; height: number } {
   const bodyH  = cd.rows.length * ROW_H
   const bodyY  = TITLE_H + HDR_H
   const pageBottomY = bodyY + bodyH
 
   const parts: string[] = []
-  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${A4W}" height="${A4H}" viewBox="0 0 ${A4W} ${A4H}" style="font-family:system-ui,-apple-system,sans-serif">`)
-  parts.push(`<rect width="${A4W}" height="${A4H}" fill="white"/>`)
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${A4W}" height="${height}" viewBox="0 0 ${A4W} ${height}" style="font-family:system-ui,-apple-system,sans-serif">`)
+  parts.push(`<rect width="${A4W}" height="${height}" fill="white"/>`)
   parts.push(`<g transform="translate(${MARGIN},${MARGIN})">`)
   parts.push(renderHeader(cd))
   parts.push(renderRows(cd, 0, cd.rows.length, bodyY))
   parts.push(renderDeps(cd, 0, cd.rows.length, bodyY))
   parts.push(renderVerticalLines(cd, TITLE_H, pageBottomY))
   parts.push('</g></svg>')
-  return { svg: parts.join('\n'), width: A4W, height: A4H }
+  return { svg: parts.join('\n'), width: A4W, height }
 }
 
 // ── Render SVG to canvas ────────────────────────────────────────────────
@@ -452,6 +453,21 @@ async function svgToCanvas(svgStr: string, svgW: number, svgH: number, dpi: numb
     img.src = url
   })
   return canvas
+}
+
+export async function exportToPng(
+  tasks: Task[], dependencies: Dependency[], projectName: string,
+  statusDate?: string | null, projectLines?: ProjectLine[],
+  projectStartDate?: string | null, projectEndDate?: string | null,
+) {
+  const chart = prepareChartData(tasks, dependencies, projectName, statusDate, projectLines, true, projectStartDate, projectEndDate)
+  const height = MARGIN * 2 + TITLE_H + HDR_H + chart.rows.length * ROW_H
+  if (height > 16384) throw new Error('当前任务过多，超出单张 PNG 的高度上限。请缩小导出范围，或使用分页 PDF。')
+  const { svg, width } = buildSinglePageSvg(chart, height)
+  const canvas = await svgToCanvas(svg, width, height, Math.min(2, 16384 / height))
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+    value => value ? resolve(value) : reject(new Error('浏览器未能生成 PNG')), 'image/png'))
+  saveAs(blob, (projectName || '甘特图') + '.png')
 }
 
 // ── Export as JPEG (single A4 page with key tasks) ─────────────────────

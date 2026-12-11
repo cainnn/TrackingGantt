@@ -1,0 +1,24 @@
+.project-guide-entry { flex: none; align-self: center; margin-inline: 8px 14px; }
+.project-guide-entry button { color: #006054; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.project-guide { position: fixed; z-index: 90; inset: auto max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) auto; width: min(380px,calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 16px; background: #fff; color: #202b32; border: 1px solid #dce3e6; border-radius: 10px; box-shadow: 0 6px 26px #182c3830; font-size: 14px; }
+.project-guide header,.project-guide footer,.project-guide-cards button > span:last-child { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.project-guide header { margin-bottom: 12px; }
+.project-guide h2,.project-guide h3 { font-size: 16px; font-weight: 650; }
+.project-guide h2:focus { outline: none; }
+.project-guide button,.project-guide a { cursor: pointer; }
+.project-guide header button { padding: 0 6px; font-size: 22px; line-height: 1.2; }
+.project-guide-cards { display: flex; gap: 10px; }
+.project-guide-cards button { flex: 1; overflow: hidden; border: 1px solid #dce3e6; border-radius: 6px; }
+.project-guide-cards button:hover { border-color: #18796e; }
+.project-guide-cards button > span:last-child { padding: 8px; }
+.guide-preview { display: grid; place-items: center; height: 68px; color: #00594c; font-weight: 700; background-color: #eff9f6; background-image: linear-gradient(90deg,transparent 95%,#d4e6e2 95%); background-size: 22px 100%; }
+.guide-play { color: #fff; font-size: 18px; background-image: radial-gradient(circle,#006054 16px,transparent 17px),repeating-linear-gradient(90deg,transparent 0 20px,#d4e6e2 21px 22px); }
+.project-guide small { color: #53636b; font-size: 12px; }
+.project-guide h3 { margin: 5px 0; }
+.project-guide p { line-height: 1.65; }
+.project-guide footer { margin-top: 14px; }
+.project-guide footer button { border: 1px solid #ced9db; border-radius: 4px; padding: 4px 12px; }
+.project-guide footer .guide-primary { background: #1266b6; border-color: #1266b6; color: #fff; }
+.project-guide iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; }
+.project-guide a { color: #075eab; }
+.project-guide-highlight { outline: 2px solid #178579 !important; outline-offset: -2px; }

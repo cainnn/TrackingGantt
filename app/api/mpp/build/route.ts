@@ -33,12 +33,13 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const mpp = await exportMpp(payload)
-    const filename = encodeURIComponent((payload.name || 'project') + '.mpp')
-    return new NextResponse(new Uint8Array(mpp), {
+    const format = req.nextUrl.searchParams.get('format') === 'xml' ? 'xml' : 'mpp'
+    const file = await exportMpp(payload, format)
+    const filename = encodeURIComponent((payload.name || 'project') + '.' + format)
+    return new NextResponse(new Uint8Array(file), {
       status: 200,
       headers: {
-        'Content-Type': 'application/vnd.ms-project',
+        'Content-Type': format === 'xml' ? 'application/xml' : 'application/vnd.ms-project',
         'Content-Disposition': `attachment; filename*=UTF-8''${filename}`,
         'Cache-Control': 'no-store',
       },
@@ -47,6 +48,6 @@ export async function POST(req: NextRequest) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('MPP build error:', msg)
     if (err instanceof CustomFieldError) return NextResponse.json(failure(msg, 400), { status: 400 })
-    return NextResponse.json(failure(`生成 MPP 失败：${msg}`, 500), { status: 500 })
+    return NextResponse.json(failure(`生成 Project 文件失败：${msg}`, 500), { status: 500 })
   }
 }

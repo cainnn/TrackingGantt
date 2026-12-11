@@ -27,6 +27,7 @@ export function activeScheduleTasks(tasks: Task[]) {
 }
 
 export interface TaskTiming {
+  freeSlack: number | null
   totalSlack: number | null
   critical: boolean
   reason?: string
@@ -50,7 +51,7 @@ export function analyzeSchedule(tasks: Task[], dependencies: Dependency[], proje
     if (summaryIds.has(task.id)) continue
     const start = scheduleMinute(task.start_date), end = scheduleMinute(task.end_date)
     if (start == null || end == null || end < start) {
-      result.tasks.set(task.id, { totalSlack: null, critical: false, reason: '日期缺失或无效' })
+      result.tasks.set(task.id, { freeSlack: null, totalSlack: null, critical: false, reason: '日期缺失或无效' })
       continue
     }
     nodes.set(task.id, { task, start, duration: end - start, latest: Infinity })
@@ -159,7 +160,10 @@ export function analyzeSchedule(tasks: Task[], dependencies: Dependency[], proje
   for (const [id, node] of nodes) {
     const reason = cyclic.has(id) ? '循环依赖' : unavailable.has(id) ? '摘要依赖或无效日期' : node.task.auto_schedule === false ? '手动任务日期固定' : inconsistent.has(id) ? '请先修正排程冲突' : undefined
     const slack = reason ? null : Math.round(node.latest - node.start)
-    result.tasks.set(id, { totalSlack: slack, critical: slack != null && slack <= 0, reason })
+    const successorGap = (outgoing.get(id) ?? []).reduce((min, edge) =>
+      Math.min(min, nodes.get(edge.to)!.start - node.start - edge.weight), Infinity)
+    const freeSlack = slack === null ? null : Math.max(0, Math.min(slack, successorGap))
+    result.tasks.set(id, { freeSlack, totalSlack: slack, critical: slack != null && slack <= 0, reason })
   }
   for (const e of edges) {
     const from = nodes.get(e.from)!, to = nodes.get(e.to)!

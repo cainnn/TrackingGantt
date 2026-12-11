@@ -30,6 +30,13 @@ async function main() {
   assert.deepEqual(result.tasks.map(t => t.custom_values[choice.id]), ['合格', '合格', '合格']);
   assert.equal(result.tasks[0].start_date, '2026-11-01'); assert.equal(result.tasks[0].duration, 7200);
   assert.equal(result.status_date, '2026-11-03'); assert.deepEqual(result.project_lines, payload.project_lines);
+  const xml = await fetch(base+'/api/mpp/build?format=xml', { method: 'POST', headers, body: JSON.stringify(payload) });
+  const xmlText = await xml.text();
+  assert.equal(xml.status, 200, xmlText.slice(0, 400));
+  assert.match(xml.headers.get('Content-Type'), /application\/xml/);
+  assert.match(xmlText, /<Project[^>]+schemas\.microsoft\.com\/project/);
+  assert.match(xmlText, /<StatusDate>2026-11-03/);
+  assert.ok(xmlText.includes('文件测试2') && xmlText.includes('支出金额'));
   const invalid = structuredClone(payload); invalid.tasks[0].custom_values[money.id] = '12.345';
   const rejected = await fetch(`${base}/api/mpp/build`, { method: 'POST', headers, body: JSON.stringify(invalid) });
   assert.equal(rejected.status, 400);

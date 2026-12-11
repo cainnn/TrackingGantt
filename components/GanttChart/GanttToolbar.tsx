@@ -34,7 +34,7 @@ import { addMinutesStr, toDateTimeStr } from '@/lib/clientTime'
 import { scheduleDurationMinutes } from '@/lib/clientTaskEdit'
 import YmdDateInput from '@/components/YmdDateInput'
 import { exportToExcel } from '@/lib/client/excelExport'
-import { exportToJpeg, exportToPdf } from '@/lib/client/chartExport'
+import { exportToJpeg, exportToPng, exportToPdf } from '@/lib/client/chartExport'
 import { parseExcelFile, validateImportData, type ImportTask, type ImportDep, type ImportProjectLine } from '@/lib/client/excelImport'
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
 import type { OptionalCol, IndicatorsConfig } from './GanttChart'
@@ -178,6 +178,7 @@ interface GanttToolbarProps {
   initialBaseline: SaveBaseline
   secondaryView?: boolean
   onNewStagesSaved?: () => void
+  getExportRows?: () => string[]
   displayStatusDate?: string | null
   filterControls?: React.ReactNode
   onZoomChange: (width: number) => void
@@ -222,7 +223,7 @@ export default function GanttToolbar({
   initialBaseline,
   readOnly,
   isMinute = false,
-  displayStatusDate, filterControls, onZoomChange, secondaryView, onNewStagesSaved,
+  getExportRows, displayStatusDate, filterControls, onZoomChange, secondaryView, onNewStagesSaved,
   colW,
   onExpandAll, onCollapseAll, onCascadeSort,
   onFocusTask,
@@ -608,6 +609,7 @@ export default function GanttToolbar({
   }, [projectId, dispatch])
 
   const [exportDropdown, setExportDropdown] = useState(false)
+  const [exportRange, setExportRange] = useState<'project' | 'chart'>('project')
   const exportDropdownRef = useRef<HTMLDivElement>(null)
   const [importDropdown, setImportDropdown] = useState(false)
   const importDropdownRef = useRef<HTMLDivElement>(null)
@@ -630,46 +632,66 @@ export default function GanttToolbar({
     return () => window.removeEventListener('mousedown', close)
   }, [importDropdown])
 
-  const handleExportExcel = useCallback(() => {
-    exportToExcel(tasks, dependencies, currentProject?.name ?? '甘特图', currentProject?.status_date, projectLines, {
-      planBaseline: currentProject?.plan_baseline,
-      isMinute,
-      customFields: currentProject?.custom_fields,
-    })
-    setExportDropdown(false)
-  }, [tasks, dependencies, currentProject, projectLines, isMinute])
+  const getExportPlan = () => {
+    const rows = (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted)
+    let selected = rows
+    if (exportRange === 'chart' && !secondaryView && getExportRows) {
+      const byId = new Map(rows.map(task => [task.id, task]))
+      const ids = getExportRows()
+      const included = new Set(ids)
+      selected = ids.flatMap((id, index) => {
+        const task = byId.get(id)
+        return task ? [{ ...task, order_index: index, parent_id: task.parent_id && included.has(task.parent_id) ? task.parent_id : null }] : []
+      })
+      if (!selected.length) throw new Error('当前图表没有任务。请调整筛选条件或选择整个项目。')
+    }
+    const selectedIds = new Set(selected.map(t => t.id))
+    return {
+      tasks: selected,
+      dependencies: (viewSnapshot?.dependencies ?? dependencies).filter(d => selectedIds.has(d.from_task_id) && selectedIds.has(d.to_task_id)),
+      date: displayStatusDate === undefined ? currentProject?.status_date : displayStatusDate,
+      lines: viewSnapshot ? viewSnapshot.lines ?? [] : projectLines,
+      fields: viewSnapshot ? viewSnapshot.customFields ?? [] : currentProject?.custom_fields,
+      baseline: viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline,
+      start: viewSnapshot ? null : currentProject?.start_date,
+      end: viewSnapshot ? null : currentProject?.end_date,
+    }
+  }
 
-  const handleExportJpeg = useCallback(async () => {
-    setExportDropdown(false)
-    await exportToJpeg(tasks, dependencies, currentProject?.name ?? '甘特图', currentProject?.status_date, projectLines,
-      currentProject?.start_date, currentProject?.end_date)
-  }, [tasks, dependencies, currentProject, projectLines])
-
-  const handleExportPdf = useCallback(async () => {
-    setExportDropdown(false)
-    await exportToPdf(tasks, dependencies, currentProject?.name ?? '甘特图', currentProject?.status_date, projectLines,
-      currentProject?.start_date, currentProject?.end_date)
-  }, [tasks, dependencies, currentProject, projectLines])
-
-  const handleExportMpp = useCallback(async () => {
+  const downloadChart = async (format: 'xlsx' | 'jpeg' | 'png' | 'pdf') => {
     setExportDropdown(false)
     try {
-      const idMap = new Map(tasks.map(t => [t.id, t]))
-      const codeOf = (id: string | null) => id ? idMap.get(id)?.task_code ?? null : null
-      const exportDate = (value: string | null | undefined) => {
-        const normalized = toDateTimeStr(value ?? null)
-        if (!normalized) return null
-        return isMinute ? normalized : normalized.slice(0, 10)
+      const plan = getExportPlan()
+      const name = currentProject?.name ?? '甘特图'
+      if (format === 'xlsx') {
+        await exportToExcel(plan.tasks, plan.dependencies, name, plan.date, plan.lines, {
+          planBaseline: plan.baseline, customFields: plan.fields, isMinute,
+        })
+      } else {
+        const render = { jpeg: exportToJpeg, png: exportToPng, pdf: exportToPdf }[format]
+        await render(plan.tasks, plan.dependencies, name, plan.date, plan.lines, plan.start, plan.end)
       }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '导出失败')
+    }
+  }
+
+  const handleExportProject = async (format: 'mpp' | 'xml') => {
+    setExportDropdown(false)
+    try {
+      const plan = getExportPlan()
+      const idMap = new Map(plan.tasks.map(t => [t.id, t]))
+      const codeOf = (id: string | null) => id ? idMap.get(id)?.task_code ?? null : null
+      const exportDate = (value?: string | null) => toDateTimeStr(value ?? null)
       const payload = {
         name: currentProject?.name ?? 'project',
-        start_date: exportDate(currentProject?.start_date),
-        end_date: exportDate(currentProject?.end_date),
-        status_date: exportDate(currentProject?.status_date),
+        start_date: exportDate(plan.start),
+        end_date: exportDate(plan.end),
+        status_date: exportDate(plan.date),
         time_granularity: isMinute ? 'minute' : 'day',
-        custom_fields: currentProject?.custom_fields ?? [],
-        project_lines: projectLines,
-        tasks: tasks
+        custom_fields: plan.fields ?? [],
+        project_lines: plan.lines,
+        tasks: plan.tasks
           .filter(t => !t.is_deleted)
           .map(t => ({
             task_code: t.task_code,
@@ -692,7 +714,7 @@ export default function GanttToolbar({
             deadline: exportDate(t.deadline),
             order_index: t.order_index,
           })),
-        dependencies: dependencies.map(d => ({
+        dependencies: plan.dependencies.map(d => ({
           from_task_code: idMap.get(d.from_task_id)?.task_code ?? '',
           to_task_code: idMap.get(d.to_task_id)?.task_code ?? '',
           type: d.type,
@@ -700,7 +722,7 @@ export default function GanttToolbar({
           active: d.active !== false,
         })).filter(d => d.from_task_code && d.to_task_code),
       }
-      const r = await authFetch('/api/mpp/build', {
+      const r = await authFetch('/api/mpp/build' + (format === 'xml' ? '?format=xml' : ''), {
         method: 'POST',
         headers: authFetchHeaders(true),
         body: JSON.stringify(payload),
@@ -713,7 +735,7 @@ export default function GanttToolbar({
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `${currentProject?.name ?? 'project'}.mpp`
+      a.download = `${currentProject?.name ?? 'project'}.${format}`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -721,7 +743,7 @@ export default function GanttToolbar({
     } catch (err) {
       alert(`导出 MS Project 失败：${err instanceof Error ? err.message : '未知错误'}`)
     }
-  }, [tasks, dependencies, currentProject, isMinute, projectLines])
+  }
 
   const handleCreateShareLink = useCallback(async () => {
     try {
@@ -1679,8 +1701,32 @@ export default function GanttToolbar({
           {label:'按工期升序',onSelect:()=>onCascadeSort('duration')},
           {label:'恢复任务顺序',onSelect:()=>onCascadeSort(null)},
         ]}/>
+        {/* Critical Path toggle */}
+        {onToggleCriticalPath && (
+          <button
+            onClick={onToggleCriticalPath}
+            aria-pressed={!!showCriticalPath} title="显示/隐藏关键路径"
+            className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded border text-[13px] font-medium cursor-pointer
+                       ${showCriticalPath
+                         ? 'border-red-400 text-red-600 bg-red-50 hover:bg-red-100'
+                         : 'border-gray-300 text-gray-600 hover:bg-gray-50 bg-white'}`}
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M1 8h3l2-5 3 10 2-5h4" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+            关键路径
+          </button>
+        )}
+        {onVisibleColsChange && <button type="button" className="chart-float-toggle"
+          title="查看总时差和自由时差，以及任务条右侧的可延迟时间" aria-pressed={visibleCols?.includes('slack') && visibleCols.includes('freeSlack')}
+          onClick={() => {
+            const cols = visibleCols ?? []
+            onVisibleColsChange(cols.includes('slack') && cols.includes('freeSlack')
+              ? cols.filter(col => col !== 'slack' && col !== 'freeSlack')
+              : [...new Set<OptionalCol>([...cols, 'slack', 'freeSlack'])])
+          }}>浮动</button>}
         <span className="gantt-toolbar-spacer" />
-        <button type="button" className="chart-field-button" disabled={selectedIds.length!==1}
+        <button type="button" data-guide-attributes className="chart-field-button" disabled={selectedIds.length!==1}
           title={selectedIds.length===1?'查看所选任务的自定义字段':'选择一个任务后查看自定义字段'} onClick={()=>{
             if(readOnly) setAttributeViewTask((viewSnapshot?.tasks??tasks).find(t=>t.id===selectedIds[0])??null)
             else setOpenFieldEditor(true)
@@ -1699,31 +1745,19 @@ export default function GanttToolbar({
         </div>
         <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('all')}>显示全部</button>
         {/* Export dropdown */}
-        <div className="relative">
+        <div data-guide-export className="relative" ref={exportDropdownRef}>
           <LabelIc label="导出" icon={<IcoDownload />} onClick={() => setExportDropdown(v => !v)} />
           {exportDropdown && (
-            <div ref={exportDropdownRef}
+            <div
                  className="absolute top-full right-0 mt-1 z-50 bg-white border border-gray-300 rounded-lg shadow-lg py-1 min-w-[140px]">
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportExcel}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h4"/></svg>
-                导出 Excel
-              </button>
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportJpeg}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="2" width="12" height="12" rx="1.5"/><circle cx="6" cy="10" r="1.5"/><path d="M8 5l3 4H5z"/></svg>
-                导出图片 (JPEG)
-              </button>
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportPdf}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h2.5a1.5 1.5 0 010 3H5V5z" fill="currentColor" opacity="0.3"/><path d="M5 11h6"/></svg>
-                导出 PDF
-              </button>
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportMpp}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h6"/><path d="M3 1v14" strokeWidth="2"/></svg>
-                导出 MS Project (.mpp)
-              </button>
+              {getExportRows && !secondaryView && <label className="flex flex-col gap-1 px-3 py-2 text-xs text-gray-600">导出范围
+                <select value={exportRange} onChange={e => setExportRange(e.target.value as typeof exportRange)}>
+                  <option value="project">整个项目</option><option value="chart">当前图表（筛选及折叠）</option>
+                </select></label>}
+              {([['xlsx', '导出 Excel'], ['png', '导出图片 (PNG)'], ['jpeg', '导出图片 (JPEG)'], ['pdf', '导出 PDF'],
+                 ['xml', '导出 MS Project (.xml)'], ['mpp', '导出 MS Project (.mpp)']] as const).map(([format, label]) =>
+                <button key={format} className="block w-full whitespace-nowrap px-3 py-1.5 text-left text-xs hover:bg-blue-50"
+                  onClick={() => format === 'xml' || format === 'mpp' ? void handleExportProject(format) : void downloadChart(format)}>{label}</button>)}
               {!readOnly && (
                 <button className="w-full px-3 py-1.5 mt-1 border-t border-gray-100 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
                         onClick={handleCreateShareLink}>
@@ -2060,22 +2094,7 @@ export default function GanttToolbar({
 
         {sep}
 
-        {/* Critical Path toggle */}
-        {onToggleCriticalPath && (
-          <button
-            onClick={onToggleCriticalPath}
-            title="显示/隐藏关键路径"
-            className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded border text-[13px] font-medium cursor-pointer
-                       ${showCriticalPath
-                         ? 'border-red-400 text-red-600 bg-red-50 hover:bg-red-100'
-                         : 'border-gray-300 text-gray-600 hover:bg-gray-50 bg-white'}`}
-          >
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M1 8h3l2-5 3 10 2-5h4" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            关键路径
-          </button>
-        )}
+
 
         {/* Project Lines + AI */}
         {onToggleProjectLines && (

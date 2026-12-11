@@ -30,6 +30,8 @@ test('all four dependency types use the appropriate event endpoints with signed 
     const weight = (type & 2 ? 60 : 0) - (type & 1 ? 30 : 0) + lag
     const tasks = [task('a', 100, 60), task('b', 100 + weight, 30)]
     const result = analyzeSchedule(tasks, [dep('a', 'b', type, lag)], date(300))
+    assert.equal(result.tasks.get('a')?.freeSlack, 0)
+    assert.equal(result.tasks.get('b')?.freeSlack, 170 - weight)
     assert.equal(result.tasks.get('a')?.totalSlack, Math.min(140, 170 - weight))
     assert.equal(result.tasks.get('b')?.totalSlack, 170 - weight)
     assert.equal(getPlanScheduleIssues(tasks, [dep('a', 'b', type, lag)], { anchorDate: date(100), isMinute: true }).length, 0)
@@ -72,6 +74,7 @@ test('contradictory lower constraints, bad dependencies and cycles never present
   const issues = getPlanScheduleIssues([task('a', 0, 30), task('b', 20, 30)], [dep('a', 'b')])
   assert.equal(issues[0].taskId, 'b'); assert.equal(issues[0].relatedTaskId, 'a'); assert.equal(issues[0].dependencyId, 'ab')
   const cyclic = analyzeSchedule([a, b, task('ok', 0, 60)], [dep('a', 'b'), dep('b', 'a')])
+  assert.equal(cyclic.tasks.get('a')?.freeSlack, null)
   assert.equal(cyclic.tasks.get('a')?.totalSlack, null)
   assert.equal(cyclic.tasks.get('ok')?.totalSlack, 0)
   assert.ok(getPlanScheduleIssues([a, b], [dep('a', 'b'), dep('b', 'a')]).some(i => i.kind === 'cycle'))
@@ -100,4 +103,12 @@ test('nested summary finish dependencies identify the driving leaf and preserve 
 test('wall-clock schedule minutes keep calendar days stable across daylight saving boundaries', () => {
   assert.equal(scheduleMinute('2026-03-09T00:00:00')! - scheduleMinute('2026-03-08T00:00:00')!, 1440)
   assert.equal(scheduleMinute('2026-11-02T00:00:00')! - scheduleMinute('2026-11-01T00:00:00')!, 1440)
+})
+
+test('free slack respects the earliest successor gap and available project slack', () => {
+  const tasks = [task('a', 0, 30), task('b', 45, 10), task('c', 90, 10)]
+  const links = [dep('a', 'b', 2, 5), dep('a', 'c')]
+  assert.equal(analyzeSchedule(tasks, links, date(120)).tasks.get('a')?.freeSlack, 10)
+  tasks[0].deadline = date(34)
+  assert.equal(analyzeSchedule(tasks, links, date(120)).tasks.get('a')?.freeSlack, 4)
 })

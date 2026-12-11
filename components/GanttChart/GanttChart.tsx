@@ -82,7 +82,7 @@ export { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE, CONSTRAINT_NEEDS_DATE } from
 import { CONSTRAINT_TYPES, DEFAULT_CONSTRAINT_TYPE } from './constants'
 import { computeTaskStatus, STATUS_META } from '@/lib/taskStatus'
 // Optional column keys (编号 and 任务名称 are always shown)
-export type OptionalCol = 'assigned' | 'pct' | 'duration' | 'start' | 'end' | 'pred' | 'succ' | 'lag' | 'taskType' | 'ctype' | 'cdate' | 'ddate' | 'status' | 'inactive' | 'slack' | 'baselineStart' | 'baselineFinish' | 'baselineDuration'
+export type OptionalCol = 'assigned' | 'pct' | 'duration' | 'start' | 'end' | 'pred' | 'succ' | 'lag' | 'taskType' | 'ctype' | 'cdate' | 'ddate' | 'status' | 'inactive' | 'slack' | 'freeSlack' | 'baselineStart' | 'baselineFinish' | 'baselineDuration'
 export const OPTIONAL_COL_META: { key: OptionalCol; label: string; width: number }[] = [
   { key:'assigned', label:'分配', width:108 },
   { key: 'status',     label: '状态',     width: COL_STATUS },
@@ -98,6 +98,7 @@ export const OPTIONAL_COL_META: { key: OptionalCol; label: string; width: number
   { key: 'cdate',      label: '限制日期', width: COL_CDATE },
   { key: 'ddate',      label: '截止日期', width: COL_DDATE },
   { key: 'inactive',   label: '无效',     width: 60 },
+  { key: 'freeSlack', label: '自由时差', width: 100 },
   { key: 'slack', label: '总时差', width: 100 },
   { key: 'baselineStart', label: '基线开始偏差', width: 120 },
   { key: 'baselineFinish', label: '基线完成偏差', width: 120 },
@@ -245,6 +246,7 @@ interface Props {
   timelineRequest?: { kind: 'all' | 'selection' | 'status' | 'tasks'; taskIds?: string[]; id: number }
   onColWChange?: (width: number) => void
   viewRestore?: { state: ChartViewState; id: number }
+  onExportRowsReady?: (read: (() => string[]) | null) => void
   onCaptureReady?: (capture: (() => ChartViewState) | null) => void
 }
 
@@ -268,7 +270,7 @@ export default function GanttChart({
   showComparison = true,
   onStatusDatePreviewChange,
   discardSignal = 0,
-  timelineRequest, onColWChange, viewRestore, onCaptureReady,
+  timelineRequest, onColWChange, viewRestore, onCaptureReady, onExportRowsReady,
 }: Props) {
   const assignedLabel=useCallback((task:Task)=>[...assignedNames(task, assignmentMeta?.[task.id]),...(assignmentMeta?.[task.id]?.virtualNames??[])].join('、'),[assignmentMeta])
   const dispatch    = useAppDispatch()
@@ -404,13 +406,14 @@ export default function GanttChart({
     return new Map(analysisTasks.map(t => [t.id, baseline && originals.has(t.id) ? taskScheduleVariance(t, originals.get(t.id)!) : null]))
   }, [analysisTasks, statusBaseline])
   const metricValue = useCallback((task: Task, key: string): number | null => {
+    if (key === 'freeSlack') return scheduleAnalysis.tasks.get(task.id)?.freeSlack ?? null
     if (key === 'slack') return scheduleAnalysis.tasks.get(task.id)?.totalSlack ?? null
     const value = varianceMap.get(task.id)
     return key === 'baselineStart' ? value?.start ?? null : key === 'baselineFinish' ? value?.finish ?? null : value?.duration ?? null
   }, [scheduleAnalysis, varianceMap])
   const metricText = useCallback((task: Task, key: string) => {
     const value = metricValue(task, key)
-    return key === 'slack' || isMinute ? value == null ? '—' : fmtMinDur(value, { signed: true, dayOnly: !isMinute }) : formatBaselineDuration(value, isMinute, true)
+    return key === 'slack' || key === 'freeSlack' || isMinute ? value == null ? '—' : fmtMinDur(value, { signed: true, dayOnly: !isMinute }) : formatBaselineDuration(value, isMinute, true)
   }, [metricValue, isMinute])
 
   // 摘要任务集合（有子任务的任务不可直接拖动，日期由子任务决定）
@@ -904,7 +907,7 @@ export default function GanttChart({
           case 'cdate':      return t.auto_schedule === false ? '' : (t.constraint_date ?? '').split('T')[0]
           case 'ddate':      return (t.deadline ?? '').split('T')[0]
           case 'status':     return statusValue(t)
-          case 'slack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(t, k)
+          case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(t, k)
           case 'inactive':   return t.inactive ? '是' : '否'
         }
       }
@@ -936,7 +939,7 @@ export default function GanttChart({
           case 'cdate':      return t.auto_schedule === false ? '' : (t.constraint_date ?? '')
           case 'ddate':      return t.deadline ?? ''
           case 'status':     return statusValue(t)
-          case 'slack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricValue(t, sortCol) ?? -Infinity
+          case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricValue(t, sortCol) ?? -Infinity
           default:           return 0
         }
       }
@@ -968,6 +971,11 @@ export default function GanttChart({
 
     return rows
   }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
+
+  useEffect(() => {
+    onExportRowsReady?.(() => displayRows.map(row => row.task.id))
+    return () => onExportRowsReady?.(null)
+  }, [displayRows, onExportRowsReady])
 
   const rowDropTarget = useCallback((index: number | null) => {
     if (index === null || !displayRows.length) return null
@@ -2385,7 +2393,7 @@ export default function GanttChart({
       return m + CELL_PAD
     }
     return {
-      slack: 110, baselineStart: 140, baselineFinish: 140, baselineDuration: 140,
+      slack: 110, freeSlack: 110, baselineStart: 140, baselineFinish: 140, baselineDuration: 140,
       name:       Math.max(MIN_NAME_W, headerW('任务名称'), contentW(t => t.name ?? '') + 32),
       assigned: Math.max(headerW('分配'),contentW(assignedLabel)),
       pct:        Math.max(headerW('完成'),     contentW(t => `${Math.round(t.percent_done ?? 0)}%`)),
@@ -2428,7 +2436,7 @@ export default function GanttChart({
   const leftInnerW = Math.max(leftNaturalW, effectivePanelW)
   // Map visible column keys to their computed widths
   const visibleColWidths = useMemo(() => {
-    const map: Record<OptionalCol, number> = { assigned:0, pct: 0, duration: 0, start: 0, end: 0, pred: 0, succ: 0, lag: 0, taskType: 0, ctype: 0, cdate: 0, ddate: 0, status: 0, inactive: 0, slack: 0, baselineStart: 0, baselineFinish: 0, baselineDuration: 0 }
+    const map: Record<OptionalCol, number> = { assigned:0, pct: 0, duration: 0, start: 0, end: 0, pred: 0, succ: 0, lag: 0, taskType: 0, ctype: 0, cdate: 0, ddate: 0, status: 0, inactive: 0, slack: 0, freeSlack: 0, baselineStart: 0, baselineFinish: 0, baselineDuration: 0 }
     const visibleKeys = OPTIONAL_COL_META.filter(c => visibleCols.includes(c.key)).map(c => c.key)
     visibleKeys.forEach((k, i) => { map[k] = rightColWidths[i] ?? 0 })
     return map
@@ -2481,7 +2489,7 @@ export default function GanttChart({
       ddate:      t => fmt(t.deadline),
       status:     statusValue,
       inactive:   t => t.inactive ? '是' : '否',
-      slack: t => metricText(t, 'slack'), baselineStart: t => metricText(t, 'baselineStart'),
+      slack: t => metricText(t, 'slack'), freeSlack: t => metricText(t, 'freeSlack'), baselineStart: t => metricText(t, 'baselineStart'),
       baselineFinish: t => metricText(t, 'baselineFinish'), baselineDuration: t => metricText(t, 'baselineDuration'),
     }
     const out = {} as Record<OptionalCol, string[]>
@@ -2773,7 +2781,7 @@ export default function GanttChart({
           case 'cdate': return summary || task.auto_schedule === false || !CONSTRAINT_TYPES.find(c => c.value === (task.constraint_type || DEFAULT_CONSTRAINT_TYPE))?.needsDate ? '—' : formatDateDisplay(task.constraint_date)
           case 'ddate': return summary || !task.deadline ? '—' : formatDateDisplay(task.deadline)
           case 'inactive': return task.inactive ? '是' : '否'
-          case 'slack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(task, col)
+          case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(task, col)
           case 'status': {
             const { status } = computeTaskStatus(task, statusDateObj,
               { allTasks: tasks, deps, planBaseline: statusBaseline, seqMap, isMinute })
@@ -2992,7 +3000,7 @@ export default function GanttChart({
           {renderColHeader('ddate', '截止日期', colDDateW)}
           {renderColHeader('pct', '完成', colPctW)}
           {renderColHeader('inactive', '无效', colInactiveW)}
-          {(['slack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).map(key => <React.Fragment key={key}>{renderColHeader(key, OPTIONAL_COL_META.find(c => c.key === key)!.label, visibleColWidths[key])}</React.Fragment>)}
+          {(['slack', 'freeSlack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).map(key => <React.Fragment key={key}>{renderColHeader(key, OPTIONAL_COL_META.find(c => c.key === key)!.label, visibleColWidths[key])}</React.Fragment>)}
             {onVisibleColsChange && <TaskColumnMenu columns={OPTIONAL_COL_META} selected={visibleCols} onChange={onVisibleColsChange} />}
         </div>
 
@@ -3141,12 +3149,12 @@ export default function GanttChart({
                     </span>}
                   </div>
 
-                  {(['slack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).filter(key => visibleColWidths[key] > 0).map(key => {
+                  {(['slack', 'freeSlack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).filter(key => visibleColWidths[key] > 0).map(key => {
                     const value = metricValue(t, key)
-                    const reason = key === 'slack' ? scheduleAnalysis.tasks.get(t.id)?.reason ?? (row.hasChildren ? '摘要任务不单独计算' : '停用任务不参与计算') : !currentProject?.plan_baseline ? '尚未设置固定项目基线' : '此任务不在固定基线中'
+                    const reason = key === 'slack' || key === 'freeSlack' ? scheduleAnalysis.tasks.get(t.id)?.reason ?? (row.hasChildren ? '摘要任务不单独计算' : '停用任务不参与计算') : !currentProject?.plan_baseline ? '尚未设置固定项目基线' : '此任务不在固定基线中'
                     return <div key={key} data-task-cell={t.id} data-col={key} style={{ width: visibleColWidths[key], order: colOrderOf(key) }}
-                      title={value == null ? reason : key === 'slack' ? '按当前计划计算的可延迟时间；负值表示需提前' : `相对固定基线「${currentProject?.plan_baseline?.sourceVersionName}」，正值为延后或增加`}
-                      className={`flex h-full flex-none items-center justify-end border-r border-gray-100 px-2 text-[11px] ${cellRing(key)} ${value != null && (key === 'slack' ? value < 0 : value > 0) ? 'text-red-700' : 'text-gray-600'}`}
+                      title={value == null ? reason : key === 'freeSlack' ? '保持后续任务日期及项目期限时，可推迟的时间' : key === 'slack' ? '按当前计划计算的可延迟时间；负值表示需提前' : `相对固定基线「${currentProject?.plan_baseline?.sourceVersionName}」，正值为延后或增加`}
+                      className={`flex h-full flex-none items-center justify-end border-r border-gray-100 px-2 text-[11px] ${cellRing(key)} ${value != null && (key === 'slack' || key === 'freeSlack' ? value < 0 : value > 0) ? 'text-red-700' : 'text-gray-600'}`}
                       onClick={pickCell(key)}>{metricText(t, key)}</div>
                   })}
 
@@ -4137,6 +4145,9 @@ export default function GanttChart({
 
             const pct   = Math.max(0, Math.min(1, timeBasedPercent(t, statusDateObj) / 100))
             const doneW = w * pct
+            const timing = scheduleAnalysis.tasks.get(t.id)
+            const floatWidth = visibleCols.includes('slack') ? Math.max(0, timing?.totalSlack ?? 0) * pxPerMin : 0
+            const freeWidth = visibleCols.includes('freeSlack') ? Math.max(0, timing?.freeSlack ?? 0) * pxPerMin : 0
             const hovered = hoveredBar === t.id
             const isCritical = criticalSet.has(t.id)
             const traced = traceHighlight?.taskIds.has(t.id)
@@ -4165,6 +4176,8 @@ export default function GanttChart({
                    }
                    e.currentTarget.style.cursor = cursor
                  }}>
+                {floatWidth > 0 && <rect x={x+w} y={y+BAR_H/2-3} width={floatWidth} height={6} fill="#b2c3cc" pointerEvents="none" data-float="total" />}
+                {freeWidth > 0 && <rect x={x+w} y={y+BAR_H/2-1} width={freeWidth} height={2} fill="#447489" pointerEvents="none" data-float="free" />}
                 {/* 任务条背景（整个区域，无交互） */}
                 <rect x={x} y={y} width={w} height={BAR_H} fill={barBg} rx={3}
                       style={{ pointerEvents:'none' }} />

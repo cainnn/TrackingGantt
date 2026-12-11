@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
 using Aspose.Tasks;
 
 namespace AsposeTasksCli;
@@ -41,11 +43,28 @@ internal static partial class Program
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(metadata, JsonOpts)));
         project.CustomProps.Add(MetadataProperty, encoded);
     }
-    private static FileMetadata? ReadMetadata(Project project)
+    // MSPDI has no document custom-properties element. A prolog instruction
+    // carries our field IDs and scope while standard Project readers use the native fields.
+    private const string XmlMetadataTarget = "tracking-gantt-fields";
+    private static void SaveXml(Project project, string filename)
     {
-        if (!project.CustomProps.Contains(MetadataProperty)) return null;
+        project.Save(filename, Aspose.Tasks.Saving.SaveFileFormat.Xml);
+        var xml = XDocument.Load(filename, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        xml.Root!.AddBeforeSelf(new XProcessingInstruction(XmlMetadataTarget, project.CustomProps[MetadataProperty].Value.ToString()!));
+        xml.Save(filename, System.Xml.Linq.SaveOptions.DisableFormatting);
+    }
+
+    private static FileMetadata? ReadMetadata(Project project, string filename)
+    {
+        string? encoded = project.CustomProps.Contains(MetadataProperty) ? project.CustomProps[MetadataProperty].Value?.ToString() : null;
+        if (encoded == null && Path.GetExtension(filename).Equals(".xml", StringComparison.OrdinalIgnoreCase)) {
+            using var reader = XmlReader.Create(filename, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            while (reader.Read() && reader.NodeType != XmlNodeType.Element) {
+                if (reader.NodeType == XmlNodeType.ProcessingInstruction && reader.Name == XmlMetadataTarget) { encoded = reader.Value; break; }
+            }
+        }
+        if (encoded == null) return null;
         try {
-            var encoded = project.CustomProps[MetadataProperty].Value?.ToString() ?? "";
             if (encoded.Length > 8 * 1024 * 1024) throw new InvalidDataException("属性配置过大");
             var metadata = JsonSerializer.Deserialize<FileMetadata>(Convert.FromBase64String(encoded), JsonOpts);
             if (metadata?.Version != 1 || metadata.Fields.Count > 100) throw new InvalidDataException("属性配置版本无效");
@@ -165,7 +184,7 @@ internal static partial class Program
     {
         var project = new Project(file);
         var tasks = new List<Aspose.Tasks.Task>(); CollectTasks(project.RootTask, tasks);
-        var metadata = ReadMetadata(project) ?? throw new InvalidDataException("Project 未能保存属性配置，已停止导出");
+        var metadata = ReadMetadata(project, file) ?? throw new InvalidDataException("Project 未能保存属性配置，已停止导出");
         var fields = ReadCustomFields(project, tasks, metadata);
         if (fields.Count != input.CustomFields.Count) throw new InvalidDataException("Project 属性数量校验失败，已停止导出");
         foreach (var original in input.Tasks) {

@@ -168,15 +168,15 @@ export async function importMpp(mppBuffer: Buffer): Promise<ImportResult> {
   }
 }
 
-export async function exportMpp(payload: ExportPayload): Promise<Buffer> {
+export async function exportMpp(payload: ExportPayload, format: 'mpp' | 'xml' = 'mpp'): Promise<Buffer> {
   const dir = await mkdtemp(path.join(tmpdir(), 'aspose-mpp-'))
   const inJson = path.join(dir, 'in.json')
-  const outMpp = path.join(dir, 'out.mpp')
+  const output = path.join(dir, 'out.' + format)
   try {
     const transfer = prepareTaskAttributeTransfer(payload.tasks, normalizeCustomFields(payload.custom_fields ?? []))
     await writeFile(inJson, JSON.stringify({ ...payload, custom_fields: transfer.fields, tasks: transfer.tasks }))
-    await runCli(['export', inJson, outMpp])
-    return await readFile(outMpp)
+    await runCli(['export', inJson, output])
+    return await readFile(output)
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }

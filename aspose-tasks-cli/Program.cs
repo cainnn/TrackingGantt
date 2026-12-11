@@ -83,7 +83,7 @@ internal static partial class Program
         var rootTask = project.RootTask;
         var allTasks = new List<Aspose.Tasks.Task>();
         CollectTasks(rootTask, allTasks);
-        var metadata = ReadMetadata(project);
+        var metadata = ReadMetadata(project, input);
         var customFields = ReadCustomFields(project, allTasks, metadata);
 
         var parentMap = BuildParentMap(rootTask);
@@ -286,9 +286,9 @@ internal static partial class Program
     // ───────────────────────────── EXPORT ─────────────────────────────
     private static int RunExport(string[] args)
     {
-        if (args.Length < 3) return Fail("usage: export <input.json> <output.mpp>");
+        if (args.Length < 3) return Fail("usage: export <input.json> <output.mpp|output.xml>");
         var inputJson = args[1];
-        var outputMpp = args[2];
+        var outputPath = args[2];
 
         ExportInput payload;
         using (var fs = File.OpenRead(inputJson))
@@ -348,8 +348,11 @@ internal static partial class Program
             }
         }
 
-        project.Save(outputMpp, new MPPSaveOptions { WriteViewData = true });
-        VerifyCustomFieldRoundtrip(outputMpp, payload);
+        if (Path.GetExtension(outputPath).Equals(".xml", StringComparison.OrdinalIgnoreCase))
+            SaveXml(project, outputPath);
+        else
+            project.Save(outputPath, new MPPSaveOptions { WriteViewData = true });
+        VerifyCustomFieldRoundtrip(outputPath, payload);
         return 0;
     }
 
