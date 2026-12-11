@@ -82,8 +82,9 @@ async function run(){
   await api(token,'/team-mail','POST',{...mail,password:''})
   await dir({action:'resource',name:'周末设备',kind:'labor',rate:2,capacity:4,workdays:[6,0]})
   const resource=(await get()).resources[0]
+  const field={id:randomUUID(),name:'验收台数',type:'number',unit:'台'}
   const task=randomUUID(),work='/projects/'+project+'/workspace'
-  await api(token,'/tasks/'+project,'POST',{id:task,name:'小时拖动',task_code:'1',start_date:'2026-12-08T00:00:00',end_date:'2026-12-09T00:00:00',duration:1440,auto_schedule:false},201)
+  await api(token,'/tasks/'+project,'POST',{id:task,name:'小时拖动',custom_fields:[field],custom_values:{[field.id]:'0'},task_code:'1',start_date:'2026-12-08T00:00:00',end_date:'2026-12-09T00:00:00',duration:1440,auto_schedule:false},201)
   const patch={action:'people',taskId:task,people:[{userId:member.user.id,hours:3}],virtual:[{id:resource.id,quantity:4}],resourceRevision:0,revision:0}
   await api(token,work,'PATCH',{...patch,people:[{userId:colleague.user.id,hours:1}]},409)
   const saved=await api(token,work,'PATCH',patch);assert.deepEqual(saved.taskMeta[task].virtualNames,['周末设备'])
@@ -257,6 +258,11 @@ async function run(){
     await viewer.waitForSelector('[data-list-task] [data-column=stage] select:disabled')
     assert.equal(await viewer.$('[aria-label="在打开中添加任务"]'),null)
     assert.ok(await viewer.$('[data-list-task] .list-assigned:disabled'))
+    await viewer.select('[data-list-task="'+task+'"] .list-actions select','custom')
+    const panel='[role=dialog][aria-label="任务属性"]'
+    await viewer.waitForSelector(panel)
+    assert.ok((await viewer.$eval(panel,e=>e.textContent)).includes('0 台'))
+    assert.equal(await viewer.$(panel+' input'),null)
     await viewerContext.close()
 
     const minuteProject=(await api(token,'/projects','POST',{name:'状态日期小时刻度 '+key,time_granularity:'minute',start_date:'2026-12-08T09:00',status_date:'2026-12-08T13:15',use_template:false},201)).id

@@ -102,3 +102,22 @@ test('日历按周截取跨周任务，交叠任务独占轨道，零点完成�
   assert.deepEqual(first.map(b=>[b.task.id,b.left,b.right,b.lane]),[['span',4,6,0],['same',4,4,1]])
   assert.deepEqual(second.map(b=>[b.task.id,b.left,b.right]),[['span',0,0]])
 })
+
+test('列表属性列按名称、类型和单位组合，各行仍使用自己的定义并兼容旧列偏好',async()=>{
+  const {listAttributeColumns}=await import('../lib/projectTaskList.js')
+  const first={id:'a',name:'数量',type:'number' as const,unit:'台'}
+  const second={...first,id:'b'}
+  const other={...first,unit:'套'}
+  const data=listAttributeColumns([
+    task('1',{custom_fields:[first]}),task('2',{custom_fields:[second]}),
+    task('3',{custom_fields:[other]}),task('4',{custom_fields:[{...first,archived:true}]}),
+    task('5',{custom_values:{b:'0'}}), task('6',{is_deleted:true,custom_fields:[{...first,name:'已删除'}]})
+  ],[second])
+  assert.equal(data.byKey.size,2)
+  const [units,sets]=[...data.byKey.values()]
+  assert.notEqual(units.label,sets.label)
+  assert.deepEqual([...units.byTask].map(([taskId,f])=>[taskId,f.id]),[['1','a'],['2','b'],['5','b']])
+  assert.deepEqual(data.resolve(['budget','field:b','field:a']),['budget',units.key,sets.key])
+  assert.deepEqual(data.resolve(data.persist(units.key)),[units.key])
+  assert.deepEqual(data.resolve(data.persist(sets.key)),[sets.key])
+})

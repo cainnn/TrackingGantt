@@ -1,9 +1,9 @@
 'use client'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import type { Task, TaskCustomField } from '@/types'
+import type { Task } from '@/types'
 import { boardStage, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
-import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, groupListTasks, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
-import { formatCustomValue, taskCustomFields } from '@/lib/taskCustomFields'
+import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, groupListTasks, listAttributeColumns, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
+import { formatCustomValue } from '@/lib/taskCustomFields'
 import { computeTimeBasedPercent } from '@/lib/projectProgress'
 import { useCreateProjectTask } from '@/lib/client/useCreateProjectTask'
 import { exportWorkspaceTable } from '@/lib/client/exportWorkspaceTable'
@@ -55,13 +55,11 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
   const budgets = useMemo(()=>resource.data ? listBudgetCents(resource.data) : null,[resource.data])
   const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse),
     [tasks,workspace.taskMeta,statusDate,layout])
-  const fields = useMemo(()=>{
-    const map = new Map<string,TaskCustomField>()
-    for (const t of allTasks) if (!t.is_deleted) for (const f of taskCustomFields(t,legacyFields)) if (!f.archived) map.set(f.id,f)
-    return map
-  },[allTasks,legacyFields])
-  const available = [...LIST_COLUMNS,...Array.from(fields.values(),f=>({key:'field:'+f.id,label:f.name}))]
-  const columns = layout.columns.flatMap(key=>available.find(c=>c.key===key)??[])
+  const attributes = useMemo(()=>listAttributeColumns(allTasks,legacyFields),[allTasks,legacyFields])
+  const attributeChoices = Array.from(attributes.byKey.values(),({key,label})=>({key,label}))
+  const available = [...LIST_COLUMNS,...attributeChoices.map(c=>({...c,group:'自定义属性'}))]
+  const selectedKeys = attributes.resolve(layout.columns)
+  const columns = selectedKeys.flatMap(key=>available.find(c=>c.key===key)??[])
   const active = selected.length===1 ? tasks.find(t=>t.id===selected[0]) : undefined
   const day = (s:string|null)=>s ? s.slice(0,project?.time_granularity==='minute'?16:10).replace('T',' ').replaceAll('-','/') : ''
   function configure(changes:Partial<Layout>) {
@@ -70,6 +68,9 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
     setLimit(100)
     if ('group' in changes || 'grouped' in changes) setCollapsed(new Set())
     try { localStorage.setItem(storageKey,JSON.stringify(next)) } catch { /* In-memory layout still works. */ }
+  }
+  function showColumns(keys:string[]) {
+    configure({columns:[...new Set(keys.flatMap(attributes.persist))]})
   }
   function amount(rows:Task[]) {
     if (!budgets) return '—'
@@ -82,8 +83,8 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
     if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate)]
     if (key==='budget') return budgets ? (budgets.get(t.id)??0)/100 : '—'
     if (key==='progress') return computeTimeBasedPercent(t,statusDate)+'%'
-    const id = key.slice(6)
-    return formatCustomValue(t.custom_values?.[id],fields.get(id))
+    const field=attributes.byKey.get(key)?.byTask.get(t.id)
+    return field ? formatCustomValue(t.custom_values?.[field.id],field) : ''
   }
   async function download() {
     setExporting(true); setExportError('')
@@ -111,6 +112,9 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
     if (key==='assigned') return <button className="list-assigned" title={'分配人员 · '+t.name} disabled={!canChange}
       onClick={e=>onAllocate(t,e.currentTarget)}>{value(t,key)}</button>
     if (key==='budget') return amount([t])
+    const field=attributes.byKey.get(key)?.byTask.get(t.id)
+    if (field) return <button className="list-attribute-value" aria-label={t.name+'的'+field.name} onClick={()=>onTask(t.id,true)}>
+      {formatCustomValue(t.custom_values?.[field.id],field)||'未填写'}</button>
     return value(t,key) || '—'
   }
   const remaining = groups.reduce((n,g)=>n+(layout.grouped && collapsed.has(g.key)?0:g.tasks.length),0)
@@ -125,10 +129,11 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
       <select aria-label="任务列表排序" value={layout.sort} onChange={e=>configure({sort:e.target.value as ListSort})}><option value="order">任务顺序</option><option value="name">名称</option><option value="end">完成日期</option><option value="progress">完成进度</option></select>
       <button aria-label="反转排序" aria-pressed={layout.reverse} onClick={()=>configure({reverse:!layout.reverse})}>{layout.reverse?'↓':'↑'}</button>
       <span className="list-toolbar-space"/>
-      <button disabled={!active} title="选择任务后查看自定义字段" onClick={()=>active&&onTask(active.id,true)}>自定义字段</button>
+      <TaskColumnMenu triggerLabel="自定义属性" attributesOnly columns={attributeChoices} selected={selectedKeys}
+        onChange={showColumns} onOpenTask={active?()=>onTask(active.id,true):undefined}/>
       {filter}
       <button disabled={!tasks.length||exporting||(showLiveBudget&&!budgets&&!resource.error)} onClick={()=>void download()}>导出</button>
-      <TaskColumnMenu triggerLabel="视图" columns={available} selected={layout.columns} onChange={columns=>configure({columns})}/>
+      <TaskColumnMenu triggerLabel="视图" columns={available} selected={selectedKeys} onChange={showColumns}/>
     </div>
     {exportError&&<div role="alert">{exportError}</div>}
     {resource.error && <div role="alert" className="view-note">预算暂不可用 <button onClick={resource.reload}>重新加载</button></div>}
@@ -138,8 +143,8 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
     <div className="list-table-scroll"><table className="grouped-task-table" style={{minWidth:250+columns.length*116+40}}>
       <colgroup><col className="list-name-col"/>{columns.map(c=><col className="list-data-col" key={c.key}/>)}<col className="list-action-col"/></colgroup>
       <thead><tr><th scope="col">任务名称</th>{columns.map(c=><th scope="col" data-column={c.key} key={c.key}>{c.label}
-        <button className="list-hide-column" aria-label={'隐藏'+c.label} onClick={()=>configure({columns:layout.columns.filter(k=>k!==c.key)})}>×</button></th>)}
-        <th><TaskColumnMenu columns={available} selected={layout.columns} onChange={columns=>configure({columns})}/></th></tr></thead>
+        <button className="list-hide-column" aria-label={'隐藏'+c.label} onClick={()=>showColumns(selectedKeys.filter(k=>k!==c.key))}>×</button></th>)}
+        <th><TaskColumnMenu columns={available} selected={selectedKeys} onChange={showColumns}/></th></tr></thead>
       <tbody><tr className="list-total"><th scope="row">所有任务 <small>{tasks.length}</small></th>
         {columns.map(c=><td key={c.key} data-column={c.key}>{c.key==='budget'&&<><small>总计 </small>{amount(tasks)}</>}</td>)}<td/></tr>
       {groups.map(g=>{
@@ -157,7 +162,7 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
             <td><label className="list-actions">⋯<select aria-label={t.name+'的操作'} value="" onChange={e=>{
               if(e.target.value==='locate')onLocate(t.id)
               else if(e.target.value==='edit'||e.target.value==='custom')onTask(t.id,e.target.value==='custom')
-            }}><option value="" disabled>任务操作</option><option value="edit">任务详情</option><option value="custom">自定义字段</option><option value="locate">在甘特图中定位</option></select></label></td>
+            }}><option value="" disabled>任务操作</option><option value="edit">任务详情</option><option value="custom">自定义属性</option><option value="locate">在甘特图中定位</option></select></label></td>
           </tr>)}</Fragment>
       })}</tbody></table></div>
     {!tasks.length&&<p className="workspace-empty">没有匹配的任务</p>}

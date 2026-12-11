@@ -22,6 +22,7 @@ import { describeLifecycleChange } from '@/lib/taskLifecycleDisplay'
 
 interface Props {
   initialTab?: 'general' | 'custom'
+  attributesOnly?: boolean
   taskId: string
   projectId: string
   onClose: () => void
@@ -42,7 +43,7 @@ const DEP_TYPE_CN: { value: number; label: string }[] = [
   { value: 3, label: '结束到结束' },
 ]
 
-export default function EditTaskModal({ taskId, projectId, initialTab = 'general', onClose }: Props) {
+export default function EditTaskModal({ taskId, projectId, initialTab = 'general', attributesOnly = false, onClose }: Props) {
   const dispatch = useAppDispatch()
   const allTasks = useAppSelector(s => s.tasks.tasks)
   const task = allTasks.find(t => t.id === taskId)
@@ -62,7 +63,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   const durHint = isMinute ? '1 小时 = 60，1 天 = 1440' : ''
 
   type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'note' | 'history' | 'custom'
-  const [tab, setTab] = useState<TabKey>(initialTab)
+  const [tab, setTab] = useState<TabKey>(attributesOnly?'custom':initialTab)
 
   const [name,        setName]        = useState('')
   const [startDate,   setStartDate]   = useState('')
@@ -427,6 +428,12 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     }
   }
 
+  function stageTask(updated:Task) {
+    dispatch(labelDraftStep({ label: '编辑任务属性', directTaskIds: [updated.id] }))
+    dispatch(updateTasks([updated]))
+    dispatch(markDirty([updated.id]))
+    dispatch(setEditDescription({ taskId: updated.id, description: `编辑了任务「${updated.name}」` }))
+  }
   const handleSave = async () => {
     let normalizedFields: TaskCustomField[]
     try { normalizedFields = normalizeCustomFields(pendingCustomFields ?? customFields, taskCustomFields(task, currentProject?.custom_fields)) }
@@ -434,6 +441,11 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     let normalizedValues: TaskCustomValues
     try { normalizedValues = normalizeCustomValues(customValues, normalizedFields, task.custom_values) }
     catch (err) { setFormError(err instanceof Error ? err.message : '任务属性填写无效'); setTab('custom'); return }
+    if (attributesOnly) {
+      stageTask({...task,custom_fields:normalizedFields,custom_values:normalizedValues})
+      onClose()
+      return
+    }
     if (!isMilestone && durationIn.trim() !== '' && (!Number.isSafeInteger(Number(durationIn) * durMul) || Number(durationIn) < 0 || (!isMinute && !Number.isInteger(Number(durationIn))))) {
       setFormError(isMinute ? '工期必须是非负整数分钟' : '工期必须是非负整数天')
       return
@@ -465,10 +477,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     const updated = task.auto_schedule === false && !manualSchedule
       ? buildAutoScheduleTask(formTask, true, allTasks.map(t => t.id === task.id ? formTask : t), deps)
       : formTask
-    dispatch(labelDraftStep({ label: '编辑任务属性', directTaskIds: [task.id] }))
-    dispatch(updateTasks([updated]))
-    dispatch(markDirty([task.id]))
-    dispatch(setEditDescription({ taskId: task.id, description: `编辑了任务「${task.name}」` }))
+    stageTask(updated)
 
     // 应用 lag/active 变更（本地）+ 级联
     const allEditableDeps = [...incomingDeps, ...outgoingDeps]
@@ -505,7 +514,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="编辑任务" className="task-detail-backdrop fixed inset-0 z-50 flex justify-end bg-slate-900/15"
+    <div role="dialog" aria-modal="true" aria-label={attributesOnly?'编辑自定义属性':'编辑任务'} className="task-detail-backdrop fixed inset-0 z-50 flex justify-end bg-slate-900/15"
          onClick={onClose}>
       <div className={`task-detail-panel bg-white shadow-xl w-[720px] max-w-full h-full flex flex-col`}
            onClick={e => e.stopPropagation()}>
@@ -513,7 +522,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b flex-none">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-gray-800">编辑任务</h2>
+            <h2 className="text-sm font-semibold text-gray-800">{attributesOnly?'自定义属性':'编辑任务'}</h2>
             {seqMap.get(taskId) && (
               <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200">
                 #{seqMap.get(taskId)}
@@ -525,7 +534,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
 
         <div className="px-5 py-4 border-b border-gray-100"><div className="text-xs text-gray-400 mb-1">任务详情</div><div className="text-lg font-semibold text-gray-900 break-words">{task.name}</div></div>
         {/* Tabs */}
-        <div className="flex border-b flex-none overflow-x-auto">
+        {!attributesOnly && <div className="flex border-b flex-none overflow-x-auto">
           {([
             ['general',    '通用'],
             ['pred',       '前置'],
@@ -543,7 +552,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
               {label}
             </button>
           ))}
-        </div>
+        </div>}
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto">

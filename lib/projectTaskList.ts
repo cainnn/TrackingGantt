@@ -1,4 +1,5 @@
-import type { Task } from '../types'
+import type { Task, TaskCustomField } from '../types'
+import { CUSTOM_FIELD_TYPES, taskCustomFields } from './taskCustomFields'
 import { assignedNames, boardStage, BOARD_STAGES, type TaskMeta } from './projectWorkspace'
 import { computeTimeBasedPercent } from './projectProgress'
 import { resourceCost, type ResourceDirectory } from './teamWorkspace'
@@ -58,4 +59,47 @@ export function listBudgetCents(directory: ResourceDirectory) {
     costs.set(assignment.task_id, (costs.get(assignment.task_id) ?? 0) + cents)
   }
   return costs
+}
+
+// Definitions belong to individual tasks. Only the column layout is shared across rows.
+export function listAttributeColumns(tasks: Task[], legacy?: TaskCustomField[]) {
+  type Column = { key: string; label: string; definition: TaskCustomField; byTask: Map<string,TaskCustomField> }
+  const byKey = new Map<string,Column>()
+  const previousKeys = new Map<string,Set<string>>()
+  const names = new Map<string,number>()
+  for (const task of tasks) {
+    if (task.is_deleted) continue
+    for (const field of taskCustomFields(task,legacy)) {
+      if (field.archived) continue
+      const key = 'attribute:'+JSON.stringify([field.name,field.type,field.unit??''])
+      let column = byKey.get(key)
+      if (!column) {
+        column = { key, label:field.name, definition:field, byTask:new Map() }
+        byKey.set(key,column)
+        names.set(field.name,(names.get(field.name)??0)+1)
+      }
+      column.byTask.set(task.id,field)
+      const oldKey = 'field:'+field.id
+      const keys = previousKeys.get(oldKey)
+      if (keys) keys.add(key)
+      else previousKeys.set(oldKey,new Set([key]))
+    }
+  }
+  for (const column of byKey.values()) {
+    const f = column.definition
+    if ((names.get(f.name)??0)>1 || LIST_COLUMNS.some(c=>c.label===f.name) || f.name==='任务名称') {
+      column.label = f.name+'（'+[CUSTOM_FIELD_TYPES[f.type],f.unit].filter(Boolean).join(' · ')+'）'
+    }
+  }
+  function resolve(keys:string[]) {
+    return [...new Set(keys.flatMap(key=>previousKeys.has(key)?[...previousKeys.get(key)!]:[key]))]
+  }
+  // Keep existing ID-based selections working when an individual task renames its attribute.
+  function persist(key:string) {
+    const column=byKey.get(key)
+    if (!column) return [key]
+    const ids=[...new Set([...column.byTask.values()].map(f=>'field:'+f.id))]
+    return ids.every(id=>previousKeys.get(id)?.size===1)?ids:[key]
+  }
+  return { byKey, resolve, persist }
 }

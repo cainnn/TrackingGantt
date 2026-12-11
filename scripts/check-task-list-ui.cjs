@@ -59,9 +59,30 @@ module.exports = async function checkList(browser, projectUrl, task) {
     const endColumn=await page.waitForFunction(sel=>[...document.querySelectorAll(sel+' label')].find(l=>l.textContent==='完成日期'),{},columns)
     await endColumn.asElement().click()
     await page.click('[aria-label="关闭任务显示列"]')
+    await page.click(list+' [aria-label="自定义属性"]')
+    const picker='[role=dialog][aria-label="自定义属性"]'
+    await page.click(picker+' input[type=checkbox]')
+    await page.click('[aria-label="关闭自定义属性"]')
+    const attribute=row+' [aria-label="小时拖动的验收台数"]'
+    assert.equal(await page.$eval(attribute,b=>b.textContent),'0 台')
+    await page.click(attribute)
+    const editor='[role=dialog][aria-label="编辑自定义属性"]'
+    const input=editor+' input[aria-label="验收台数"]'
+    await page.waitForSelector(input)
+    await page.click(input,{clickCount:3});await page.type(input,'12')
+    await visibleButton('保存',editor)
+    await page.waitForFunction(sel=>document.querySelector(sel)?.textContent==='12 台',{},attribute)
+    await page.click('[data-action=save-plan]')
+    await visibleButton('确认并保存')
+    await page.waitForFunction(async ({project,task})=>{
+      const {value}=await fetch('/api/tasks/'+project+'/'+task).then(r=>r.json())
+      const field=value.task.custom_fields.find(f=>f.name==='验收台数')
+      return field && value.task.custom_values[field.id]==='12' && value.task.start_date.includes('T01:00')
+    },{polling:200},{project:new URL(projectUrl).pathname.split('/').pop(),task})
     await page.reload()
     await tab('列表')
     await page.waitForSelector(row+' [data-column=end]')
+    assert.equal(await page.$eval(attribute,b=>b.textContent),'12 台')
     assert.equal(await page.$eval('[aria-label="列表格式"]',e=>e.value),'flat')
     await visibleButton('☰ 筛选器',list)
     await page.type('[aria-label="筛选任务名称"]','小时拖动')
@@ -77,10 +98,11 @@ module.exports = async function checkList(browser, projectUrl, task) {
     }
     const book=XLSX.read(await fs.readFile(file))
     const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1})
-    assert.deepEqual(rows[0],['任务名称','已分配','开始日期','状态','预算（元）','完成日期'])
+    assert.deepEqual(rows[0],['任务名称','已分配','开始日期','状态','预算（元）','完成日期','验收台数'])
     assert.equal(rows.length,2)
     assert.equal(rows[1][0],'小时拖动')
     assert.equal(rows[1][4],8)
+    assert.equal(rows[1][6],'12 台')
     await page.setViewport({width:390,height:844})
     await page.$eval(row+' .list-actions select',el=>el.scrollIntoView({block:'nearest',inline:'nearest'}))
     await page.select(row+' .list-actions select','locate')
