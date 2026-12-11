@@ -63,3 +63,21 @@ test('task color accepts RGB hex and an explicit reset', () => {
   assert.throws(() => validateTaskMeta({color:'red'}))
   assert.throws(() => validateTaskMeta({color:123}))
 })
+
+test('list groups keep a shared task once and retain explicit workflow independently of progress', async()=>{
+  const {groupListTasks} = await import('../lib/projectTaskList.js')
+  const first=task('a',{initialStage:'closed'}), second=task('b')
+  const meta={a:{virtualNames:['泵','泵']},b:{people:[]}}
+  assert.deepEqual(groupListTasks([first,second],meta,'2026-11-03','stage','order',false).map(g=>g.key),['in_progress','closed'])
+  assert.deepEqual(groupListTasks([first,second],meta,null,'assigned','order',false).flatMap(g=>g.tasks.map(t=>t.id)).sort(),['a','b'])
+  assert.equal(groupListTasks([first],{a:{stage:'open'}},null,'stage','order',false)[0].key,'open')
+})
+
+test('list budgets use the same fixed and unit prices as resource reports, summed in cents', async()=>{
+  const {listBudgetCents}=await import('../lib/projectTaskList.js')
+  const directory={revision:1,catalog:[],resources:[
+    {id:'r',name:'配件',kind:'material' as const,rate:0.17,capacity:1},
+    {id:'f',name:'运费',kind:'fixed' as const,rate:10,capacity:1}],
+    assignments:[{task_id:'a',resource_id:'r',quantity:3},{task_id:'a',resource_id:'f',quantity:7.11}]}
+  assert.equal(listBudgetCents(directory).get('a'),762)
+})

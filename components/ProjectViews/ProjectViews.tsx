@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import type { Task, PlanBaseline } from '@/types'
 import { assignedNames, BOARD_STAGES, boardStage, calendarTasks, dayNumber, dayString, leafTasks, type BoardStage, type Resource, type WorkspaceData } from '@/lib/projectWorkspace'
 import { computeTimeBasedPercent, computeProjectProgressPercent } from '@/lib/projectProgress'
@@ -9,15 +9,16 @@ import type { WorkspacePatch } from '@/lib/client/useWorkspace'
 import EditTaskModal from '@/components/GanttChart/EditTaskModal'
 import {useResourceDirectory} from '@/lib/client/useResourceDirectory'
 import VirtualResources from './VirtualResources'
-import TaskColumnMenu from '../GanttChart/TaskColumnMenu'
-import type {OptionalCol} from '../GanttChart/GanttChart'
+import TaskList from './TaskList'
+import { taskCustomFields, formatCustomValue } from '@/lib/taskCustomFields'
+import { useAppSelector } from '@/store/hooks'
 import TeamDirectory from '../TeamWorkspace/TeamDirectory'
 import WorkloadView from './WorkloadView'
 export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
 export type ProjectView = keyof typeof PROJECT_VIEWS
-export default function ProjectViews({ resourceTab,setResourceTab,onMembershipChange, columns,onColumnsChange,view, projectId, tasks, statusDate, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
+export default function ProjectViews({ resourceTab,setResourceTab,onMembershipChange, sharedList,listFilter,view, projectId, tasks, statusDate, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
   resourceTab:'people'|'virtual';setResourceTab:(tab:'people'|'virtual')=>void;
-  onMembershipChange:()=>void; columns: OptionalCol[]; onColumnsChange:(cols:OptionalCol[])=>void; view: Exclude<ProjectView, 'gantt'>; projectId: string; tasks: Task[]; statusDate: string | null; workspace: WorkspaceData;
+  onMembershipChange:()=>void; sharedList:boolean; listFilter:ReactNode; view: Exclude<ProjectView, 'gantt'>; projectId: string; tasks: Task[]; statusDate: string | null; workspace: WorkspaceData;
   members: { id: string; username: string; role: string }[]; readOnly: boolean; busy: boolean; historical: boolean; baseline?: PlanBaseline | null;
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave: (patch: WorkspacePatch) => Promise<boolean>; onLocate: (id: string) => void
 }) {
@@ -26,6 +27,8 @@ export default function ProjectViews({ resourceTab,setResourceTab,onMembershipCh
     const assigned=virtual.data!.assignments.filter(a=>a.resource_id===r.id)
     return (assigned.length?assigned:[{task_id:null,quantity:0}]).map(a=>({...r,project_id:projectId,task_id:a.task_id,quantity:a.quantity}))
   })
+  const [customTab,setCustomTab] = useState(false)
+  const legacyFields = useAppSelector(s=>s.tasks.viewSnapshot ? s.tasks.viewSnapshot.customFields : s.project.currentProject?.custom_fields)
   const [editing, setEditing] = useState<string | null>(null)
   const allLeaves = useMemo(() => leafTasks(tasks), [tasks])
   const names = [...new Set([...workspace.resources.map(r => r.name), ...members.map(m => m.username), ...allLeaves.flatMap(t => assignedNames(t, workspace.taskMeta[t.id]))])].sort((a,b) => a.localeCompare(b,'zh-CN'))
@@ -34,11 +37,12 @@ export default function ProjectViews({ resourceTab,setResourceTab,onMembershipCh
   const disabled = readOnly || busy
   const resources = names.map(name => workspace.resources.find(r => r.name === name) ?? { name, hoursPerDay: 8 })
   const pct = (t: Task) => computeTimeBasedPercent(t, statusDate)
-  return <div className={'project-multi-view'+(view==='people'?' people-surface':'')}>
-    {view!=='people'&&<div className="view-filterbar"><span>{filtered.length} 项任务 · 状态日期 {statusDate?.slice(0,16).replace('T',' ') || '未设置'} · 使用顶部筛选器筛选所有视图</span></div>}
+  return <div className={'project-multi-view'+(view==='people'?' people-surface':view==='list'?' list-surface':'')}>
+    {view!=='people'&&view!=='list'&&<div className="view-filterbar"><span>{filtered.length} 项任务 · 状态日期 {statusDate?.slice(0,16).replace('T',' ') || '未设置'} · 使用顶部筛选器筛选所有视图</span></div>}
     {historical && <div className="view-note">历史视图使用快照任务及状态日期；未记录的看板流程、人员容量和工时不套用当前值。</div>}
     {view === 'board' && <Board tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
-    {view === 'list' && <TaskList columns={columns} onColumnsChange={onColumnsChange} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} onLocate={onLocate} onAllocate={onAllocate} disabled={disabled} />}
+    {view === 'list' && <TaskList projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}
+      shared={sharedList} filter={listFilter} onSave={onSave} onTask={(id,custom=false)=>{setCustomTab(custom);setEditing(id)}} onLocate={onLocate} onAllocate={onAllocate} />}
     {view === 'calendar' && <Calendar meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}
     {view === 'workload' && <WorkloadView onAllocate={onAllocate} allocations={allocations} tasks={filtered} meta={workspace.taskMeta} resources={resources} statusDate={statusDate} onTask={setEditing} readOnly={disabled} onEstimate={(taskId, effortHours) => void onSave({ action:'task', taskId, patch:{effortHours} })} />}
@@ -47,8 +51,8 @@ export default function ProjectViews({ resourceTab,setResourceTab,onMembershipCh
     {view==='people'&&resourceTab==='people'&&!historical&&<TeamDirectory key={projectId} project={projectId} readOnly={readOnly} onChanged={onMembershipChange}/>}
     {view === 'people' && resourceTab==='people' && <People historical={historical} meta={workspace.taskMeta} resources={resources} members={members} tasks={filtered} disabled={disabled} pct={pct} onTask={setEditing} onSave={onSave} />}
     {view === 'dashboard' && <Dashboard meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} baseline={baseline} onTask={setEditing} />}
-    {!historical && view!=='people' && <div className="view-note">任务名称和日期修改后请点击顶部“保存”。人员分配、工时和看板流程即时保存。</div>}
-    {selected && (!readOnly ? <EditTaskModal taskId={selected.id} projectId={projectId} onClose={() => setEditing(null)} /> : <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/15" role="dialog" aria-modal="true" aria-label="只读任务详情"><div className="task-detail-panel view-readonly-detail"><div className="view-heading"><h2>{selected.name}</h2><button onClick={() => setEditing(null)}>关闭</button></div><p>分配：{assignedNames(selected, workspace.taskMeta[selected.id]).join('、') || '未分配'}</p><p>开始：{selected.start_date || '未设置'}</p><p>完成：{selected.end_date || '未设置'}</p><p>按状态日期进度：{pct(selected)}%</p><p className="whitespace-pre-wrap">{selected.note || '暂无注释'}</p><button onClick={() => { setEditing(null); onLocate(selected.id) }}>在甘特图中定位</button></div></div>)}
+    {!historical && view!=='people' && view!=='list' && <div className="view-note">任务名称和日期修改后请点击顶部“保存”。人员分配、工时和看板流程即时保存。</div>}
+    {selected && (!readOnly ? <EditTaskModal taskId={selected.id} projectId={projectId} initialTab={customTab?'custom':'general'} onClose={() => setEditing(null)} /> : <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/15" role="dialog" aria-modal="true" aria-label="只读任务详情"><div className="task-detail-panel view-readonly-detail"><div className="view-heading"><h2>{selected.name}</h2><button onClick={() => setEditing(null)}>关闭</button></div><p>分配：{assignedNames(selected, workspace.taskMeta[selected.id]).join('、') || '未分配'}</p><p>开始：{selected.start_date || '未设置'}</p><p>完成：{selected.end_date || '未设置'}</p><p>按状态日期进度：{pct(selected)}%</p><dl>{taskCustomFields(selected,legacyFields).filter(f=>!f.archived).map(f=><div key={f.id}><dt>{f.name}</dt><dd>{formatCustomValue(selected.custom_values?.[f.id],f)||'—'}</dd></div>)}</dl><p className="whitespace-pre-wrap">{selected.note || '暂无注释'}</p><button onClick={() => { setEditing(null); onLocate(selected.id) }}>在甘特图中定位</button></div></div>)}
   </div>
 }
 function Board({ tasks, workspace, statusDate, disabled, onTask, onSave, onAllocate, members, names }: {
@@ -102,25 +106,6 @@ function Board({ tasks, workspace, statusDate, disabled, onTask, onSave, onAlloc
         {rows.length > limit && <button onClick={() => setLimit(n=>n+50)}>再显示 50 项</button>}
       </section>
     })}</div></section>
-}
-const listColumns: {key:OptionalCol;label:string}[] = [
-  {key:'assigned',label:'分配'},{key:'start',label:'开始'},{key:'end',label:'完成'},{key:'pct',label:'进度'},
-]
-function TaskList({tasks,statusDate,onTask,onLocate,onAllocate,columns,onColumnsChange,meta,disabled}:{
-  tasks:Task[];statusDate:string|null;onTask:(id:string)=>void;onLocate:(id:string)=>void;
-  onAllocate:(task:Task,button:HTMLElement)=>void;columns:OptionalCol[];onColumnsChange:(cols:OptionalCol[])=>void;
-  meta:WorkspaceData['taskMeta'];disabled:boolean
-}) {
-  const visible=columns.filter(key=>listColumns.some(c=>c.key===key))
-  const [sort,setSort]=useState('order'),[page,setPage]=useState(0)
-  const sorted=[...tasks].sort((a,b)=>sort==='name'?a.name.localeCompare(b.name,'zh-CN'):sort==='end'?(a.end_date||'9999').localeCompare(b.end_date||'9999'):sort==='progress'?computeTimeBasedPercent(b,statusDate)-computeTimeBasedPercent(a,statusDate):a.order_index-b.order_index)
-  const current=Math.min(page,Math.max(0,Math.ceil(sorted.length/50)-1))
-  return <section className="view-panel" aria-label="任务列表"><div className="view-heading"><h2>任务列表</h2><select aria-label="任务列表排序" value={sort} onChange={e=>{setSort(e.target.value);setPage(0)}}><option value="order">任务顺序</option><option value="name">名称</option><option value="end">完成日期</option><option value="progress">完成进度</option></select></div><div className="load-table-scroll"><table className="workspace-table"><thead><tr><th>任务名称</th>{visible.map(key=><th key={key}>{listColumns.find(c=>c.key===key)?.label}</th>)}
-    <th><TaskColumnMenu selected={columns} onChange={onColumnsChange} columns={listColumns}/></th></tr></thead><tbody>
-    {sorted.slice(current*50,current*50+50).map(t=><tr key={t.id}><td><button onClick={()=>onTask(t.id)}>{t.task_code}　{t.is_milestone?'◆ ':''}{t.name}</button></td>
-      {visible.map(key=><td key={key}>{key==='assigned'?<button disabled={disabled} title={'分配人员 · '+t.name} onClick={e=>onAllocate(t,e.currentTarget)}>{[...assignedNames(t, meta[t.id]),...(meta[t.id]?.virtualNames??[])].join('、')||'未分配'}</button>
-        :key==='pct'?computeTimeBasedPercent(t,statusDate)+'%':t[key==='start'?'start_date':'end_date']?.slice(0,16).replace('T',' ')||'—'}</td>)}
-      <td><button onClick={()=>onLocate(t.id)}>定位</button></td></tr>)}</tbody></table></div>{!tasks.length&&<div className="workspace-empty">没有匹配的任务</div>}<div className="overview-pagination"><button disabled={!current} onClick={()=>setPage(current-1)}>上一页</button><span>{current+1} / {Math.max(1,Math.ceil(tasks.length/50))}</span><button disabled={(current+1)*50>=tasks.length} onClick={()=>setPage(current+1)}>下一页</button></div></section>
 }
 function Calendar({meta,tasks,statusDate,onTask}:{meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null;onTask:(id:string)=>void}) {
   const [month,setMonth]=useState<string|null>(null),[day,setDay]=useState<number|null>(null)

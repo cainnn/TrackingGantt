@@ -48,6 +48,7 @@ import { findPlanSaveConflicts, findPlanSaveMismatches } from '@/lib/planSaveVer
 import { findPlanScheduleConflicts } from '@/lib/planScheduleValidation'
 import { planUnlinkedTaskStarts } from '@/lib/unlinkedTaskSchedule'
 import { getTodayYmd } from '@/lib/statusDatePolicy'
+import { newRootTask } from '@/lib/newRootTask'
 import { uuid } from '@/lib/uuid'
 import { buildTaskCopies } from '@/lib/clientTaskCopy'
 import type { Dependency } from '@/types'
@@ -175,6 +176,8 @@ async function copyText(text: string): Promise<boolean> {
 interface GanttToolbarProps {
   projectId: string
   initialBaseline: SaveBaseline
+  listView?: boolean
+  onNewStagesSaved?: () => void
   displayStatusDate?: string | null
   filterControls?: React.ReactNode
   onZoomChange: (width: number) => void
@@ -219,7 +222,7 @@ export default function GanttToolbar({
   initialBaseline,
   readOnly,
   isMinute = false,
-  displayStatusDate, filterControls, onZoomChange,
+  displayStatusDate, filterControls, onZoomChange, listView, onNewStagesSaved,
   colW,
   onExpandAll, onCollapseAll, onCascadeSort,
   onFocusTask,
@@ -951,49 +954,7 @@ export default function GanttToolbar({
 
   // ── Create task（本地，保存版本时入库）────────────────────────────────
   const handleAddTask = useCallback(() => {
-    const fmtD = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    const statusDateStr = toDateTimeStr(currentProject?.status_date ?? null)
-    const startD = statusDateStr ? new Date(statusDateStr) : new Date()
-    if (!isMinute) startD.setHours(0, 0, 0, 0)
-    const endD = new Date(startD)
-    if (isMinute) endD.setMinutes(endD.getMinutes() + 60)
-    else endD.setDate(endD.getDate() + 1)
-    const startStr = isMinute ? toDateTimeStr(startD)! : fmtD(startD)
-    const endStr = isMinute ? toDateTimeStr(endD)! : fmtD(endD)
-
-    const rootTasks = tasks.filter(t => t.parent_id === null)
-    const nextIndex = rootTasks.length > 0 ? Math.max(...rootTasks.map(t => t.order_index)) + 1 : 0
-    const maxCode = tasks.reduce((m, t) => {
-      const n = parseInt(t.task_code, 10)
-      return !isNaN(n) && n > m ? n : m
-    }, 0)
-    const newTask: Task = {
-      id: uuid(),
-      project_id: projectId,
-      task_code: String(maxCode + 1),
-      name: 'New Task',
-      parent_id: null,
-      assignee: null,
-      start_date: startStr, end_date: endStr,
-      duration: isMinute ? 60 : 1440, duration_unit: isMinute ? 'minute' : 'day',
-      percent_done: 0, is_milestone: false, note: null,
-      order_index: nextIndex,
-      auto_schedule: true,
-      constraint_type: 'asap',
-      constraint_date: null,
-      status: null,
-      rollup: false,
-      inactive: false,
-      project_boundary: 'ask',
-      baseline_end_date: null,
-      original_start_date: null,
-      original_end_date: null,
-      deadline: null,
-      is_deleted: false,
-      deleted_at: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
+    const newTask = newRootTask(projectId, tasks, currentProject?.status_date ?? null, !!isMinute, 'New Task')
     dispatch(addTasks([newTask]))
     dispatch(markDirty([newTask.id]))
     dispatch(setSelectedIds([newTask.id]))
@@ -1514,6 +1475,7 @@ export default function GanttToolbar({
       const savedPlanningStatus = normalizePlanningStatus(confirmed.planningStatus)
       // Both save modes create an undo boundary while retaining later local edits.
       dispatch(finishDraftSave({ ...confirmed, planningStatus: savedPlanningStatus, lines: confirmedLines, descriptions: {} }))
+      if (submittedTasks.some(t => t.initialStage)) onNewStagesSaved?.()
       setBaselinePlanningStatus(savedPlanningStatus)
       setBaselineCustomFields(confirmed.customFields ?? [])
       setSavedPlanBaseline(confirmed.planBaseline ?? null)
@@ -1552,7 +1514,7 @@ export default function GanttToolbar({
     }
   }, [currentProject, statusDateSaving, dispatch, projectId, tasks, dependencies,
       changeDiffs, versions, reasons, dependencyReasons, hasChanges, requiredReasonCodes, passiveReasonMap,
-      baselineTasks, baselineDeps, baselineStatusDate, baselinePlanningStatus, saveIncomplete, readPersistedState, reduxStore,
+      onNewStagesSaved, baselineTasks, baselineDeps, baselineStatusDate, baselinePlanningStatus, saveIncomplete, readPersistedState, reduxStore,
       baselineLines, baselineCustomFields, savedPlanBaseline, customFieldsChanged, customFieldsReason, readOnly, history.uncertain])
 
   const requestSave = useCallback((preserveReasons = false) => {
@@ -1642,13 +1604,13 @@ export default function GanttToolbar({
       if (readOnly) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); dispatch(e.shiftKey ? redoDraft() : undoDraft()); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); dispatch(redoDraft()); return }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'c' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handleCopy()
-      if ((e.ctrlKey || e.metaKey) && e.key === 'v' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handlePaste()
+      if (!listView && (e.ctrlKey || e.metaKey) && e.key === 'c' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handleCopy()
+      if (!listView && (e.ctrlKey || e.metaKey) && e.key === 'v' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handlePaste()
       if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault() }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [dispatch, handleCopy, handlePaste, readOnly])
+  }, [dispatch, handleCopy, handlePaste, readOnly, listView])
 
   const sep = <div className="w-px h-6 bg-gray-200 mx-1" />
 
@@ -1663,7 +1625,7 @@ export default function GanttToolbar({
             persisted: remotePlan, attempts: [...saveAttempts.current] })
         }}>核对后台更新</button>}
       </div>}
-      <div data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
+      <div data-list-toolbar={listView ? (hasChanges || history.uncertain ? 'draft' : 'clean') : undefined} data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
       <div data-toolbar-row="tasks" className="flex flex-wrap items-center gap-1.5 px-3 py-2">
 
         {readOnly && (

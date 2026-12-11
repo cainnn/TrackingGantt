@@ -1,4 +1,5 @@
 import { hasProjectAccess } from '@/lib/projectAccess'
+import { BOARD_STAGES, type BoardStage } from '@/lib/projectWorkspace'
 import { isUuid } from '@/lib/projectAccessPolicy'
 import { randomUUID } from 'node:crypto'
 import { planSubmittedHierarchy, isSubmittedTaskBatch, type HierarchyTask, type HierarchyRepair } from '@/lib/submittedTaskHierarchy'
@@ -159,6 +160,13 @@ export async function POST(req: NextRequest, { params }: Params) {
   const submittedPlan = req.headers.get('x-gantt-confirmed-save') === '1' || isSubmittedTaskBatch(body)
   const taskInputs = (Array.isArray(body) ? body : [body]).filter(t => t && typeof t === 'object')
     .map(t => ({ ...t, id: isUuid(t.id) ? t.id : randomUUID() }))
+  if (auth.value.shareProjectId && taskInputs.some(t => t.initialStage !== undefined)) {
+    return NextResponse.json(failure('分享会话不可修改工作区流程状态', 403), { status: 403 })
+  }
+  if (taskInputs.some(t => t.initialStage !== undefined && (typeof t.initialStage !== 'string' || !Object.hasOwn(BOARD_STAGES, t.initialStage)))) {
+    return NextResponse.json(failure('无效的初始任务状态', 400), { status: 400 })
+  }
+  const initialMeta: Record<string, { stage: BoardStage }> = {}
   let hierarchyRepairs: HierarchyRepair[] = []
 
   let client: PoolClient
@@ -275,6 +283,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       )
       const newTask = r.rows[0]
       inserted.push(newTask)
+      if (task.initialStage) initialMeta[newTask.id] = { stage: task.initialStage }
 
       await addLifecycle(client, {
         taskId: newTask.id, taskCode: code, projectId,
@@ -282,6 +291,12 @@ export async function POST(req: NextRequest, { params }: Params) {
         description: `创建任务「${name}」（${code}）`,
         reason: (task as Record<string, unknown>)._reason,
       })
+    }
+
+    if (Object.keys(initialMeta).length) {
+      await client.query(`INSERT INTO project_workspace (project_id, revision, task_meta) VALUES ($1, 1, $2::jsonb)
+        ON CONFLICT (project_id) DO UPDATE SET task_meta = project_workspace.task_meta || EXCLUDED.task_meta,
+          revision = project_workspace.revision + 1, updated_at = NOW()`, [projectId, JSON.stringify(initialMeta)])
     }
 
     // All IDs now exist; apply the final graph and revive explicitly retained

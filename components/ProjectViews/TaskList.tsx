@@ -1,0 +1,168 @@
+'use client'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import type { Task, TaskCustomField } from '@/types'
+import { boardStage, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
+import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, groupListTasks, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
+import { formatCustomValue, taskCustomFields } from '@/lib/taskCustomFields'
+import { computeTimeBasedPercent } from '@/lib/projectProgress'
+import { newRootTask } from '@/lib/newRootTask'
+import { exportWorkspaceTable } from '@/lib/client/exportWorkspaceTable'
+import { useResourceDirectory } from '@/lib/client/useResourceDirectory'
+import type { WorkspacePatch } from '@/lib/client/useWorkspace'
+import { useAppDispatch, useAppSelector } from '@/store/hooks'
+import { undoDraft, redoDraft } from '@/store/draftHistory'
+import { addTasks, markDirty, setSelectedIds } from '@/store/slices/tasksSlice'
+import TaskColumnMenu from '../GanttChart/TaskColumnMenu'
+
+type Layout = { grouped: boolean; group: ListGroup; sort: ListSort; reverse: boolean; columns: string[] }
+const defaultLayout: Layout = { grouped:true, group:'stage', sort:'order', reverse:false, columns:DEFAULT_LIST_COLUMNS }
+function readLayout(key: string): Layout {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null')
+    if (v && typeof v.grouped === 'boolean' && typeof v.reverse === 'boolean'
+        && ['stage','assigned','type'].includes(v.group) && ['order','name','end','progress'].includes(v.sort)
+        && Array.isArray(v.columns) && v.columns.every((s:unknown) => typeof s === 'string')) return v
+  } catch { /* Use the default when storage is unavailable. */ }
+  return defaultLayout
+}
+const currency = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'})
+type AddTarget = { stage?:BoardStage; milestone?:boolean }
+type Props = {
+  projectId:string; tasks:Task[]; statusDate:string|null; workspace:WorkspaceData; historical:boolean; disabled:boolean
+  shared:boolean; filter:ReactNode; onTask:(id:string, custom?:boolean)=>void; onLocate:(id:string)=>void
+  onAllocate:(task:Task,element:HTMLElement)=>void; onSave:(p:WorkspacePatch)=>Promise<boolean>
+}
+export default function TaskList({projectId,tasks,statusDate,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
+  const dispatch = useAppDispatch()
+  const userId = useAppSelector(s=>s.auth.user?.id)
+  const allTasks = useAppSelector(s=>s.tasks.viewSnapshot?.tasks ?? s.tasks.tasks)
+  const selected = useAppSelector(s=>s.tasks.selectedIds)
+  const project = useAppSelector(s=>s.project.currentProject)
+  const legacyFields = useAppSelector(s=>s.tasks.viewSnapshot ? s.tasks.viewSnapshot.customFields : s.project.currentProject?.custom_fields)
+  const history = useAppSelector(s=>s.draft)
+  const savedIds = useMemo(()=>new Set(history.baseline?.tasks.map(t=>t.id)),[history.baseline])
+  const storageKey = 'project-task-list-v1-'+(shared?'guest':userId)+'-'+projectId
+  const [layout,setLayout] = useState(()=>readLayout(storageKey))
+  const [collapsed,setCollapsed] = useState<Set<string>>(new Set())
+  const [limit,setLimit] = useState(100)
+  const [adding,setAdding] = useState<AddTarget|null>(null)
+  const [name,setName] = useState('')
+  const [exportError,setExportError] = useState('')
+  const [exporting,setExporting] = useState(false)
+  const showLiveBudget = !historical && !shared && layout.columns.includes('budget')
+  const resource = useResourceDirectory(projectId,showLiveBudget,workspace.revision)
+  const budgets = useMemo(()=>resource.data ? listBudgetCents(resource.data) : null,[resource.data])
+  const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse),
+    [tasks,workspace.taskMeta,statusDate,layout])
+  const fields = useMemo(()=>{
+    const map = new Map<string,TaskCustomField>()
+    for (const t of allTasks) if (!t.is_deleted) for (const f of taskCustomFields(t,legacyFields)) if (!f.archived) map.set(f.id,f)
+    return map
+  },[allTasks,legacyFields])
+  const available = [...LIST_COLUMNS,...Array.from(fields.values(),f=>({key:'field:'+f.id,label:f.name}))]
+  const columns = layout.columns.flatMap(key=>available.find(c=>c.key===key)??[])
+  const active = selected.length===1 ? tasks.find(t=>t.id===selected[0]) : undefined
+  const day = (s:string|null)=>s ? s.slice(0,project?.time_granularity==='minute'?16:10).replace('T',' ').replaceAll('-','/') : ''
+  function configure(changes:Partial<Layout>) {
+    const next = {...layout,...changes}
+    setLayout(next)
+    setLimit(100)
+    if ('group' in changes || 'grouped' in changes) setCollapsed(new Set())
+    try { localStorage.setItem(storageKey,JSON.stringify(next)) } catch { /* In-memory layout still works. */ }
+  }
+  function amount(rows:Task[]) {
+    if (!budgets) return '—'
+    return currency.format(rows.reduce((sum,t)=>sum+(budgets.get(t.id)??0),0)/100)
+  }
+  function value(t:Task,key:string):string|number {
+    if (key==='assigned') return listAssignees(t,workspace.taskMeta[t.id]).join('、') || '未分配'
+    if (key==='start') return day(t.start_date)
+    if (key==='end') return day(t.end_date)
+    if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate)]
+    if (key==='budget') return budgets ? (budgets.get(t.id)??0)/100 : '—'
+    if (key==='progress') return computeTimeBasedPercent(t,statusDate)+'%'
+    const id = key.slice(6)
+    return formatCustomValue(t.custom_values?.[id],fields.get(id))
+  }
+  async function download() {
+    setExporting(true); setExportError('')
+    try {
+      const headers = [...(layout.grouped?['分组']:[]),'任务名称',...columns.map(c=>c.key==='budget'?'预算（元）':c.label)]
+      const rows = groups.flatMap(g=>g.tasks.map(t=>[...(layout.grouped?[g.label]:[]),t.name,...columns.map(c=>value(t,c.key))]))
+      await exportWorkspaceTable('任务列表',headers,rows)
+    } catch { setExportError('导出失败，请重试') } finally { setExporting(false) }
+  }
+  function beginAdd(target:AddTarget) { setName('');setAdding(target) }
+  function create() {
+    if (!name.trim() || !adding || disabled) return
+    const t = newRootTask(projectId,allTasks,statusDate,project?.time_granularity==='minute',name.trim())
+    if (adding.stage) t.initialStage=adding.stage
+    if (adding.milestone) { t.is_milestone=true;t.end_date=t.start_date;t.duration=0 }
+    dispatch(addTasks([t]));dispatch(markDirty([t.id]));dispatch(setSelectedIds([t.id]))
+    setAdding(null);setCollapsed(new Set());setLimit(n=>Math.max(n,tasks.length+1))
+  }
+  function cell(t:Task,key:string) {
+    const canChange = !disabled && !shared && savedIds.has(t.id)
+    if (key==='stage') {
+      const stage=boardStage(t,workspace.taskMeta,statusDate)
+      return <label className={'list-stage stage-'+stage}><span aria-hidden="true">●</span>{LIST_STAGES[stage]}
+        <select aria-label={t.name+'的流程状态'} disabled={!canChange} value={stage}
+          onChange={e=>void onSave({action:'task',taskId:t.id,patch:{stage:e.target.value as BoardStage}})}>
+          {Object.entries(LIST_STAGES).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+    }
+    if (key==='assigned') return <button className="list-assigned" title={'分配人员 · '+t.name} disabled={!canChange}
+      onClick={e=>onAllocate(t,e.currentTarget)}>{value(t,key)}</button>
+    if (key==='budget') return amount([t])
+    return value(t,key) || '—'
+  }
+  const remaining = groups.reduce((n,g)=>n+(layout.grouped && collapsed.has(g.key)?0:g.tasks.length),0)
+  let slots=limit
+  return <section className="project-task-list" aria-label="任务列表">
+    <div className="task-list-toolbar">
+      {!historical && <><button title="撤销计划更改" aria-label="撤销计划更改" disabled={disabled||!history.past.length} onClick={()=>dispatch(undoDraft())}>↶</button>
+        <button title="重做计划更改" aria-label="重做计划更改" disabled={disabled||!history.future.length} onClick={()=>dispatch(redoDraft())}>↷</button></>}
+      {!disabled && <button onClick={()=>beginAdd({})}>＋ 添加任务</button>}
+      <label>列表格式 <select aria-label="列表格式" value={layout.grouped?'grouped':'flat'} onChange={e=>configure({grouped:e.target.value==='grouped'})}><option value="grouped">分组列表</option><option value="flat">平铺列表</option></select></label>
+      {layout.grouped && <label>分组依据 <select aria-label="分组依据" value={layout.group} onChange={e=>configure({group:e.target.value as ListGroup})}><option value="stage">状态</option><option value="assigned">已分配</option><option value="type">任务类型</option></select></label>}
+      <select aria-label="任务列表排序" value={layout.sort} onChange={e=>configure({sort:e.target.value as ListSort})}><option value="order">任务顺序</option><option value="name">名称</option><option value="end">完成日期</option><option value="progress">完成进度</option></select>
+      <button aria-label="反转排序" aria-pressed={layout.reverse} onClick={()=>configure({reverse:!layout.reverse})}>{layout.reverse?'↓':'↑'}</button>
+      <span className="list-toolbar-space"/>
+      <button disabled={!active} title="选择任务后查看自定义字段" onClick={()=>active&&onTask(active.id,true)}>自定义字段</button>
+      {filter}
+      <button disabled={!tasks.length||exporting||(showLiveBudget&&!budgets&&!resource.error)} onClick={()=>void download()}>导出</button>
+      <TaskColumnMenu triggerLabel="视图" columns={available} selected={layout.columns} onChange={columns=>configure({columns})}/>
+    </div>
+    {exportError&&<div role="alert">{exportError}</div>}
+    {resource.error && <div role="alert" className="view-note">预算暂不可用 <button onClick={resource.reload}>重新加载</button></div>}
+    {adding && <form className="list-new-task" onSubmit={e=>{e.preventDefault();create()}}>
+      <label>{adding.stage ? LIST_STAGES[adding.stage]+' · ' : ''}{adding.milestone?'里程碑名称':'任务名称'} <input autoFocus required maxLength={255} value={name} onChange={e=>setName(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setAdding(null)}}/></label>
+      <button disabled={!name.trim()||disabled}>添加到计划</button><button type="button" onClick={()=>setAdding(null)}>取消</button></form>}
+    <div className="list-table-scroll"><table className="grouped-task-table" style={{minWidth:250+columns.length*116+40}}>
+      <colgroup><col className="list-name-col"/>{columns.map(c=><col className="list-data-col" key={c.key}/>)}<col className="list-action-col"/></colgroup>
+      <thead><tr><th scope="col">任务名称</th>{columns.map(c=><th scope="col" data-column={c.key} key={c.key}>{c.label}
+        <button className="list-hide-column" aria-label={'隐藏'+c.label} onClick={()=>configure({columns:layout.columns.filter(k=>k!==c.key)})}>×</button></th>)}
+        <th><TaskColumnMenu columns={available} selected={layout.columns} onChange={columns=>configure({columns})}/></th></tr></thead>
+      <tbody><tr className="list-total"><th scope="row">所有任务 <small>{tasks.length}</small></th>
+        {columns.map(c=><td key={c.key} data-column={c.key}>{c.key==='budget'&&<><small>总计 </small>{amount(tasks)}</>}</td>)}<td/></tr>
+      {groups.map(g=>{
+        const hidden=layout.grouped&&collapsed.has(g.key)
+        const shown=hidden?[]:g.tasks.slice(0,slots)
+        slots-=shown.length
+        return <Fragment key={g.key}>{layout.grouped && <tr className="list-group"><th scope="row">
+          <button aria-expanded={!hidden} aria-label={(hidden?'展开':'收起')+g.label} onClick={()=>setCollapsed(prev=>{const next=new Set(prev);if(hidden)next.delete(g.key);else next.add(g.key);return next})}>{hidden?'▸':'▾'}</button>
+          <span className={layout.group==='stage'?'list-stage stage-'+g.key:'list-group-name'}>{layout.group==='stage'?'● ':''}{g.label}</span> <small>{g.tasks.length}</small>
+          {!disabled && layout.group!=='assigned' && (layout.group!=='stage' || !shared) && <button aria-label={'在'+g.label+'中添加任务'} onClick={()=>beginAdd(layout.group==='stage'?{stage:g.key as BoardStage}:{milestone:g.key==='milestone'})}>＋</button>}
+        </th>{columns.map(c=><td key={c.key} data-column={c.key}>{c.key==='budget'&&amount(g.tasks)}</td>)}<td/></tr>}
+          {shown.map(t=><tr key={t.id} data-list-task={t.id} className={selected.includes(t.id)?'list-selected':''} onClick={()=>dispatch(setSelectedIds([t.id]))}>
+            <td><button className="list-task-name" onClick={()=>onTask(t.id)}><i className={t.is_milestone?'list-milestone-icon':'list-task-icon'} aria-hidden="true"/>{t.name}</button></td>
+            {columns.map(c=><td key={c.key} data-column={c.key}>{cell(t,c.key)}</td>)}
+            <td><label className="list-actions">⋯<select aria-label={t.name+'的操作'} value="" onChange={e=>{
+              if(e.target.value==='locate')onLocate(t.id)
+              else if(e.target.value==='edit'||e.target.value==='custom')onTask(t.id,e.target.value==='custom')
+            }}><option value="" disabled>任务操作</option><option value="edit">任务详情</option><option value="custom">自定义字段</option><option value="locate">在甘特图中定位</option></select></label></td>
+          </tr>)}</Fragment>
+      })}</tbody></table></div>
+    {!tasks.length&&<p className="workspace-empty">没有匹配的任务</p>}
+    {remaining>limit&&<button className="list-load-more" onClick={()=>setLimit(n=>n+100)}>再显示 {Math.min(remaining-limit,100)} 项任务</button>}
+  </section>
+}

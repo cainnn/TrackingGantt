@@ -313,6 +313,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const confirmLeave = () => !(draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) || confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')
 
+  const filterControls = <WorkspaceFilter meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />
+
   if (!user) return null
 
   return (
@@ -400,7 +402,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         initialBaseline={loadedBaseline}
         displayStatusDate={progressStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
-        filterControls={<WorkspaceFilter meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />}
+        filterControls={workspaceView==='list'?null:filterControls}
+        listView={workspaceView==='list'}
+        onNewStagesSaved={workspace.reload}
         remotePlan={livePlan.pending}
         projectId={projectId}
         readOnly={isViewOnly}
@@ -467,7 +471,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       )}
 
       <div className="relative flex-1 min-h-0 overflow-hidden flex">
-      {workspaceView !== 'gantt' && loadedBaseline?.projectId===projectId && <ProjectViews resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} columns={visibleCols} onColumnsChange={handleVisibleColsChange} key={workspaceView} view={workspaceView} projectId={projectId}
+      {workspaceView !== 'gantt' && loadedBaseline?.projectId===projectId && (workspaceView!=='list' || !layouts.loading) && <ProjectViews resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} sharedList={layouts.readOnly} listFilter={workspaceView==='list'?filterControls:null} key={workspaceView} view={workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}

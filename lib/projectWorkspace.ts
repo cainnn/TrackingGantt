@@ -47,6 +47,7 @@ export function leafTasks(tasks: Task[]): Task[] {
 }
 export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null): BoardStage {
   if (meta[task.id]?.stage) return meta[task.id].stage!
+  if (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage)) return task.initialStage
   const p = computeTimeBasedPercent(task, statusDate)
   return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'
 }

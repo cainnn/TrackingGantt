@@ -246,6 +246,10 @@ async function run(){
     await viewer.keyboard.press('ArrowRight')
     await viewer.waitForFunction(sel=>document.querySelector(sel)?.dataset.date?.startsWith('2026-12-09'),{},marker)
     assert.equal((await api(token,'/projects/'+project)).status_date,savedDate)
+    await viewer.$eval('.project-view-nav',el=>[...el.querySelectorAll('button')].find(b=>b.textContent==='列表').click())
+    await viewer.waitForSelector('[data-list-task] [data-column=stage] select:disabled')
+    assert.equal(await viewer.$('[aria-label="在打开中添加任务"]'),null)
+    assert.ok(await viewer.$('[data-list-task] .list-assigned:disabled'))
     await viewerContext.close()
 
     const minuteProject=(await api(token,'/projects','POST',{name:'状态日期小时刻度 '+key,time_granularity:'minute',start_date:'2026-12-08T09:00',status_date:'2026-12-08T13:15',use_template:false},201)).id
@@ -262,6 +266,7 @@ async function run(){
     assert.equal(await minutePage.$(marker),null)
     assert.equal(await minutePage.$(line),null)
     await minutePage.close()
+    await require('./check-task-list-ui.cjs')(browser,new URL('/projects/'+project,url).href,task)
     const recipient=await browser.newPage()
     await recipient.goto(new URL(first.path,url).href)
     await recipient.waitForFunction(()=>document.body.textContent.includes('已失效'))

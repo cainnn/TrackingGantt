@@ -53,6 +53,7 @@ async function run(){
   const share=await api(member.token,'/share-links','POST',{projectId:p.id});
   const guest=await api(null,`/share-links/${share.code}`);
   assert.deepEqual((await api(guest.token,path)).members,[]);
+  await api(guest.token,`/tasks/${p.id}`,'POST',{id:randomUUID(),name:'分享项目流程权限',initialStage:'closed'},403);
   await api(guest.token,path,'PATCH',{revision:state.revision,action:'health',health:'none'},403);
   await api(guest.token,'/portfolios','GET',undefined,403);
   const rootCombo=await api(root.token,'/portfolios','POST',{name:'IDC 与 DPI 项目组合',projectIds:[p.id,q.id]},201);portfolios.push({id:rootCombo.id,token:root.token});
