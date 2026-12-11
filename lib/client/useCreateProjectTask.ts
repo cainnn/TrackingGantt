@@ -1,0 +1,31 @@
+'use client'
+import { useAppDispatch, useAppSelector } from '@/store/hooks'
+import { addTasks, markDirty, setSelectedIds } from '@/store/slices/tasksSlice'
+import { newRootTask } from '../newRootTask'
+import type { BoardStage, TaskPriority } from '../projectWorkspace'
+
+export type TaskTarget = { stage?: BoardStage; priority?: TaskPriority; assignee?: string; date?: string; milestone?: boolean }
+export function useCreateProjectTask(projectId: string, statusDate: string | null) {
+  const dispatch = useAppDispatch()
+  const tasks = useAppSelector(s => s.tasks.tasks)
+  const minute = useAppSelector(s => s.project.currentProject?.time_granularity === 'minute')
+  return (name: string, target: TaskTarget = {}) => {
+    const anchor = target.date ? target.date + (minute ? 'T09:00:00' : 'T00:00:00') : statusDate
+    const task = newRootTask(projectId, tasks, anchor, minute, name.trim())
+    if (target.stage) task.initialStage = target.stage
+    if (target.priority) task.initialPriority = target.priority
+    if (target.assignee) task.assignee = target.assignee
+    if (target.date) {
+      task.constraint_type = 'startnoearlierthan'
+      task.constraint_date = task.start_date
+    }
+    if (target.milestone) {
+      task.is_milestone = true
+      task.end_date = task.start_date
+      task.duration = 0
+    }
+    dispatch(addTasks([task]))
+    dispatch(markDirty([task.id]))
+    dispatch(setSelectedIds([task.id]))
+  }
+}

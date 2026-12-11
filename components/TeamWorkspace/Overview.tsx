@@ -22,11 +22,7 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
     teamRequest<OverviewData>('/api/workspace/overview?'+new URLSearchParams({view:view==='mine'&&scope==='all'?'choices':view,project:filter}))
       .then(d=>current&&setData(d)).catch(e=>current&&setError(e.message));return()=>{current=false}
   },[view,filter,refresh,scope])
-  const resources=new Map<string,Resource>()
-  for(const p of data?.projects??[])for(const resource of p.resources??[]){
-    const prior=resources.get(resource.name)
-    if(!prior||prior.hoursPerDay>resource.hoursPerDay)resources.set(resource.name,resource)
-  }
+  const calendars=Object.fromEntries((data?.projects??[]).map(p=>[p.id,p.resources??[]]))
   const meta=Object.assign({},...(data?.projects??[]).map(p=>p.task_meta??{}))
   const taskUrl=(t:Task)=>'/projects/'+t.project_id+'?task='+t.id
   return <section><div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -38,6 +34,6 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
       const tasks=data.tasks.filter(t=>t.project_id===p.id),ids=new Set(tasks.map(t=>t.id))
       const cost=data.allocations.filter(a=>a.project_id===p.id&&a.task_id&&ids.has(a.task_id)).reduce((sum,a)=>sum+resourceCost(a.kind,a.rate,a.quantity),0)
       return <tr key={p.id}><td><Link href={'/projects/'+p.id}>{p.name}</Link></td><td>{p.status_date?.slice(0,10)||'未设置'}</td><td>{computeProjectProgressPercent(tasks,p.status_date)}%</td><td>{tasks.length}</td><td>{+((data.time.find(t=>t.project_id===p.id)?.minutes??0)/60).toFixed(2)} 小时</td><td>{cost.toFixed(2)} 元</td></tr>})}</tbody></table>}
-    {data&&view==='load'&&<WorkloadView tasks={data.tasks} allocations={data.allocations} resources={[...resources.values()]} meta={meta} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=data.tasks.find(t=>t.id===id);if(t)window.location.assign(taskUrl(t))}}/>}
+    {data&&view==='load'&&<WorkloadView tasks={data.tasks} allocations={data.allocations} calendars={calendars} meta={meta} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=data.tasks.find(t=>t.id===id);if(t)window.location.assign(taskUrl(t))}}/>}
   </section>
 }

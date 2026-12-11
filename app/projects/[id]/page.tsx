@@ -88,6 +88,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
   const projectProgressPct = useMemo(() => computeProjectProgressPercent(displayedTasks, progressStatusDate), [displayedTasks, progressStatusDate])
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
+  const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
   const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
@@ -402,8 +403,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         initialBaseline={loadedBaseline}
         displayStatusDate={progressStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
-        filterControls={workspaceView==='list'?null:filterControls}
-        listView={workspaceView==='list'}
+        filterControls={workspaceView==='gantt'?filterControls:null}
+        secondaryView={workspaceView!=='gantt'}
         onNewStagesSaved={workspace.reload}
         remotePlan={livePlan.pending}
         projectId={projectId}
@@ -470,14 +471,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <ProjectLinesPanel readOnly={isViewOnly} projectId={projectId} onClose={() => setShowProjectLines(false)} />
       )}
 
-      <div className="relative flex-1 min-h-0 overflow-hidden flex">
-      {workspaceView !== 'gantt' && loadedBaseline?.projectId===projectId && (workspaceView!=='list' || !layouts.loading) && <ProjectViews resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} sharedList={layouts.readOnly} listFilter={workspaceView==='list'?filterControls:null} key={workspaceView} view={workspaceView} projectId={projectId}
-        tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
-        statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
-        busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
-        baseline={viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline} onSave={workspace.save}
-        onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
-        onLocate={id => { setWorkspaceView('gantt'); setSearchQuery(''); setDateFilter(null); setFilters(emptyFilters()); dispatch(setSelectedIds([id])); setFocusSignal(n => n + 1) }} />}
+      <div className="relative flex-1 min-h-0 overflow-hidden flex flex-col">
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex" inert={workspaceView !== 'gantt'} style={workspaceView !== 'gantt' ? { visibility: 'hidden' } : undefined}>
         <div className="flex-1 min-w-0 overflow-hidden">
           {loadedBaseline?.projectId === projectId && !layouts.loading ? <GanttChart onTaskColor={workspace.ready&&!isViewOnly?(taskId,color)=>void workspace.save({action:'task',taskId,patch:{color}}):undefined} assignmentMeta={viewWorkspace.taskMeta} onAllocate={workspace.ready&&!isViewOnly?setAllocation:undefined}
@@ -522,6 +516,15 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           />
         )}
       </div>
+      {workspaceView==='gantt'&&loadedBaseline?.projectId===projectId&&<div className="gantt-load-switch"><button aria-expanded={loadDrawer} onClick={()=>setLoadDrawer(v=>!v)}>{loadDrawer?'收起工作负载':'展开工作负载'} {loadDrawer?'⌄':'⌃'}</button></div>}
+      {(workspaceView!=='gantt'||loadDrawer) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
+      <ProjectViews resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+        tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
+        statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
+        busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
+        baseline={viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline} onSave={workspace.save}
+        onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
+        onLocate={id => { setWorkspaceView('gantt'); setSearchQuery(''); setDateFilter(null); setFilters(emptyFilters()); dispatch(setSelectedIds([id])); setFocusSignal(n => n + 1) }} /></div>}
       </div>
       <PlanningWizard />
       {traceOpen && traceGraph && <DependencyTracePanel key={viewSnapshot?.versionId ?? 'current'} graph={traceGraph}

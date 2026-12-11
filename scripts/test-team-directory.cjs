@@ -91,6 +91,13 @@ async function run(){
   assert.equal((await api(token,work)).taskMeta[task].people[0].userId,member.user.id)
   const resourceData=await api(token,'/workspace/resources?project='+project)
   assert.equal(resourceData.assignments[0].quantity,4);assert.deepEqual(resourceData.resources[0].workdays,[6,0])
+  await api(token,'/workspace/activity','POST',{project,task,kind:'time',date:'2026-12-08',minutes:45,note:'工时验收'})
+  await api(token,'/workspace/activity','POST',{project,task,kind:'time',date:'2026-12-09',minutes:90,note:'后续记录'})
+  const summary='/workspace/dashboard?project='+project+'&date=2026-12-08'
+  const metrics=await api(token,summary)
+  assert.equal(metrics.costs[task],800);assert.equal(metrics.minutes[task],45)
+  assert.equal((await api(member.token,summary)).minutes[task],undefined)
+  await api(colleague.token,summary,'GET',undefined,404)
   console.log(checked+' API requests passed before browser verification')
   if(process.argv.includes('--browser')){
     const puppeteer=require('puppeteer');browser=await puppeteer.launch({headless:true,args:['--no-sandbox']})
@@ -267,6 +274,7 @@ async function run(){
     assert.equal(await minutePage.$(line),null)
     await minutePage.close()
     await require('./check-task-list-ui.cjs')(browser,new URL('/projects/'+project,url).href,task)
+    await require('./check-secondary-views-ui.cjs')(browser,new URL('/projects/'+project,url).href,name)
     const recipient=await browser.newPage()
     await recipient.goto(new URL(first.path,url).href)
     await recipient.waitForFunction(()=>document.body.textContent.includes('已失效'))

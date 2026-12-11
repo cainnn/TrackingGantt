@@ -1,5 +1,5 @@
 import { hasProjectAccess } from '@/lib/projectAccess'
-import { BOARD_STAGES, type BoardStage } from '@/lib/projectWorkspace'
+import { BOARD_STAGES, TASK_PRIORITIES, type TaskMeta } from '@/lib/projectWorkspace'
 import { isUuid } from '@/lib/projectAccessPolicy'
 import { randomUUID } from 'node:crypto'
 import { planSubmittedHierarchy, isSubmittedTaskBatch, type HierarchyTask, type HierarchyRepair } from '@/lib/submittedTaskHierarchy'
@@ -160,13 +160,16 @@ export async function POST(req: NextRequest, { params }: Params) {
   const submittedPlan = req.headers.get('x-gantt-confirmed-save') === '1' || isSubmittedTaskBatch(body)
   const taskInputs = (Array.isArray(body) ? body : [body]).filter(t => t && typeof t === 'object')
     .map(t => ({ ...t, id: isUuid(t.id) ? t.id : randomUUID() }))
-  if (auth.value.shareProjectId && taskInputs.some(t => t.initialStage !== undefined)) {
+  if (auth.value.shareProjectId && taskInputs.some(t => t.initialStage !== undefined || t.initialPriority !== undefined)) {
     return NextResponse.json(failure('分享会话不可修改工作区流程状态', 403), { status: 403 })
   }
   if (taskInputs.some(t => t.initialStage !== undefined && (typeof t.initialStage !== 'string' || !Object.hasOwn(BOARD_STAGES, t.initialStage)))) {
     return NextResponse.json(failure('无效的初始任务状态', 400), { status: 400 })
   }
-  const initialMeta: Record<string, { stage: BoardStage }> = {}
+  if (taskInputs.some(t => t.initialPriority !== undefined && (typeof t.initialPriority !== 'string' || !Object.hasOwn(TASK_PRIORITIES, t.initialPriority)))) {
+    return NextResponse.json(failure('任务优先级无效', 400), { status: 400 })
+  }
+  const initialMeta: Record<string, TaskMeta> = {}
   let hierarchyRepairs: HierarchyRepair[] = []
 
   let client: PoolClient
@@ -283,7 +286,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       )
       const newTask = r.rows[0]
       inserted.push(newTask)
-      if (task.initialStage) initialMeta[newTask.id] = { stage: task.initialStage }
+      if (task.initialStage || task.initialPriority) initialMeta[newTask.id] = { stage: task.initialStage, priority: task.initialPriority }
 
       await addLifecycle(client, {
         taskId: newTask.id, taskCode: code, projectId,

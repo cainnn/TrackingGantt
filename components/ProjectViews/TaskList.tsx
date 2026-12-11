@@ -5,13 +5,13 @@ import { boardStage, type BoardStage, type WorkspaceData } from '@/lib/projectWo
 import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, groupListTasks, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
 import { formatCustomValue, taskCustomFields } from '@/lib/taskCustomFields'
 import { computeTimeBasedPercent } from '@/lib/projectProgress'
-import { newRootTask } from '@/lib/newRootTask'
+import { useCreateProjectTask } from '@/lib/client/useCreateProjectTask'
 import { exportWorkspaceTable } from '@/lib/client/exportWorkspaceTable'
 import { useResourceDirectory } from '@/lib/client/useResourceDirectory'
 import type { WorkspacePatch } from '@/lib/client/useWorkspace'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { undoDraft, redoDraft } from '@/store/draftHistory'
-import { addTasks, markDirty, setSelectedIds } from '@/store/slices/tasksSlice'
+import { setSelectedIds } from '@/store/slices/tasksSlice'
 import TaskColumnMenu from '../GanttChart/TaskColumnMenu'
 
 type Layout = { grouped: boolean; group: ListGroup; sort: ListSort; reverse: boolean; columns: string[] }
@@ -33,6 +33,7 @@ type Props = {
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave:(p:WorkspacePatch)=>Promise<boolean>
 }
 export default function TaskList({projectId,tasks,statusDate,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
+  const createTask = useCreateProjectTask(projectId,statusDate)
   const dispatch = useAppDispatch()
   const userId = useAppSelector(s=>s.auth.user?.id)
   const allTasks = useAppSelector(s=>s.tasks.viewSnapshot?.tasks ?? s.tasks.tasks)
@@ -95,10 +96,7 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
   function beginAdd(target:AddTarget) { setName('');setAdding(target) }
   function create() {
     if (!name.trim() || !adding || disabled) return
-    const t = newRootTask(projectId,allTasks,statusDate,project?.time_granularity==='minute',name.trim())
-    if (adding.stage) t.initialStage=adding.stage
-    if (adding.milestone) { t.is_milestone=true;t.end_date=t.start_date;t.duration=0 }
-    dispatch(addTasks([t]));dispatch(markDirty([t.id]));dispatch(setSelectedIds([t.id]))
+    createTask(name,adding)
     setAdding(null);setCollapsed(new Set());setLimit(n=>Math.max(n,tasks.length+1))
   }
   function cell(t:Task,key:string) {

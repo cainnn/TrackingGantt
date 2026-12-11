@@ -55,6 +55,7 @@ export interface Project {
 
 export interface Task {
   /** Draft creation hint, committed to project_workspace when this task is inserted. */
+  initialPriority?: import('../lib/projectWorkspace').TaskPriority
   initialStage?: import('../lib/projectWorkspace').BoardStage
   id: string
   project_id: string

@@ -176,7 +176,7 @@ async function copyText(text: string): Promise<boolean> {
 interface GanttToolbarProps {
   projectId: string
   initialBaseline: SaveBaseline
-  listView?: boolean
+  secondaryView?: boolean
   onNewStagesSaved?: () => void
   displayStatusDate?: string | null
   filterControls?: React.ReactNode
@@ -222,7 +222,7 @@ export default function GanttToolbar({
   initialBaseline,
   readOnly,
   isMinute = false,
-  displayStatusDate, filterControls, onZoomChange, listView, onNewStagesSaved,
+  displayStatusDate, filterControls, onZoomChange, secondaryView, onNewStagesSaved,
   colW,
   onExpandAll, onCollapseAll, onCascadeSort,
   onFocusTask,
@@ -1475,7 +1475,7 @@ export default function GanttToolbar({
       const savedPlanningStatus = normalizePlanningStatus(confirmed.planningStatus)
       // Both save modes create an undo boundary while retaining later local edits.
       dispatch(finishDraftSave({ ...confirmed, planningStatus: savedPlanningStatus, lines: confirmedLines, descriptions: {} }))
-      if (submittedTasks.some(t => t.initialStage)) onNewStagesSaved?.()
+      if (submittedTasks.some(t => t.initialStage || t.initialPriority)) onNewStagesSaved?.()
       setBaselinePlanningStatus(savedPlanningStatus)
       setBaselineCustomFields(confirmed.customFields ?? [])
       setSavedPlanBaseline(confirmed.planBaseline ?? null)
@@ -1604,13 +1604,13 @@ export default function GanttToolbar({
       if (readOnly) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); dispatch(e.shiftKey ? redoDraft() : undoDraft()); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); dispatch(redoDraft()); return }
-      if (!listView && (e.ctrlKey || e.metaKey) && e.key === 'c' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handleCopy()
-      if (!listView && (e.ctrlKey || e.metaKey) && e.key === 'v' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handlePaste()
+      if (!secondaryView && (e.ctrlKey || e.metaKey) && e.key === 'c' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handleCopy()
+      if (!secondaryView && (e.ctrlKey || e.metaKey) && e.key === 'v' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handlePaste()
       if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault() }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [dispatch, handleCopy, handlePaste, readOnly, listView])
+  }, [dispatch, handleCopy, handlePaste, readOnly, secondaryView])
 
   const sep = <div className="w-px h-6 bg-gray-200 mx-1" />
 
@@ -1625,7 +1625,7 @@ export default function GanttToolbar({
             persisted: remotePlan, attempts: [...saveAttempts.current] })
         }}>核对后台更新</button>}
       </div>}
-      <div data-list-toolbar={listView ? (hasChanges || history.uncertain ? 'draft' : 'clean') : undefined} data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
+      <div data-secondary-toolbar={secondaryView ? (hasChanges || history.uncertain ? 'draft' : 'clean') : undefined} data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
       <div data-toolbar-row="tasks" className="flex flex-wrap items-center gap-1.5 px-3 py-2">
 
         {readOnly && (

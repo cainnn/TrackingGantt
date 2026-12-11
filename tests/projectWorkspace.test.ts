@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { boardStage, calendarTasks, dayNumber, taskDays, workingDays, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
+import { boardStage, calendarTasks, dayNumber, taskDays, workingDays, combinedWorkload, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
 import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, taskDragStep, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
 import { validatePortfolio } from '../lib/portfolio'
 import { computeTimeBasedPercent } from '../lib/projectProgress'
@@ -80,4 +80,25 @@ test('list budgets use the same fixed and unit prices as resource reports, summe
     {id:'f',name:'运费',kind:'fixed' as const,rate:10,capacity:1}],
     assignments:[{task_id:'a',resource_id:'r',quantity:3},{task_id:'a',resource_id:'f',quantity:7.11}]}
   assert.equal(listBudgetCents(directory).get('a'),762)
+})
+
+test('人员工作日可保存，拒绝重复或越界的日历设置',()=>{
+  const resource={name:'甲',hoursPerDay:6}
+  assert.deepEqual(validateResources([{...resource,workdays:[6,0]}]),[{...resource,workdays:[0,6]}])
+  assert.deepEqual(validateResources([{...resource,workdays:[]}])[0].workdays,[])
+  for(const invalid of [[7],['1'],[3,3],null])assert.throws(()=>validateResources([{...resource,workdays:invalid}]))
+  assert.deepEqual(validateTaskMeta({priority:'urgent'}),{priority:'urgent'})
+  assert.throws(()=>validateTaskMeta({priority:'__proto__'}))
+})
+test('跨项目负载按各自日历分配，并按日合并同一人员的容量',()=>{
+  const start=dayNumber('2026-11-02')!
+  const rows=combinedWorkload([task('a'),task('b',{project_id:'q'})],{a:{effortHours:8},b:{effortHours:3}},
+    {p:[{name:'张工',hoursPerDay:8,workdays:[1,2]}],q:[{name:'张工',hoursPerDay:6,workdays:[2]}]},start,2)
+  assert.deepEqual(rows[0].cells.map(c=>[c.hours,c.capacity]),[[4,0],[7,6]])
+})
+test('日历按周截取跨周任务，交叠任务独占轨道，零点完成日不重复显示',async()=>{
+  const {calendarWeeks}=await import('../lib/calendarWeeks.js')
+  const [first,second]=calendarWeeks([task('span',{start_date:'2026-11-06',end_date:'2026-11-10'}),task('same',{start_date:'2026-11-06',end_date:'2026-11-07'})],dayNumber('2026-11-02')!,2)
+  assert.deepEqual(first.map(b=>[b.task.id,b.left,b.right,b.lane]),[['span',4,6,0],['same',4,4,1]])
+  assert.deepEqual(second.map(b=>[b.task.id,b.left,b.right]),[['span',0,0]])
 })
