@@ -21,7 +21,6 @@ import PlanningWizard from '@/components/GanttChart/PlanningWizard'
 import { buildDependencyGraph, traceDependencyPath, type TraceMode } from '@/lib/dependencyTrace'
 import GanttToolbar from '@/components/GanttChart/GanttToolbar'
 import AIChatPanel from '@/components/GanttChart/AIChatPanel'
-import ProjectLinesPanel from '@/components/GanttChart/ProjectLinesPanel'
 import SavedViewsMenu from '@/components/GanttChart/SavedViewsMenu'
 import type { ChartViewState, SavedGanttView } from '@/lib/clientViewState'
 import { getTodayYmd } from '@/lib/statusDatePolicy'
@@ -116,9 +115,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   useEffect(() => { setDateFilter(null) }, [projectId])
   const [expandAllSignal,   setExpandAllSignal]   = useState(0)
   const [collapseAllSignal, setCollapseAllSignal] = useState(0)
-  const exportRows = useRef<(() => string[]) | null>(null)
-  const registerExportRows = useCallback((read: (() => string[]) | null) => { exportRows.current = read }, [])
-  const readExportRows = useCallback(() => exportRows.current?.() ?? [], [])
   const chartCapture = useRef<(() => ChartViewState) | null>(null)
   const [viewRestore, setViewRestore] = useState<{ state: ChartViewState; id: number } | undefined>()
   const [timelineRequest, setTimelineRequest] = useState<{ kind: 'all' | 'selection' | 'status' | 'tasks'; taskIds?: string[]; id: number } | undefined>()
@@ -139,8 +135,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   useEffect(() => { setTraceMode('direct'); setTraceTarget(''); setTraceOnly(false) }, [viewSnapshot?.versionId])
   const [showAI,            setShowAI]            = useState(false)
   const [showCriticalPath,  setShowCriticalPath]  = useState(false)
-  const [showProjectLines,  setShowProjectLines]  = useState(false)
-  const [showComparison,    setShowComparison]    = useState(false)
   const [pendingAIMessage,  setPendingAIMessage]  = useState<string | null>(null)
   const [visibleCols, setVisibleCols] = useState<OptionalCol[]>(DEFAULT_VISIBLE_COLS)
   const columnStorageKey = `gantt-cols-v4-${user?.id}-${projectId}`
@@ -209,7 +203,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   },[projectId,tasks,loadedBaseline,layouts.loading,dispatch])
 
   const livePlan = useLivePlan(projectId, loadedBaseline?.projectId === projectId && !layouts.loading,
-    restoring || showAI || showProjectLines, plan => {
+    restoring || showAI, plan => {
       const chart = chartCapture.current?.()
       dispatch(resetDraft({ ...plan, lines: plan.lines ?? [], descriptions: {} }))
       setLoadedBaseline({ ...plan, projectId })
@@ -363,7 +357,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </header>
       <nav className="project-view-nav" aria-label="项目视图">
         {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
-        <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>
+        {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>}
         <ProjectGuide key={workspaceView} view={workspaceView} />
       </nav>
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
@@ -417,7 +411,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
         initialBaseline={loadedBaseline}
-        getExportRows={readExportRows}
         displayStatusDate={progressStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
         filterControls={workspaceView==='gantt'?filterControls:null}
@@ -443,8 +436,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           const chart = chartCapture.current?.()
           return chart ? { search: searchQuery, dateFilter, workspaceFilters: filters, columnLayoutVersion: 1, columns: visibleCols, indicators, colW, critical: showCriticalPath, chart } : null
         }} apply={applyLayout} />}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
         dateFilter={dateFilter}
         today={today}
         onDateFilterChange={value => {
@@ -469,10 +460,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         }}
         showCriticalPath={showCriticalPath}
         onToggleCriticalPath={() => { setWorkspaceView('gantt'); setShowCriticalPath(v => !v) }}
-        onToggleProjectLines={() => setShowProjectLines(v => !v)}
-        showComparison={showComparison}
-        onToggleComparison={() => { setWorkspaceView('gantt'); setShowComparison(v => !v) }}
-        onShowComparison={() => { setWorkspaceView('gantt'); setShowComparison(true) }}
         visibleCols={visibleCols}
         onVisibleColsChange={handleVisibleColsChange}
         indicators={indicators}
@@ -484,10 +471,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       />}
 
       </div>
-      {showProjectLines && (
-        <ProjectLinesPanel readOnly={isViewOnly} projectId={projectId} onClose={() => setShowProjectLines(false)} />
-      )}
-
       <div className="relative flex-1 min-h-0 overflow-hidden flex flex-col">
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex" inert={workspaceView !== 'gantt'} style={workspaceView !== 'gantt' ? { visibility: 'hidden' } : undefined}>
         <div className="flex-1 min-w-0 overflow-hidden">
@@ -506,14 +489,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             timelineRequest={timelineRequest}
             onColWChange={width => setColW(clampTimelineZoom(width))}
             viewRestore={viewRestore}
-            onExportRowsReady={registerExportRows}
             onCaptureReady={handleCaptureReady}
             showCriticalPath={showCriticalPath}
             visibleCols={visibleCols}
             onVisibleColsChange={handleVisibleColsChange}
             indicators={indicators}
             readOnly={isViewOnly}
-            showComparison={showComparison}
+            showComparison={false}
             onStatusDatePreviewChange={setPreviewStatusDate}
             discardSignal={discardSignal}
           /> : <div role="status" className="flex h-64 items-center justify-center text-sm text-gray-500">正在加载项目布局…</div>}

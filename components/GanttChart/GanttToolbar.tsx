@@ -1,6 +1,5 @@
 'use client'
 
-import { computeTaskProgress, computeSummaryProgressMap } from '@/lib/projectProgress'
 import { TIMELINE_ZOOM, timelineScale } from '@/lib/workspaceFilters'
 import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react'
 import { useStore } from 'react-redux'
@@ -10,7 +9,7 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import {
   copyTasks, addTasks, deleteTasks, updateTasks, addDependency, removeDependency,
   setSelectedIds, setTasks,
-  markDirty, setComparison, clearComparison, setViewSnapshot, clearViewSnapshot, clearDiffFilter,
+  markDirty, clearComparison, clearDiffFilter,
 } from '@/store/slices/tasksSlice'
 import { setStatusDate } from '@/store/slices/projectSlice'
 import { customFieldsEqual, CUSTOM_FIELD_TYPES, mergeTaskAttributes, taskCustomFields } from '@/lib/taskCustomFields'
@@ -28,20 +27,16 @@ import TaskRepairPanel from './TaskRepairPanel'
 import SaveConflictDialog from './SaveConflictDialog'
 import SaveStartAlignmentDialog from './SaveStartAlignmentDialog'
 import ScheduleIssuesPanel from './ScheduleIssuesPanel'
-import BaselineComparisonPanel from './BaselineComparisonPanel'
+import PlanBaselinePanel from './PlanBaselinePanel'
 import { baselinesEqual } from '@/lib/planBaseline'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
 import { addMinutesStr, toDateTimeStr } from '@/lib/clientTime'
 import { scheduleDurationMinutes } from '@/lib/clientTaskEdit'
 import YmdDateInput from '@/components/YmdDateInput'
-import { exportToExcel } from '@/lib/client/excelExport'
-import { exportToJpeg, exportToPng, exportToPdf } from '@/lib/client/chartExport'
 import { parseExcelFile, validateImportData, type ImportTask, type ImportDep, type ImportProjectLine } from '@/lib/client/excelImport'
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
 import type { OptionalCol, IndicatorsConfig } from './GanttChart'
-import VersionPanel from './VersionPanel'
 import TaskBaselineSummary from './TaskBaselineSummary'
-import RetroLogPanel from './RetroLogPanel'
 import { diffSnapshots, type SnapshotTask, type DiffItem } from '@/lib/versionDiff'
 import { runFullCascade } from '@/lib/clientScheduling'
 import { buildSaveDiff, type SaveBaseline } from '@/lib/clientSave'
@@ -131,14 +126,9 @@ const IcoUndo    = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="n
 const IcoRedo    = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M13 7V3l2 2-2 2z" fill="currentColor"/><path d="M13 5a7 7 0 1 0 0 6" strokeLinecap="round"/></svg>
 const IcoZoomIn  = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="6.5" cy="6.5" r="4"/><path d="M10 10l3.5 3.5M5 6.5h3M6.5 5v3" strokeLinecap="round"/></svg>
 const IcoZoomOut = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="6.5" cy="6.5" r="4"/><path d="M10 10l3.5 3.5M5 6.5h3" strokeLinecap="round"/></svg>
-const IcoSearch  = () => <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="6.5" cy="6.5" r="4"/><path d="M10 10l3.5 3.5" strokeLinecap="round"/></svg>
 const IcoRefresh = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 8a6 6 0 0 0-10-4.5M2 8a6 6 0 0 1 10 4.5" strokeLinecap="round"/><path d="M14 2v4h-4M2 14v-4h4" strokeLinecap="round" strokeLinejoin="round"/></svg>
-const IcoDownload = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 2v8M5 7l3 3 3-3M3 12h10" strokeLinecap="round" strokeLinejoin="round"/></svg>
-const IcoUpload   = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 10V2M5 5l3-3 3 3M3 12h10" strokeLinecap="round" strokeLinejoin="round"/></svg>
 const IcoCollapseAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 2 4 4 4-4M3 8h10m-9 6 4-4 4 4"/></svg>
 const IcoExpandAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4-4 4 4M3 8h10m-9 2 4 4 4-4"/></svg>
-const IcoPromote = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h12M8 6.5h6M8 9.5h6M2 13h12M5 6 3 8l2 2M3 8h3"/></svg>
-const IcoDemote = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h12M8 6.5h6M8 9.5h6M2 13h12M3 6l2 2-2 2M2 8h3"/></svg>
 const IcoDelete = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4"/></svg>
 
 async function copyText(text: string): Promise<boolean> {
@@ -170,7 +160,6 @@ interface GanttToolbarProps {
   initialBaseline: SaveBaseline
   secondaryView?: boolean
   onNewStagesSaved?: () => void
-  getExportRows?: () => string[]
   displayStatusDate?: string | null
   filterControls?: React.ReactNode
   onZoomChange: (width: number) => void
@@ -184,8 +173,6 @@ interface GanttToolbarProps {
   onTimelineNavigate?: (kind: 'all' | 'selection' | 'status') => void
   viewControls?: (saveRequest: number) => React.ReactNode
   remotePlan?: SaveBaseline | null
-  searchQuery: string
-  onSearchChange: (q: string) => void
   dateFilter: TaskDateFilter | null
   today: string
   onDateFilterChange: (value: TaskDateFilter | null) => void
@@ -199,10 +186,6 @@ interface GanttToolbarProps {
   onToggleTrace?: () => void
   onDrivingPath?: () => void
   onAllPredecessors?: () => void
-  onToggleProjectLines?: () => void
-  showComparison?: boolean
-  onToggleComparison?: () => void
-  onShowComparison?: () => void
   visibleCols?: OptionalCol[]
   onVisibleColsChange?: (cols: OptionalCol[]) => void
   indicators?: IndicatorsConfig
@@ -215,20 +198,15 @@ export default function GanttToolbar({
   initialBaseline,
   readOnly,
   isMinute = false,
-  getExportRows, displayStatusDate, filterControls, onZoomChange, secondaryView, onNewStagesSaved,
+  displayStatusDate, filterControls, onZoomChange, secondaryView, onNewStagesSaved,
   colW,
   onExpandAll, onCollapseAll, onCascadeSort,
   onFocusTask,
-  searchQuery, onSearchChange,
   dateFilter, today, onDateFilterChange,
   onToggleAI,
   onAutoAI,
   showCriticalPath,
   onToggleCriticalPath,
-  onToggleProjectLines,
-  showComparison,
-  onToggleComparison,
-  onShowComparison,
   visibleCols,
   onVisibleColsChange,
   indicators,
@@ -238,7 +216,7 @@ export default function GanttToolbar({
 }: GanttToolbarProps) {
   const dispatch = useAppDispatch()
   const reduxStore = useStore<RootState>()
-  const { selectedIds, clipboard, clipboardDeps, tasks, dependencies, dirtyIds, comparison, viewSnapshot, diffFilter } = useAppSelector(s => s.tasks)
+  const { selectedIds, clipboard, clipboardDeps, tasks, dependencies, dirtyIds, viewSnapshot, diffFilter } = useAppSelector(s => s.tasks)
   const currentProject = useAppSelector(s => s.project.currentProject)
   const history = useAppSelector(s => s.draft)
   const draftChanged = useAppSelector(hasDraftChanges)
@@ -249,9 +227,6 @@ export default function GanttToolbar({
     if (!dt) return ''
     return isMinute ? dt.slice(0, 16).replace('T', ' ') : dt.slice(0, 10)
   }, [isMinute])
-  const versionLabel = useCallback((v: { name?: string | null; status_date?: string | null; version_number: number }) => (
-    v.name || formatStatusDate(v.status_date) || `快照 #${v.version_number}`
-  ), [formatStatusDate])
   const statusDateRange = React.useMemo(() => {
     if (!isMinute) return { min: undefined, max: undefined }
     const firstTask = getFlatOrder(tasks).find(t => t.start_date)
@@ -280,45 +255,7 @@ export default function GanttToolbar({
   const [openFieldEditor, setOpenFieldEditor] = useState(false)
   const [extraTools, setExtraTools] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
-  const [versionPanelOpen, setVersionPanelOpen] = useState(false)
-  const [retroLogOpen, setRetroLogOpen] = useState(false)
-  const [viewVersionOpen, setViewVersionOpen] = useState(false)
   const zoomIndex = TIMELINE_ZOOM.findIndex(width => width >= colW)
-  const viewVersionRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!viewVersionOpen) return
-    const close = (e: MouseEvent) => {
-      if (viewVersionRef.current && !viewVersionRef.current.contains(e.target as Node)) setViewVersionOpen(false)
-    }
-    setTimeout(() => document.addEventListener('mousedown', close), 0)
-    return () => document.removeEventListener('mousedown', close)
-  }, [viewVersionOpen])
-
-  // 切换到指定历史版本（只读浏览）
-  const handleEnterViewSnapshot = useCallback(async (versionId: string) => {
-    const v = versions.find(x => x.id === versionId)
-    if (!v) return
-    try {
-      const r = await authFetch(`/api/versions/${projectId}?id=${versionId}`)
-      const d = await r.json()
-      if (d.ok && d.value?.snapshot) {
-        dispatch(setViewSnapshot({
-          statusDate: v.status_date,
-          tasks: Array.isArray(d.value.snapshot.tasks) ? d.value.snapshot.tasks : [],
-          dependencies: Array.isArray(d.value.snapshot.dependencies) ? d.value.snapshot.dependencies : [],
-          lines: d.value.snapshot.lines,
-          progressMode: d.value.snapshot.progress_mode ?? 'auto',
-          planningStatus: normalizePlanningStatus(d.value.snapshot.planning_status),
-          customFields: d.value.snapshot.custom_fields,
-          planBaseline: d.value.snapshot.plan_baseline ?? null,
-          versionId: v.id,
-          versionName: versionLabel(v),
-        }))
-      }
-    } catch { /* ignore */ }
-    setViewVersionOpen(false)
-  }, [versions, projectId, dispatch, versionLabel])
-
   // ── 变更检测（纯本地，不依赖 API）──────────────────────────────────
   // 基线：首次加载任务时捕获快照，作为"上次入库状态"。所有编辑只改 Redux，
   // "保存版本"时与基线 diff 出增删改，批量落库后基线重置为当前状态。
@@ -455,14 +392,6 @@ export default function GanttToolbar({
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [dependencyReasons, setDependencyReasons] = useState<Record<string, string>>({})
 
-  // 默认对比固定基线，历史版本仍可由版本面板显式选择。
-  const handleToggleCompareLock = useCallback(() => {
-    dispatch(clearComparison())
-    dispatch(clearDiffFilter())
-    if (!currentProject?.plan_baseline) { setBaselinePanelOpen(true); return }
-    if (showComparison && !comparison) onToggleComparison?.()
-    else onShowComparison?.()
-  }, [comparison, currentProject?.plan_baseline, dispatch, showComparison, onToggleComparison, onShowComparison])
   // 区分主动/被动变更：
   // - 添加/删除 → 主动
   // - 添加/删除 → 主动
@@ -605,146 +534,6 @@ export default function GanttToolbar({
     return () => { cancelled = true }
   }, [projectId, dispatch])
 
-  const [exportDropdown, setExportDropdown] = useState(false)
-  const [exportRange, setExportRange] = useState<'project' | 'chart'>('project')
-  const exportDropdownRef = useRef<HTMLDivElement>(null)
-  const [importDropdown, setImportDropdown] = useState(false)
-  const importDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!exportDropdown) return
-    const close = (e: MouseEvent) => {
-      if (exportDropdownRef.current && !exportDropdownRef.current.contains(e.target as Node)) setExportDropdown(false)
-    }
-    window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
-  }, [exportDropdown])
-
-  useEffect(() => {
-    if (!importDropdown) return
-    const close = (e: MouseEvent) => {
-      if (importDropdownRef.current && !importDropdownRef.current.contains(e.target as Node)) setImportDropdown(false)
-    }
-    window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
-  }, [importDropdown])
-
-  const getExportPlan = () => {
-    const rows = (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted)
-    const date = displayStatusDate === undefined ? currentProject?.status_date : displayStatusDate
-    const summaries = computeSummaryProgressMap(rows, date, progressMode)
-    const withProgress = rows.map(task => ({ ...task, percent_done: summaries.get(task.id) ?? computeTaskProgress(task, date, progressMode) }))
-    let selected = withProgress
-    if (exportRange === 'chart' && !secondaryView && getExportRows) {
-      const byId = new Map(withProgress.map(task => [task.id, task]))
-      const ids = getExportRows()
-      const included = new Set(ids)
-      selected = ids.flatMap((id, index) => {
-        const task = byId.get(id)
-        return task ? [{ ...task, order_index: index, parent_id: task.parent_id && included.has(task.parent_id) ? task.parent_id : null }] : []
-      })
-      if (!selected.length) throw new Error('当前图表没有任务。请调整筛选条件或选择整个项目。')
-    }
-    const selectedIds = new Set(selected.map(t => t.id))
-    return {
-      tasks: selected,
-      dependencies: (viewSnapshot?.dependencies ?? dependencies).filter(d => selectedIds.has(d.from_task_id) && selectedIds.has(d.to_task_id)),
-      date: displayStatusDate === undefined ? currentProject?.status_date : displayStatusDate,
-      lines: viewSnapshot ? viewSnapshot.lines ?? [] : projectLines,
-      fields: viewSnapshot ? viewSnapshot.customFields ?? [] : currentProject?.custom_fields,
-      baseline: viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline,
-      start: viewSnapshot ? null : currentProject?.start_date,
-      end: viewSnapshot ? null : currentProject?.end_date,
-    }
-  }
-
-  const downloadChart = async (format: 'xlsx' | 'jpeg' | 'png' | 'pdf') => {
-    setExportDropdown(false)
-    try {
-      const plan = getExportPlan()
-      const name = currentProject?.name ?? '甘特图'
-      if (format === 'xlsx') {
-        await exportToExcel(plan.tasks, plan.dependencies, name, plan.date, plan.lines, {
-          planBaseline: plan.baseline, customFields: plan.fields, isMinute, progressMode,
-        })
-      } else {
-        const render = { jpeg: exportToJpeg, png: exportToPng, pdf: exportToPdf }[format]
-        await render(plan.tasks, plan.dependencies, name, plan.date, plan.lines, plan.start, plan.end)
-      }
-    } catch (err) {
-      alert(err instanceof Error ? err.message : '导出失败')
-    }
-  }
-
-  const handleExportProject = async (format: 'mpp' | 'xml') => {
-    setExportDropdown(false)
-    try {
-      const plan = getExportPlan()
-      const idMap = new Map(plan.tasks.map(t => [t.id, t]))
-      const codeOf = (id: string | null) => id ? idMap.get(id)?.task_code ?? null : null
-      const exportDate = (value?: string | null) => toDateTimeStr(value ?? null)
-      const payload = {
-        name: currentProject?.name ?? 'project',
-        start_date: exportDate(plan.start),
-        end_date: exportDate(plan.end),
-        status_date: exportDate(plan.date),
-        time_granularity: isMinute ? 'hour' : 'day',
-        custom_fields: plan.fields ?? [],
-        project_lines: plan.lines,
-        tasks: plan.tasks
-          .filter(t => !t.is_deleted)
-          .map(t => ({
-            task_code: t.task_code,
-            parent_task_code: codeOf(t.parent_id),
-            name: t.name,
-            start_date: exportDate(t.start_date),
-            end_date: exportDate(t.end_date),
-            duration: t.duration ?? null,
-            percent_done: t.percent_done ?? 0,
-            is_milestone: !!t.is_milestone,
-            auto_schedule: t.auto_schedule !== false,
-            note: t.note ?? null,
-            assignee: t.assignee,
-            custom_fields: t.custom_fields,
-            custom_values: t.custom_values ?? {},
-            constraint_type: t.constraint_type ?? null,
-            constraint_date: exportDate(t.constraint_date),
-            rollup: !!t.rollup,
-            inactive: !!t.inactive,
-            deadline: exportDate(t.deadline),
-            order_index: t.order_index,
-          })),
-        dependencies: plan.dependencies.map(d => ({
-          from_task_code: idMap.get(d.from_task_id)?.task_code ?? '',
-          to_task_code: idMap.get(d.to_task_id)?.task_code ?? '',
-          type: d.type,
-          lag: d.lag,
-          active: d.active !== false,
-        })).filter(d => d.from_task_code && d.to_task_code),
-      }
-      const r = await authFetch('/api/mpp/build' + (format === 'xml' ? '?format=xml' : ''), {
-        method: 'POST',
-        headers: authFetchHeaders(true),
-        body: JSON.stringify(payload),
-      })
-      if (!r.ok) {
-        const text = await r.text()
-        try { const j = JSON.parse(text); throw new Error(j.error || text) } catch { throw new Error(text) }
-      }
-      const blob = await r.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${currentProject?.name ?? 'project'}.${format}`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    } catch (err) {
-      alert(`导出 MS Project 失败：${err instanceof Error ? err.message : '未知错误'}`)
-    }
-  }
-
   const handleCreateShareLink = useCallback(async () => {
     try {
       const response = await authFetch('/api/share-links', {
@@ -755,7 +544,6 @@ export default function GanttToolbar({
       const data = await response.json()
       if (!response.ok || !data.ok) throw new Error(data.error ?? '创建分享链接失败')
       const url = `${window.location.origin}/share/${data.value.code}`
-      setExportDropdown(false)
       const copied = await copyText(url)
       if (copied) {
         alert('分享链接已复制，有效期一小时。获得链接的人无需登录，并可使用项目全部功能。')
@@ -1676,16 +1464,14 @@ export default function GanttToolbar({
 
         <ToolbarActionMenu label="任务操作" actions={[
           ...(!readOnly ? [
-            { label: '检查与修复', disabled: history.saving || history.uncertain, onSelect: () => setTaskRepairOpen(true) },
             { label: '批量修改任务', disabled: !hasSelection, onSelect: () => setBulkEditOpen(true) },
             { label: '复制选中任务', disabled: !hasSelection, shortcut: 'Ctrl/Cmd+C', divider: true, onSelect: handleCopy },
             { label: '粘贴任务', disabled: clipboard.length === 0, shortcut: 'Ctrl/Cmd+V', onSelect: handlePaste },
             { label: '提升任务层级', disabled: !hasSelection, divider: true, onSelect: handlePromote },
             { label: '降为子任务', disabled: !hasSelection, onSelect: handleDemote },
           ] : []),
-          ...(readOnly ? [{ label: '查看任务属性', disabled: selectedIds.length !== 1, onSelect: () => setAttributeViewTask((viewSnapshot?.tasks ?? tasks).find(t => t.id === selectedIds[0]) ?? null) }] : []),
           { label: '定位到选中任务', disabled: !hasSelection, onSelect: onFocusTask },
-          ...(!readOnly ? [{ label: '仅删除父任务（保留子任务）', disabled: !selectedParent, danger: true, divider: true, onSelect: handleDeleteParentOnly }, { label: '删除选中任务', disabled: !hasSelection, danger: true, divider: true, onSelect: handleDeleteTasks }] : []),
+          ...(!readOnly ? [{ label: '仅删除父任务（保留子任务）', disabled: !selectedParent, danger: true, divider: true, onSelect: handleDeleteParentOnly }] : []),
         ]} />
 
         {sep}
@@ -1703,6 +1489,38 @@ export default function GanttToolbar({
           {label:'按工期升序',onSelect:()=>onCascadeSort('duration')},
           {label:'恢复任务顺序',onSelect:()=>onCascadeSort(null)},
         ]}/>
+        <span className="gantt-toolbar-spacer" />
+        <button type="button" data-guide-attributes className="chart-field-button" disabled={selectedIds.length!==1}
+          title={selectedIds.length===1?'查看所选任务的自定义字段':'选择一个任务后查看自定义字段'} onClick={()=>{
+            if(readOnly) setAttributeViewTask((viewSnapshot?.tasks??tasks).find(t=>t.id===selectedIds[0])??null)
+            else setOpenFieldEditor(true)
+          }}>自定义字段</button>
+        {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
+
+        <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
+          <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
+            onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
+          <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
+            value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
+            onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
+          <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={colW >= TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1]}
+            onClick={() => onZoomChange(TIMELINE_ZOOM.find(width => width > colW) ?? TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1])}><IcoZoomIn /></button>
+          <span className="timeline-scale">{timelineScale(colW)}</span>
+        </div>
+        <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('all')}>显示全部</button>
+        <GanttDisplaySettings
+          indicators={indicators} onIndicatorsChange={onIndicatorsChange}
+          viewControls={viewControls} />
+        <button type="button" aria-expanded={extraTools} className="chart-more-tools" onClick={()=>setExtraTools(!extraTools)}>更多工具</button>
+      </div>
+      {extraTools && <div className="chart-extra-tools" data-toolbar-row="extra">
+        <button className="border border-gray-300 rounded px-2 h-8 text-xs disabled:opacity-40" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
+        {sep}
+
+        {selectedIds.length > 0 && <div className="flex items-center gap-2 rounded bg-blue-50 px-2 py-1.5 text-xs">
+          <span className="whitespace-nowrap text-blue-700">已选 {selectedIds.length} 个任务</span>
+          <button className="text-blue-600 hover:underline" onClick={() => dispatch(setSelectedIds([]))}>清除选择</button>
+        </div>}
         {/* Critical Path toggle */}
         {onToggleCriticalPath && (
           <button
@@ -1727,71 +1545,10 @@ export default function GanttToolbar({
               ? cols.filter(col => col !== 'slack' && col !== 'freeSlack')
               : [...new Set<OptionalCol>([...cols, 'slack', 'freeSlack'])])
           }}>浮动</button>}
-        <span className="gantt-toolbar-spacer" />
-        <button type="button" data-guide-attributes className="chart-field-button" disabled={selectedIds.length!==1}
-          title={selectedIds.length===1?'查看所选任务的自定义字段':'选择一个任务后查看自定义字段'} onClick={()=>{
-            if(readOnly) setAttributeViewTask((viewSnapshot?.tasks??tasks).find(t=>t.id===selectedIds[0])??null)
-            else setOpenFieldEditor(true)
-          }}>自定义字段</button>
-        {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
-
-        <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
-          <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
-            onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
-          <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
-            value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
-            onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
-          <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={colW >= TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1]}
-            onClick={() => onZoomChange(TIMELINE_ZOOM.find(width => width > colW) ?? TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1])}><IcoZoomIn /></button>
-          <span className="timeline-scale">{timelineScale(colW)}</span>
-        </div>
-        <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('all')}>显示全部</button>
-        {/* Export dropdown */}
-        <div data-guide-export className="relative" ref={exportDropdownRef}>
-          <LabelIc label="导出" icon={<IcoDownload />} onClick={() => setExportDropdown(v => !v)} />
-          {exportDropdown && (
-            <div
-                 className="absolute top-full right-0 mt-1 z-50 bg-white border border-gray-300 rounded-lg shadow-lg py-1 min-w-[140px]">
-              {getExportRows && !secondaryView && <label className="flex flex-col gap-1 px-3 py-2 text-xs text-gray-600">导出范围
-                <select value={exportRange} onChange={e => setExportRange(e.target.value as typeof exportRange)}>
-                  <option value="project">整个项目</option><option value="chart">当前图表（筛选及折叠）</option>
-                </select></label>}
-              {([['xlsx', '导出 Excel'], ['png', '导出图片 (PNG)'], ['jpeg', '导出图片 (JPEG)'], ['pdf', '导出 PDF'],
-                 ['xml', '导出 MS Project (.xml)'], ['mpp', '导出 MS Project (.mpp)']] as const).map(([format, label]) =>
-                <button key={format} className="block w-full whitespace-nowrap px-3 py-1.5 text-left text-xs hover:bg-blue-50"
-                  onClick={() => format === 'xml' || format === 'mpp' ? void handleExportProject(format) : void downloadChart(format)}>{label}</button>)}
-              {!readOnly && (
-                <button className="w-full px-3 py-1.5 mt-1 border-t border-gray-100 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                        onClick={handleCreateShareLink}>
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="4" cy="8" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M5.8 7.1l4.4-2.2M5.8 8.9l4.4 2.2"/></svg>
-                  复制一小时分享链接
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <GanttDisplaySettings
-          indicators={indicators} onIndicatorsChange={onIndicatorsChange}
-          onExpandAll={onExpandAll} onCollapseAll={onCollapseAll} viewControls={viewControls} />
-        <button type="button" aria-expanded={extraTools} className="chart-more-tools" onClick={()=>setExtraTools(!extraTools)}>更多工具</button>
-      </div>
-      {extraTools && <div className="chart-extra-tools" data-toolbar-row="extra">
-          <Ic title="提升任务层级" disabled={readOnly || !hasSelection} onClick={handlePromote}><IcoPromote /></Ic>
-          <Ic title="降低任务层级" disabled={readOnly || !hasSelection} onClick={handleDemote}><IcoDemote /></Ic>
-        <button className="border border-gray-300 rounded px-2 h-8 text-xs disabled:opacity-40" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
-        <button className="border border-gray-300 rounded px-2 h-8 text-xs" disabled={!displayStatusDate} onClick={() => onTimelineNavigate?.('status')}>回到状态日期</button>
-
-        {sep}
-
-        {selectedIds.length > 0 && <div className="flex items-center gap-2 rounded bg-blue-50 px-2 py-1.5 text-xs">
-          <span className="whitespace-nowrap text-blue-700">已选 {selectedIds.length} 个任务</span>
-          <button className="text-blue-600 hover:underline" onClick={() => dispatch(setSelectedIds([]))}>清除选择</button>
-        </div>}
         <button type="button" onClick={() => setScheduleIssuesOpen(true)} className="h-8 whitespace-nowrap rounded border border-gray-300 bg-white px-2.5 text-[13px] text-gray-700 hover:bg-gray-50">排程检查</button>
-        <button type="button" disabled={!!viewSnapshot} onClick={() => setBaselinePanelOpen(true)}
-          title={viewSnapshot ? '返回当前计划后对比固定基线' : '设定基线，对比任务开始时间、完成时间和工期'}
-          className="h-8 whitespace-nowrap rounded border border-blue-300 bg-white px-2.5 text-[13px] text-blue-700 hover:bg-blue-50 disabled:opacity-40">任务基线</button>
+        <button type="button" disabled={!!viewSnapshot} aria-expanded={baselinePanelOpen} onClick={() => setBaselinePanelOpen(v => !v)}
+          title="设定或更换项目的固定基线"
+          className="h-8 whitespace-nowrap rounded border border-blue-300 bg-white px-2.5 text-[13px] text-blue-700 hover:bg-blue-50 disabled:opacity-40">基线设置</button>
         <details className="workspace-analysis-menu"><summary>排程与分析 <span aria-hidden="true">⌄</span></summary><div className="workspace-analysis-options" onClick={e => { if ((e.target as HTMLElement).closest('button:not(:disabled)')) e.currentTarget.closest('details')?.removeAttribute('open') }}>
         {onToggleTrace && <button type="button" aria-expanded={traceOpen} aria-controls="dependency-trace-panel" onClick={onToggleTrace}
           title="Dependency Tracer：查看并逐级跟踪当前任务的前置与后续依赖"
@@ -1805,52 +1562,36 @@ export default function GanttToolbar({
           className="h-8 whitespace-nowrap rounded border border-blue-300 bg-white px-2.5 text-[13px] text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40">修复排程</button>}
         {onToggleImpact && <button type="button" aria-expanded={impactOpen} aria-controls="schedule-impact-panel" onClick={onToggleImpact}
           className={`h-8 whitespace-nowrap rounded border px-2.5 text-[13px] ${impactOpen ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`} title="按顺序查看任务和依赖修改及固定基线偏差">变更跟踪</button>}
-        {!viewSnapshot && currentProject?.plan_baseline && <button type="button" aria-label="显示固定基线" title={`固定基线：${currentProject.plan_baseline.sourceVersionName}；偏差列始终以此为准`}
-          className="h-8 max-w-56 truncate rounded border border-blue-200 bg-blue-50 px-2 text-xs text-blue-800"
-          onClick={() => { dispatch(clearComparison()); if (!showComparison || comparison) onShowComparison?.(); else onToggleComparison?.() }}>
-          {showComparison && !comparison ? '隐藏' : '显示'}固定基线：{currentProject.plan_baseline.sourceVersionName}
-        </button>}
         </div></details>
+        {!readOnly && <>
+          <ToolbarActionMenu label="导入" actions={[
+            { label: '导入 Excel', disabled: importing, onSelect: () => fileInputRef.current?.click() },
+            { label: '导入 MS Project (.mpp)', disabled: importing, onSelect: () => mppFileInputRef.current?.click() },
+          ]} />
+          <button type="button" className="chart-more-tools" onClick={handleCreateShareLink}>复制一小时分享链接</button>
+        </>}
+        {baselinePanelOpen && !viewSnapshot && <div className="w-full">
+          <PlanBaselinePanel projectId={projectId} versions={versions} readOnly={readOnly} onApplied={() => setBaselinePanelOpen(false)} />
+        </div>}
         {history.uncertain && <span className="text-xs text-amber-700">上次保存结果待核对，请重试保存或放弃全部更改</span>}
-        {/* Search */}
-        <div className="flex items-center gap-1 border border-gray-300 rounded px-2 h-8 bg-white">
-          <IcoSearch />
-          <input
-            type="text"
-            aria-label="搜索任务"
-            placeholder="搜索任务..."
-            value={searchQuery}
-            onChange={e => onSearchChange(e.target.value)}
-            className="w-36 text-[13px] outline-none placeholder:text-gray-400"
-          />
-          {searchQuery && (
-            <button onClick={() => onSearchChange('')} className="text-gray-400 hover:text-gray-600 text-sm">×</button>
-          )}
-        </div>
-
       </div>}
+      {!readOnly && <>
+        <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
+        <input ref={mppFileInputRef} type="file" accept=".mpp" className="hidden" onChange={handleImportMpp} />
+      </>}
       <div data-toolbar-row="progress" className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 bg-gray-50/60 px-3 py-2">
 
+        <button type="button" className="toolbar-status-link" title="定位到状态日期" disabled={!displayStatusDate}
+          onClick={() => onTimelineNavigate?.('status')}>状态日期</button>
+        {viewSnapshot ? <span data-history-status-date className="text-xs text-amber-800">
+          {formatStatusDate(displayStatusDate ?? versions.find(v => v.id === viewSnapshot.versionId)?.status_date) || '未设置'}
+        </span> : <YmdDateInput
+          value={displayStatusDate ?? currentProject?.status_date ?? ''}
+          onChange={handleStatusDatePick} includeTime={isMinute}
+          min={statusDateRange.min} max={statusDateRange.max}
+        />}
         {!readOnly && (
-          <>
-            {sep}
-
-            {/* Status date */}
-            <div className="relative flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-gray-500 whitespace-nowrap">状态日期</span>
-              {(() => {
-                const v = currentProject?.status_date ?? ''
-                return (
-                  <YmdDateInput
-                    value={v}
-                    onChange={handleStatusDatePick}
-                    includeTime={isMinute}
-                    min={statusDateRange.min}
-                    max={statusDateRange.max}
-
-                  />
-                )
-              })()}
+          <div className="flex items-center gap-1.5">
               {(() => {
                 const canSubmit = !statusDateSaving && hasChanges
                 const tip = hasChanges ? '查看变更并保存版本' : '没有变更，无需保存'
@@ -1872,177 +1613,18 @@ export default function GanttToolbar({
                   </button>
                 )
               })()}
-              {!readOnly && (
+              {(hasChanges || history.uncertain) && (
                 <button
                   onClick={handleRefresh}
-                  disabled={statusDateSaving || (!hasChanges && !history.uncertain)}
-                  title={hasChanges || history.uncertain ? '放弃全部未保存的更改，回到最近一次保存状态' : '没有未保存的更改'}
+                  disabled={statusDateSaving}
+                  title="放弃全部未保存的更改，回到最近一次保存状态"
                   className="inline-flex items-center gap-1 px-2.5 h-8 rounded border border-gray-300 text-gray-700 bg-white enabled:hover:bg-gray-50 cursor-pointer text-[13px] font-medium transition-colors disabled:border-gray-200 disabled:text-gray-300 disabled:bg-gray-50 disabled:cursor-not-allowed"
                 >
                   <IcoRefresh />
                   放弃全部更改
                 </button>
               )}
-              <button
-                onClick={handleToggleCompareLock}
-                title={comparison ? `切换到固定基线（当前对比：${comparison.versionName}）` : '将当前计划的开始、完成和工期与固定基线比较'}
-                className={`inline-flex items-center gap-1 px-2.5 h-8 rounded border text-[13px] font-medium transition-colors
-                  ${comparison
-                    ? 'border-orange-500 text-orange-700 bg-orange-50 hover:bg-orange-100 cursor-pointer'
-                    : 'border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer'}`}
-              >
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6">
-                  <path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z" strokeLinecap="round" strokeLinejoin="round"/>
-                  <circle cx="8" cy="8" r="2.5"/>
-                </svg>
-                {showComparison && !comparison ? '退出基线对比' : '基线对比'}
-              </button>
-              <div ref={viewVersionRef} className="relative">
-                <button
-                  onClick={() => {
-                    if (viewSnapshot) { dispatch(clearViewSnapshot()); return }
-                    setViewVersionOpen(v => !v)
-                  }}
-                  title={viewSnapshot ? `退出查看历史版本「${viewSnapshot.versionName}」` : '查看历史版本（只读，状态/延期回到当时）'}
-                  className={`inline-flex items-center gap-1 px-2.5 h-8 rounded border text-[13px] font-medium transition-colors
-                    ${viewSnapshot
-                      ? 'border-amber-500 text-amber-700 bg-amber-50 hover:bg-amber-100 cursor-pointer'
-                      : 'border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer'}`}
-                >
-                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6">
-                    <path d="M8 3v5l3 2" strokeLinecap="round" strokeLinejoin="round"/>
-                    <path d="M2 8a6 6 0 1 0 2-4.5" strokeLinecap="round"/>
-                    <path d="M2 2v3h3" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                  {viewSnapshot ? `查看中: ${viewSnapshot.versionName}` : '查看历史'}
-                </button>
-                {viewVersionOpen && !viewSnapshot && (
-                  <div className="absolute top-full right-0 mt-1 z-50 bg-white border border-gray-300 rounded-lg shadow-xl py-1 min-w-[200px] max-h-[320px] overflow-y-auto">
-                    {versions.filter(v => !v.is_autosave).length === 0 && (
-                      <div className="px-3 py-3 text-[12px] text-gray-400 text-center">暂无历史版本</div>
-                    )}
-                    {versions.filter(v => !v.is_autosave).map(v => {
-                      const label = versionLabel(v)
-                      const sd = formatStatusDate(v.status_date)
-                      return (
-                        <button
-                          key={v.id}
-                          onClick={() => handleEnterViewSnapshot(v.id)}
-                          className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-amber-50 hover:text-amber-700 flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span className="font-medium truncate">{label}</span>
-                          {sd && <span className="text-[10px] text-gray-400 shrink-0">{sd}</span>}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-              <div className="relative">
-                <button
-                  onClick={() => setVersionPanelOpen(v => !v)}
-                  title="历史版本"
-                  className={`inline-flex items-center justify-center w-8 h-8 rounded border transition-colors cursor-pointer
-                    ${versionPanelOpen
-                      ? 'border-orange-500 text-orange-600 bg-orange-100'
-                      : 'border-gray-300 text-gray-600 hover:bg-gray-50 bg-white'}`}
-                >
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6">
-                    <path d="M8 3v5l3 2" strokeLinecap="round" strokeLinejoin="round"/>
-                    <path d="M2 8a6 6 0 1 0 2-4.5" strokeLinecap="round"/>
-                    <path d="M2 2v3h3" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                </button>
-                <VersionPanel
-                  projectId={projectId}
-                  open={versionPanelOpen}
-                  onClose={() => setVersionPanelOpen(false)}
-                  readOnly={readOnly}
-                />
-              </div>
-            </div>
-
-          </>
-        )}
-
-        {/* 历史日期来自所查看快照；普通只读账户仍可本地预览。 */}
-        {readOnly && (
-          <>
-            {sep}
-            <span className="text-xs text-gray-500 whitespace-nowrap">状态日期</span>
-            {viewSnapshot ? <span data-history-status-date className="inline-flex h-8 items-center rounded border border-amber-200 bg-amber-50 px-2.5 text-xs text-amber-800" title="历史版本的状态日期；可在时间轴上拖动日期线进行本地预览">{formatStatusDate(displayStatusDate ?? versions.find(v => v.id === viewSnapshot.versionId)?.status_date) || '未设置'}</span> : <YmdDateInput
-              value={displayStatusDate ?? currentProject?.status_date ?? ''}
-              onChange={handleStatusDatePick}
-              includeTime={isMinute}
-              min={statusDateRange.min}
-              max={statusDateRange.max}
-
-            />}
-          </>
-        )}
-
-        {/* Comparison indicator + show/hide toggle */}
-        {comparison && (
-          <span className="inline-flex items-center h-8 rounded border border-orange-300 bg-orange-50 text-[12px] font-medium">
-            <span className="inline-flex items-center gap-1 pl-2.5 pr-1 h-full text-orange-600">
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M2 8h12M8 2v12" strokeLinecap="round"/>
-              </svg>
-              <span className="text-[11px] text-orange-700 font-semibold">当前</span>
-              <span className="text-orange-400">vs</span>
-              <span className="text-[11px] text-orange-500">基准</span>
-              <select
-                value={versions.find(v => versionLabel(v) === comparison.versionName)?.id ?? ''}
-                onChange={async e => {
-                  const vid = e.target.value
-                  const v = versions.find(x => x.id === vid)
-                  if (!v) return
-                  try {
-                    const r = await authFetch(`/api/versions/${projectId}?id=${v.id}`)
-                    const d = await r.json()
-                    if (d.ok && d.value?.snapshot?.tasks) {
-                        dispatch(setComparison({
-                          tasks: d.value.snapshot.tasks,
-                          versionName: versionLabel(v),
-                        }))
-                    }
-                  } catch { /* ignore */ }
-                }}
-                className="bg-transparent border-none text-orange-700 text-[12px] font-medium focus:outline-none cursor-pointer pr-4"
-                title="基准版本（以基线条显示）"
-              >
-                {versions.map(v => {
-                  const label = versionLabel(v)
-                  return <option key={v.id} value={v.id}>{label}</option>
-                })}
-              </select>
-            </span>
-            {onToggleComparison && (
-              <button
-                onClick={onToggleComparison}
-                title={showComparison ? '隐藏对比' : '显示对比'}
-                className="inline-flex items-center px-1.5 h-full text-orange-500 hover:text-orange-700 hover:bg-orange-100 border-l border-orange-200 cursor-pointer">
-                {showComparison ? (
-                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6">
-                    <path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z" strokeLinecap="round" strokeLinejoin="round"/>
-                    <circle cx="8" cy="8" r="2.5"/>
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6">
-                    <path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z" strokeLinecap="round" strokeLinejoin="round"/>
-                    <circle cx="8" cy="8" r="2.5"/>
-                    <path d="M2 14L14 2" strokeLinecap="round"/>
-                  </svg>
-                )}
-              </button>
-            )}
-            <button
-              onClick={() => dispatch(clearComparison())}
-              title="取消对比"
-              className="inline-flex items-center px-1.5 h-full text-orange-400 hover:text-orange-600 hover:bg-orange-100 rounded-r border-l border-orange-200 cursor-pointer">
-              ×
-            </button>
-          </span>
+          </div>
         )}
 
         {/* Diff filter indicator */}
@@ -2064,57 +1646,7 @@ export default function GanttToolbar({
           </span>
         )}
 
-        {sep}
-
-        {/* Import dropdown (Excel + MPP) */}
-        {!readOnly && (
-          <div className="relative">
-            <Ic title="导入" onClick={() => setImportDropdown(v => !v)} disabled={importing}><IcoUpload /></Ic>
-            {importDropdown && (
-              <div ref={importDropdownRef}
-                   className="absolute top-full right-0 mt-1 z-50 bg-white border border-gray-300 rounded-lg shadow-lg py-1 min-w-[180px]">
-                <button
-                  className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                  disabled={importing}
-                  onClick={() => { setImportDropdown(false); fileInputRef.current?.click() }}>
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h4"/></svg>
-                  导入 Excel
-                </button>
-                <button
-                  className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                  disabled={importing}
-                  onClick={() => { setImportDropdown(false); mppFileInputRef.current?.click() }}>
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h6"/><path d="M3 1v14" strokeWidth="2"/></svg>
-                  导入 MS Project (.mpp)
-                </button>
-              </div>
-            )}
-            <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-            <input ref={mppFileInputRef} type="file" accept=".mpp" className="hidden" onChange={handleImportMpp} />
-          </div>
-        )}
-
-        {sep}
-
-
-
-        {/* Project Lines + AI */}
-        {onToggleProjectLines && (
-          <Ic title="项目线管理" onClick={onToggleProjectLines}>
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#f59e0b" strokeWidth="1.8">
-              <path d="M8 1v14M4 1v14M12 1v14" strokeLinecap="round" strokeDasharray="2 2"/>
-            </svg>
-          </Ic>
-        )}
-        {/* 历史变更记录 */}
-        <Ic title="历史变更记录" onClick={() => setRetroLogOpen(true)}>
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 3v5h5"/>
-            <path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/>
-            <path d="M12 7v5l3 2"/>
-          </svg>
-        </Ic>
-
+        <span className="gantt-toolbar-spacer" />
         {onToggleAI && (
           <LabelIc
             icon={
@@ -2131,27 +1663,14 @@ export default function GanttToolbar({
       </div>
       </div>
 
-      {retroLogOpen && (
-        <RetroLogPanel projectId={projectId} onClose={() => setRetroLogOpen(false)} />
-      )}
-
       {attributeViewTask && <TaskCustomFieldsPanel task={attributeViewTask} fields={taskCustomFields(attributeViewTask, viewSnapshot?.customFields ?? currentProject?.custom_fields)} onClose={() => setAttributeViewTask(null)} />}
       {bulkEditOpen && !readOnly && <BulkEditPanel onClose={() => setBulkEditOpen(false)} />}
-      {baselinePanelOpen && !viewSnapshot && <BaselineComparisonPanel projectId={projectId} versions={versions} tasks={getFlatOrder(tasks.filter(t => !t.is_deleted))}
-        isMinute={isMinute} readOnly={readOnly} onClose={() => setBaselinePanelOpen(false)}
-        onLocate={id => { dispatch(setSelectedIds([id])); onSearchChange(''); onDateFilterChange(null); onFocusTask(); setBaselinePanelOpen(false) }}
-        onShowChart={() => {
-          dispatch(clearComparison()); dispatch(clearDiffFilter()); onShowComparison?.()
-          onVisibleColsChange?.([...new Set<OptionalCol>([...(visibleCols ?? []), 'start', 'end', 'duration', 'baselineStart', 'baselineFinish', 'baselineDuration'])])
-          onTimelineNavigate?.(selectedIds.length ? 'selection' : 'all')
-          setBaselinePanelOpen(false)
-        }} />}
       {taskRepairOpen && !readOnly && <TaskRepairPanel tasks={getFlatOrder(tasks.filter(task => !task.is_deleted))} onClose={() => setTaskRepairOpen(false)} />}
       {scheduleIssuesOpen && <ScheduleIssuesPanel tasks={viewSnapshot?.tasks ?? tasks} dependencies={viewSnapshot?.dependencies ?? dependencies} projectFinish={viewSnapshot ? null : currentProject?.end_date}
         isMinute={isMinute}
         onRepair={!readOnly && !viewSnapshot && !history.saving && !history.uncertain ? () => { setScheduleIssuesOpen(false); setTaskRepairOpen(true) } : undefined}
         onClose={() => setScheduleIssuesOpen(false)}
-        onLocate={id => { dispatch(setSelectedIds([id])); onSearchChange(''); onExpandAll?.(); onFocusTask?.(); setScheduleIssuesOpen(false) }}
+        onLocate={id => { dispatch(setSelectedIds([id])); onExpandAll(); onFocusTask(); setScheduleIssuesOpen(false) }}
         onEdit={!readOnly && !history.saving ? id => { dispatch(setSelectedIds([id])); setScheduleIssuesOpen(false); setEditModalOpen(true) } : undefined}
         onUndo={!readOnly && history.past.length > 0 && !history.saving && !history.uncertain ? () => dispatch(undoDraft()) : undefined} />}
       {/* Edit Task Modal */}

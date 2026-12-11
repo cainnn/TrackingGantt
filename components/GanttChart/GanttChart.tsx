@@ -236,7 +236,6 @@ interface Props {
   timelineRequest?: { kind: 'all' | 'selection' | 'status' | 'tasks'; taskIds?: string[]; id: number }
   onColWChange?: (width: number) => void
   viewRestore?: { state: ChartViewState; id: number }
-  onExportRowsReady?: (read: (() => string[]) | null) => void
   onCaptureReady?: (capture: (() => ChartViewState) | null) => void
 }
 
@@ -260,7 +259,7 @@ export default function GanttChart({
   showComparison = true,
   onStatusDatePreviewChange,
   discardSignal = 0,
-  timelineRequest, onColWChange, viewRestore, onCaptureReady, onExportRowsReady,
+  timelineRequest, onColWChange, viewRestore, onCaptureReady,
 }: Props) {
   const assignedLabel=useCallback((task:Task)=>[...assignedNames(task, assignmentMeta?.[task.id]),...(assignmentMeta?.[task.id]?.virtualNames??[])].join('、'),[assignmentMeta])
   const dispatch    = useAppDispatch()
@@ -975,10 +974,6 @@ export default function GanttChart({
     return rows
   }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
-  useEffect(() => {
-    onExportRowsReady?.(() => displayRows.map(row => row.task.id))
-    return () => onExportRowsReady?.(null)
-  }, [displayRows, onExportRowsReady])
 
   const rowDropTarget = useCallback((index: number | null) => {
     if (index === null || !displayRows.length) return null

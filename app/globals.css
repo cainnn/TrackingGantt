@@ -562,3 +562,8 @@ button.dashboard-bar:not(:disabled):hover { background:#f2f7fb; }
 
 .progress-mode-control { display:inline-flex; align-items:center; gap:6px; color:#536475; font-size:12px; white-space:nowrap; }
 .progress-mode-control select { border:1px solid #d5dfe8; border-radius:5px; padding:4px; background:white; color:#243649; }
+
+.project-shell .toolbar-status-link { display:inline-flex; align-items:center; gap:6px; padding:4px; white-space:nowrap; color:#536475; font-size:13px; }
+.toolbar-status-link::before { content:""; height:13px; width:3px; border-radius:1px; background:#ce4b55; }
+.toolbar-status-link:hover:enabled { color:#1765bc; text-decoration:underline; }
+.project-view-nav > button + .project-guide-entry { margin-left:auto; }

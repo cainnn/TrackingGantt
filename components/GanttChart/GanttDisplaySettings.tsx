@@ -3,11 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { INDICATOR_META, type IndicatorsConfig } from './GanttChart'
 
-export default function GanttDisplaySettings({ indicators, onIndicatorsChange, onExpandAll, onCollapseAll, viewControls }: {
+export default function GanttDisplaySettings({ indicators, onIndicatorsChange, viewControls }: {
   indicators?: IndicatorsConfig
   onIndicatorsChange?: (value: IndicatorsConfig) => void
-  onExpandAll: () => void
-  onCollapseAll: () => void
   viewControls?: (saveRequest: number) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -67,11 +65,7 @@ export default function GanttDisplaySettings({ indicators, onIndicatorsChange, o
       </div>
       <div style={{ maxHeight: `min(520px, calc(100dvh - ${position.top + (viewControls && tab === 'content' ? 174 : 110)}px))` }} className="overflow-y-auto p-4 text-sm">
         <div role="tabpanel" aria-label="显示内容" hidden={tab !== 'content'} className="space-y-4">
-          <div className="flex gap-2">
-            <button type="button" title="全部展开" onClick={onExpandAll} className="flex-1 rounded border border-gray-200 px-2 py-1.5 hover:bg-gray-50">展开全部任务</button>
-            <button type="button" title="全部折叠" onClick={onCollapseAll} className="flex-1 rounded border border-gray-200 px-2 py-1.5 hover:bg-gray-50">折叠全部任务</button>
-          </div>
-          {indicators && onIndicatorsChange && <section className="border-t border-gray-100 pt-3">
+          {indicators && onIndicatorsChange && <section className="space-y-1">
             <h3 className="mb-1 font-medium text-gray-800">甘特图标记</h3>
             {INDICATOR_META.map(item => <label key={item.key} className="flex cursor-pointer items-center gap-2 py-1.5 text-[13px] text-gray-600">
               <input type="checkbox" className="accent-blue-600" checked={!!indicators[item.key]} onChange={() => onIndicatorsChange({ ...indicators, [item.key]: !indicators[item.key] })} />{item.label}
