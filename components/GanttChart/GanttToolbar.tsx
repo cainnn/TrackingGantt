@@ -1,5 +1,6 @@
 'use client'
 
+import { computeTaskProgress, computeSummaryProgressMap } from '@/lib/projectProgress'
 import { TIMELINE_ZOOM, timelineScale } from '@/lib/workspaceFilters'
 import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react'
 import { useStore } from 'react-redux'
@@ -70,15 +71,6 @@ function getFlatOrder(tasks: Task[]): Task[] {
   }
   walk(null)
   return result
-}
-
-function calcPercent(task: Task, statusDate: Date): number {
-  if (!task.start_date || !task.end_date) return task.percent_done
-  const start = new Date(task.start_date)
-  const end   = new Date(task.end_date)
-  if (statusDate <= start) return 0
-  if (statusDate >= end)   return 100
-  return Math.round((statusDate.getTime() - start.getTime()) / (end.getTime() - start.getTime()) * 100)
 }
 
 // ── Icon components ───────────────────────────────────────────────────────
@@ -315,6 +307,7 @@ export default function GanttToolbar({
           tasks: Array.isArray(d.value.snapshot.tasks) ? d.value.snapshot.tasks : [],
           dependencies: Array.isArray(d.value.snapshot.dependencies) ? d.value.snapshot.dependencies : [],
           lines: d.value.snapshot.lines,
+          progressMode: d.value.snapshot.progress_mode ?? 'auto',
           planningStatus: normalizePlanningStatus(d.value.snapshot.planning_status),
           customFields: d.value.snapshot.custom_fields,
           planBaseline: d.value.snapshot.plan_baseline ?? null,
@@ -334,6 +327,9 @@ export default function GanttToolbar({
   const [baselineDeps, setBaselineDeps] = useState<Dependency[]>(() => initialBaseline.dependencies.map(d => ({ ...d })))
   // 状态日期同样进入"待确认"流程：捕获原始值，确认变更时落库，放弃更改时回滚。
   const [baselineStatusDate, setBaselineStatusDate] = useState<string | null>(initialBaseline.statusDate)
+  const [baselineProgressMode, setBaselineProgressMode] = useState(initialBaseline.progressMode ?? 'auto')
+  const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
+  const progressModeChanged = progressMode !== baselineProgressMode
   const [baselinePlanningStatus, setBaselinePlanningStatus] = useState(() => normalizePlanningStatus(initialBaseline.planningStatus))
   const [baselineCustomFields, setBaselineCustomFields] = useState(initialBaseline.customFields ?? [])
   const [savedPlanBaseline, setSavedPlanBaseline] = useState(initialBaseline.planBaseline ?? null)
@@ -365,8 +361,8 @@ export default function GanttToolbar({
       auto_schedule: t.auto_schedule, note: t.note, custom_fields: t.custom_fields, custom_values: t.custom_values,
       parent_id: t.parent_id,
     }))
-    return diffSnapshots(baseline, currentSnap, { isMinute, customFields: currentProject?.custom_fields })
-  }, [baseline, tasks, isMinute, currentProject?.custom_fields])
+    return diffSnapshots(baseline, currentSnap, { isMinute, progressMode, customFields: currentProject?.custom_fields })
+  }, [baseline, tasks, isMinute, progressMode, currentProject?.custom_fields])
 
   // 依赖变更检测：添加/删除/修改 lag/type/active（任务字段 diff 不包含依赖）
   const DEP_TYPE_LABEL = ['SS', 'SF', 'FS', 'FF']
@@ -496,6 +492,7 @@ export default function GanttToolbar({
     for (const d of changeDiffs) {
       if (d.type !== 'changed') { addedRemoved.add(d.task_code); continue }
       const fields = (d.changes ?? []).map(c => c.field)
+      if (fields.length && fields.every(field => field === '完成比例')) continue
       const isOrderOnly = fields.length > 0 && fields.every(f => f === '顺序')
       if (isOrderOnly) {
         const c = d.changes![0]
@@ -634,9 +631,12 @@ export default function GanttToolbar({
 
   const getExportPlan = () => {
     const rows = (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted)
-    let selected = rows
+    const date = displayStatusDate === undefined ? currentProject?.status_date : displayStatusDate
+    const summaries = computeSummaryProgressMap(rows, date, progressMode)
+    const withProgress = rows.map(task => ({ ...task, percent_done: summaries.get(task.id) ?? computeTaskProgress(task, date, progressMode) }))
+    let selected = withProgress
     if (exportRange === 'chart' && !secondaryView && getExportRows) {
-      const byId = new Map(rows.map(task => [task.id, task]))
+      const byId = new Map(withProgress.map(task => [task.id, task]))
       const ids = getExportRows()
       const included = new Set(ids)
       selected = ids.flatMap((id, index) => {
@@ -665,7 +665,7 @@ export default function GanttToolbar({
       const name = currentProject?.name ?? '甘特图'
       if (format === 'xlsx') {
         await exportToExcel(plan.tasks, plan.dependencies, name, plan.date, plan.lines, {
-          planBaseline: plan.baseline, customFields: plan.fields, isMinute,
+          planBaseline: plan.baseline, customFields: plan.fields, isMinute, progressMode,
         })
       } else {
         const render = { jpeg: exportToJpeg, png: exportToPng, pdf: exportToPdf }[format]
@@ -1215,6 +1215,7 @@ export default function GanttToolbar({
       setBaselineTasks(latest.tasks)
       setBaselineDeps(latest.dependencies)
       setBaselineStatusDate(latest.statusDate)
+      setBaselineProgressMode(latest.progressMode ?? 'auto')
       setBaselinePlanningStatus(normalizePlanningStatus(latest.planningStatus))
       setBaselineCustomFields(latest.customFields ?? [])
       setSavedPlanBaseline(latest.planBaseline ?? null)
@@ -1258,6 +1259,7 @@ export default function GanttToolbar({
     const submitted = reduxStore.getState().tasks
     const submittedTasks = submitted.tasks
     let submittedDeps = submitted.dependencies
+    const submittedProgressMode = reduxStore.getState().project.currentProject?.progress_mode ?? 'auto'
     let submittedPlanningStatus = normalizePlanningStatus(reduxStore.getState().project.currentProject?.planning_status)
     let submittedCustomFields = reduxStore.getState().project.currentProject?.custom_fields ?? []
     let submittedPlanBaseline = reduxStore.getState().project.currentProject?.plan_baseline ?? null
@@ -1296,14 +1298,11 @@ export default function GanttToolbar({
       const saveBaseCustomFields = persisted.customFields ?? []
       const saveBaseLines = persisted.lines ?? []
 
-      // 版本只更新参考进度；固定基线仅在用户显式设置时改变。
-      const versionTasks = (list: Task[], statusDate: string | null) => statusDate ? list.map(t =>
-        t.start_date && t.end_date ? { ...t, percent_done: calcPercent(t, new Date(statusDate)) } : t) : list
-      let finalTasks = versionTasks(submittedTasks, sd)
+      const finalTasks = submittedTasks
       const expectedPlan: SaveBaseline = { tasks: finalTasks, dependencies: submittedDeps, lines: submittedLines,
-        statusDate: sd, planningStatus: submittedPlanningStatus, customFields: submittedCustomFields, planBaseline: submittedPlanBaseline }
+        statusDate: sd, progressMode: submittedProgressMode, planningStatus: submittedPlanningStatus, customFields: submittedCustomFields, planBaseline: submittedPlanBaseline }
       const original: SaveBaseline = { tasks: baselineTasks, dependencies: baselineDeps, lines: baselineLines,
-        statusDate: baselineStatusDate, planningStatus: baselinePlanningStatus, customFields: baselineCustomFields, planBaseline: savedPlanBaseline }
+        statusDate: baselineStatusDate, progressMode: baselineProgressMode, planningStatus: baselinePlanningStatus, customFields: baselineCustomFields, planBaseline: savedPlanBaseline }
       const conflicts = findPlanSaveConflicts(original, persisted, expectedPlan, saveAttempts.current)
       if (conflicts.length) {
         // Even disjoint remote edits need an explicit merge confirmation before
@@ -1444,11 +1443,11 @@ export default function GanttToolbar({
 
       // 2.5 状态日期若有变更，先把它持久化到 projects 表
       //     （版本快照只写 project_versions.status_date，不会同步 projects.status_date）
-      if (sd !== saveBaseStatusDate || submittedPlanningStatus !== saveBasePlanningStatus) {
+      if (sd !== saveBaseStatusDate || submittedPlanningStatus !== saveBasePlanningStatus || submittedProgressMode !== (persisted.progressMode ?? 'auto')) {
         const r = await saveFetch(`/api/projects/${projectId}`, {
           method: 'PUT',
           headers: saveHeaders,
-          body: JSON.stringify({ status_date: sd, planning_status: submittedPlanningStatus }),
+          body: JSON.stringify({ status_date: sd, progress_mode: submittedProgressMode, planning_status: submittedPlanningStatus }),
         })
         if (!r.ok) throw new Error(`保存项目状态失败 (${r.status})`)
       }
@@ -1498,6 +1497,7 @@ export default function GanttToolbar({
       // Both save modes create an undo boundary while retaining later local edits.
       dispatch(finishDraftSave({ ...confirmed, planningStatus: savedPlanningStatus, lines: confirmedLines, descriptions: {} }))
       if (submittedTasks.some(t => t.initialStage || t.initialPriority)) onNewStagesSaved?.()
+      setBaselineProgressMode(confirmed.progressMode ?? 'auto')
       setBaselinePlanningStatus(savedPlanningStatus)
       setBaselineCustomFields(confirmed.customFields ?? [])
       setSavedPlanBaseline(confirmed.planBaseline ?? null)
@@ -1536,7 +1536,7 @@ export default function GanttToolbar({
     }
   }, [currentProject, statusDateSaving, dispatch, projectId, tasks, dependencies,
       changeDiffs, versions, reasons, dependencyReasons, hasChanges, requiredReasonCodes, passiveReasonMap,
-      onNewStagesSaved, baselineTasks, baselineDeps, baselineStatusDate, baselinePlanningStatus, saveIncomplete, readPersistedState, reduxStore,
+      onNewStagesSaved, baselineTasks, baselineDeps, baselineStatusDate, baselineProgressMode, baselinePlanningStatus, saveIncomplete, readPersistedState, reduxStore,
       baselineLines, baselineCustomFields, savedPlanBaseline, customFieldsChanged, customFieldsReason, readOnly, history.uncertain])
 
   const requestSave = useCallback((preserveReasons = false) => {
@@ -1588,6 +1588,8 @@ export default function GanttToolbar({
       const restoredDeps = (persisted?.dependencies ?? baselineDeps).map(d => ({ ...d }))
       const restoredStatusDate = persisted ? persisted.statusDate : baselineStatusDate
       const restoredPlanningStatus = persisted ? normalizePlanningStatus(persisted.planningStatus) : baselinePlanningStatus
+      const restoredProgressMode = persisted ? persisted.progressMode ?? 'auto' : baselineProgressMode
+      setBaselineProgressMode(restoredProgressMode)
       setBaselinePlanningStatus(restoredPlanningStatus)
       const restoredCustomFields = persisted?.customFields ?? baselineCustomFields
       setBaselineCustomFields(restoredCustomFields)
@@ -1601,7 +1603,7 @@ export default function GanttToolbar({
       }
       const restoredLines = persisted?.lines ?? baselineLines
       setBaselineLines(restoredLines)
-      dispatch(resetDraft({ tasks: restoredTasks, dependencies: restoredDeps, statusDate: restoredStatusDate, planningStatus: restoredPlanningStatus, customFields: restoredCustomFields, planBaseline: restoredPlanBaseline, lines: restoredLines, descriptions: {} }))
+      dispatch(resetDraft({ tasks: restoredTasks, dependencies: restoredDeps, statusDate: restoredStatusDate, progressMode: restoredProgressMode, planningStatus: restoredPlanningStatus, customFields: restoredCustomFields, planBaseline: restoredPlanBaseline, lines: restoredLines, descriptions: {} }))
       attemptedLineIds.current.clear()
       dispatch(clearComparison())
       dispatch(clearDiffFilter())
@@ -1616,7 +1618,7 @@ export default function GanttToolbar({
     } finally {
       setStatusDateSaving(false)
     }
-  }, [baseline, baselineTasks, baselineDeps, baselineStatusDate, baselinePlanningStatus, dispatch, projectId, onDiscardChanges,
+  }, [baseline, baselineTasks, baselineDeps, baselineStatusDate, baselineProgressMode, baselinePlanningStatus, dispatch, projectId, onDiscardChanges,
       statusDateSaving, saveIncomplete, readPersistedState, baselineLines, baselineCustomFields, savedPlanBaseline, history.uncertain, hasChanges, readOnly])
 
   // ── Keyboard shortcuts ────────────────────────────────────────────────
@@ -1643,7 +1645,7 @@ export default function GanttToolbar({
         {!readOnly && <button type="button" disabled={history.saving || reconcileBusy} className="shrink-0 text-blue-600 disabled:opacity-40" onClick={() => {
           setReviewOpen(false); setReconcileError('')
           setSaveConflict({ baseline: { tasks: baselineTasks, dependencies: baselineDeps, lines: baselineLines,
-            statusDate: baselineStatusDate, planningStatus: baselinePlanningStatus, customFields: baselineCustomFields, planBaseline: savedPlanBaseline },
+            statusDate: baselineStatusDate, progressMode: baselineProgressMode, planningStatus: baselinePlanningStatus, customFields: baselineCustomFields, planBaseline: savedPlanBaseline },
             persisted: remotePlan, attempts: [...saveAttempts.current] })
         }}>核对后台更新</button>}
       </div>}
@@ -2194,8 +2196,9 @@ export default function GanttToolbar({
                       </span>
                     )}
                     {linesChanged && <span className="text-blue-600">项目线 {lineDiffs.length}</span>}
+                    {progressModeChanged && <span>进度模式</span>}
                     {statusDateChanged && <span className="text-orange-600">状态日期</span>}
-                    <span className="text-gray-400 ml-auto">共 {changeDiffs.length + depDiff.total + lineDiffs.length + Number(statusDateChanged) + Number(customFieldsChanged) + Number(planBaselineChanged)} 项变更</span>
+                    <span className="text-gray-400 ml-auto">共 {changeDiffs.length + depDiff.total + lineDiffs.length + Number(progressModeChanged) + Number(statusDateChanged) + Number(customFieldsChanged) + Number(planBaselineChanged)} 项变更</span>
                   </>
                 )
               })()}
@@ -2215,6 +2218,7 @@ export default function GanttToolbar({
                 })}
                 <input aria-label="属性配置变更原因" value={customFieldsReason} onChange={e => setCustomFieldsReason(e.target.value)} placeholder="配置变更原因（选填）" className="w-full rounded border px-2 py-1.5" />
               </div>}
+              {progressModeChanged && <p>进度模式将改为{progressMode === 'manual' ? '手工填报' : '按状态日期自动计算'}。</p>}
               {statusDateChanged && <div className="rounded border border-orange-200 bg-orange-50 p-3 text-sm">
                     {isMinute ? '状态时间' : '状态日期'}：
                     <span className="font-medium text-gray-800">
@@ -2230,7 +2234,7 @@ export default function GanttToolbar({
                 {before && <div className="text-gray-500">原值：{before.name} · {before.line_date.slice(0, 10)} · {before.color} · {before.visible ? '显示' : '隐藏'}</div>}
                 {after && <div>新值：{after.name} · {after.line_date.slice(0, 10)} · {after.color} · {after.visible ? '显示' : '隐藏'}</div>}
               </div>)}
-              {changeDiffs.length === 0 && depDiff.total === 0 && !linesChanged && !statusDateChanged && !customFieldsChanged && !planBaselineChanged && (
+              {changeDiffs.length === 0 && depDiff.total === 0 && !linesChanged && !progressModeChanged && !statusDateChanged && !customFieldsChanged && !planBaselineChanged && (
                   <div className="text-center text-gray-400 py-8 text-sm">{saveIncomplete ? '上次保存未完成，请再次确认以完成保存' : '没有检测到变更'}</div>
               )}
               {changeDiffs.map((d, i) => (

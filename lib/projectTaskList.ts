@@ -1,14 +1,14 @@
-import type { Task, TaskCustomField } from '../types'
+import type { ProgressMode, Task, TaskCustomField } from '../types'
 import { CUSTOM_FIELD_TYPES, taskCustomFields } from './taskCustomFields'
 import { assignedNames, boardStage, BOARD_STAGES, type TaskMeta } from './projectWorkspace'
-import { computeTimeBasedPercent } from './projectProgress'
+import { computeTaskProgress } from './projectProgress'
 import { resourceCost, type ResourceDirectory } from './teamWorkspace'
 
 export const LIST_STAGES = { ...BOARD_STAGES, open: '打开' }
 export const LIST_COLUMNS = [
   { key: 'assigned', label: '已分配' }, { key: 'start', label: '开始日期' },
   { key: 'stage', label: '状态' }, { key: 'budget', label: '预算' },
-  { key: 'end', label: '完成日期' }, { key: 'progress', label: '状态日期进度' },
+  { key: 'end', label: '完成日期' }, { key: 'progress', label: '完成比例' },
 ]
 export const DEFAULT_LIST_COLUMNS = ['assigned', 'start', 'stage', 'budget']
 export type ListGroup = 'stage' | 'assigned' | 'type'
@@ -18,19 +18,19 @@ export function listAssignees(task: Task, meta?: TaskMeta) {
 }
 
 // Each task belongs to one assignment group, including tasks shared by multiple people.
-export function groupListTasks(tasks: Task[], meta: Record<string, TaskMeta>, date: string | null, by: ListGroup | null, sort: ListSort, reverse: boolean) {
+export function groupListTasks(tasks: Task[], meta: Record<string, TaskMeta>, date: string | null, by: ListGroup | null, sort: ListSort, reverse: boolean, mode: ProgressMode = 'auto') {
   const groups = new Map<string, { key: string; label: string; tasks: Task[] }>()
   const sorted = [...tasks].sort((a,b) => {
     let order = a.order_index - b.order_index
     if (sort === 'name') order = a.name.localeCompare(b.name,'zh-CN')
     if (sort === 'end') order = (a.end_date || '9999').localeCompare(b.end_date || '9999')
-    if (sort === 'progress') order = computeTimeBasedPercent(b,date) - computeTimeBasedPercent(a,date)
+    if (sort === 'progress') order = computeTaskProgress(b,date,mode) - computeTaskProgress(a,date,mode)
     return reverse ? -order : order
   })
   for (const task of sorted) {
     let key = 'all', label = '所有任务'
     if (by === 'stage') {
-      const stage = boardStage(task,meta,date)
+      const stage = boardStage(task,meta,date,mode)
       key = stage
       label = LIST_STAGES[stage]
     } else if (by === 'assigned') {

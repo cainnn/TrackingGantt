@@ -1,6 +1,6 @@
-import type { Task } from '../types'
+import type { ProgressMode, Task } from '../types'
 import { isCalendarDate } from './taskDateFilter'
-import { computeTimeBasedPercent } from './projectProgress'
+import { computeTaskProgress } from './projectProgress'
 
 export const PROJECT_HEALTH = {
   none: { label: '无状态', color: '#d4d9de', text: '#36434d' },
@@ -51,10 +51,10 @@ export function leafTasks(tasks: Task[]): Task[] {
   const parents = new Set(active.map(t => t.parent_id))
   return active.filter(t => !parents.has(t.id))
 }
-export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null): BoardStage {
+export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto'): BoardStage {
   if (meta[task.id]?.stage) return meta[task.id].stage!
   if (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage)) return task.initialStage
-  const p = computeTimeBasedPercent(task, statusDate)
+  const p = computeTaskProgress(task, statusDate, mode)
   return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'
 }
 // Calendar-day arithmetic deliberately uses UTC only for date parts, avoiding DST drift.

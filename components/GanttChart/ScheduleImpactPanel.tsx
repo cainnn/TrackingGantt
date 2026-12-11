@@ -33,9 +33,9 @@ export default function ScheduleImpactPanel({ readOnly, isMinute, onClose, onLoc
   const activeIndex = Math.max(0, Math.min(stepIndex, history.past.length - 1))
   const selectedStep = scope === 'steps' ? history.past[activeIndex] : latest
   const current = useMemo<DraftSnapshot>(() => ({ tasks, dependencies, lines, descriptions: EMPTY_DESCRIPTIONS,
-    statusDate: project?.status_date ?? null, planningStatus: project?.planning_status,
+    statusDate: project?.status_date ?? null, progressMode: project?.progress_mode, planningStatus: project?.planning_status,
     customFields: project?.custom_fields, planBaseline: project?.plan_baseline,
-  }), [tasks, dependencies, lines, project?.status_date, project?.planning_status, project?.custom_fields, project?.plan_baseline])
+  }), [tasks, dependencies, lines, project?.status_date, project?.progress_mode, project?.planning_status, project?.custom_fields, project?.plan_baseline])
   const impact = useMemo(() => {
     if (viewSnapshot) return null
     if (scope !== 'pending') return selectedStep ? buildScheduleImpact(selectedStep.before, selectedStep.after, selectedStep) : null

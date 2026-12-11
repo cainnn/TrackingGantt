@@ -82,7 +82,7 @@ export function reconcilePlanSave(
     dependencies: merge('dependencies', '依赖') as unknown as SaveBaseline['dependencies'],
     lines: merge('lines', '项目线') as unknown as SaveBaseline['lines'],
   }
-  for (const [key, title] of [['statusDate', '状态日期'], ['planningStatus', '计划状态'], ['customFields', '项目属性配置'], ['planBaseline', '固定基线']] as const) {
+  for (const [key, title] of [['statusDate', '状态日期'], ['planningStatus', '计划状态'], ['progressMode', '进度模式'], ['customFields', '项目属性配置'], ['planBaseline', '固定基线']] as const) {
     if (equal(remote[key], local[key]) || equal(remote[key], base[key]) || previous.some(p => equal(p[key], remote[key]))) continue
     const conflict = !equal(local[key], base[key])
     const choice = choose({ key, title, fields: [key], before: { [key]: base[key] }, local: { [key]: local[key] }, remote: { [key]: remote[key] },
@@ -104,13 +104,14 @@ export function describeSaveDifference(row: SaveDifference, side: 'before' | Sav
     if (field === 'duration_unit') return v === 'day' ? '天' : v === 'minute' ? '分钟' : String(v)
     if (field === 'auto_schedule') return v ? '自动' : '手动'
     if (field === 'constraint_type') return constraints[String(v)] ?? String(v)
+    if (field === 'progressMode') return v === 'manual' ? '手工填报' : '按状态日期自动计算'
     if (field === 'planningStatus') return v === 'stable' ? '稳定态' : '草稿态'
     if (field === 'type') return ['开始到开始（SS）', '开始到完成（SF）', '完成到开始（FS）', '完成到完成（FF）'][Number(v)] ?? String(v)
     if (field === 'lag') return `${v} 分钟`
     if (typeof v === 'boolean') return v ? '是' : '否'
     return typeof v === 'object' ? JSON.stringify(v) : String(v).replace('T00:00:00', '').replace('T', ' ')
   }
-  return fields.filter(f => f in value).map(f => `${FIELD_LABELS[f] ?? ({ statusDate: '状态日期', planningStatus: '计划状态', customFields: '属性配置', planBaseline: '固定基线' } as Record<string, string>)[f] ?? f}：${format(f, value[f])}`).join('\n') || '保留记录'
+  return fields.filter(f => f in value).map(f => `${FIELD_LABELS[f] ?? ({ statusDate: '状态日期', planningStatus: '计划状态', progressMode: '进度模式', customFields: '属性配置', planBaseline: '固定基线' } as Record<string, string>)[f] ?? f}：${format(f, value[f])}`).join('\n') || '保留记录'
 
 }
 

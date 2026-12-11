@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computeProjectProgressPercent, computeSummaryProgressMap, computeTimeBasedPercent } from '../lib/projectProgress'
+import { validReportedPercent, computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress } from '../lib/projectProgress'
 import type { Task } from '../types'
 
 function task(partial: Partial<Task> & Pick<Task, 'id'>): Task {
@@ -28,7 +28,7 @@ function task(partial: Partial<Task> & Pick<Task, 'id'>): Task {
 }
 
 test('computes time based task percent from status date', () => {
-  assert.equal(computeTimeBasedPercent(task({ id: 'task-1' }), '2026-06-02T00:00:00'), 50)
+  assert.equal(computeTaskProgress(task({ id: 'task-1' }), '2026-06-02T00:00:00'), 50)
 })
 
 test('date-only status lines use the same local midnight as task dates in western time zones', () => {
@@ -36,10 +36,10 @@ test('date-only status lines use the same local midnight as task dates in wester
   try {
     process.env.TZ = 'America/Los_Angeles'
     const t = task({ id: 'local', start_date: '2026-11-02T00:00:00', end_date: '2026-11-03T00:00:00', duration: 1440 })
-    assert.equal(computeTimeBasedPercent(t, '2026-11-02'), 0)
-    assert.equal(computeTimeBasedPercent(t, '2026-11-03'), 100)
+    assert.equal(computeTaskProgress(t, '2026-11-02'), 0)
+    assert.equal(computeTaskProgress(t, '2026-11-03'), 100)
     assert.equal(computeProjectProgressPercent([t], '2026-11-03'), 100)
-    assert.equal(computeTimeBasedPercent({ ...t, start_date: '2026-11-02', end_date: '2026-11-03' }, '2026-11-02T12:00:00'), 50)
+    assert.equal(computeTaskProgress({ ...t, start_date: '2026-11-02', end_date: '2026-11-03' }, '2026-11-02T12:00:00'), 50)
   } finally {
     if (previous === undefined) delete process.env.TZ
     else process.env.TZ = previous
@@ -118,4 +118,28 @@ test('root and child summary progress decrease when task 14 is dragged later', (
 
   assert.ok((after.get('self-platform') ?? 0) < (before.get('self-platform') ?? 0))
   assert.ok((after.get('cdn') ?? 0) < (before.get('cdn') ?? 0))
+})
+
+test('manual reporting survives date changes and switches back to automatic tracking', () => {
+  const leaf = task({ id: 'a', percent_done: 35 })
+  assert.equal(computeTaskProgress(leaf, '2026-06-02'), 50)
+  assert.equal(computeTaskProgress(leaf, '2026-06-02', 'manual'), 35)
+  assert.equal(computeTaskProgress(leaf, '2026-06-04', 'auto'), 100)
+  assert.equal(computeTaskProgress(leaf, '2026-06-04', 'manual'), 35)
+  assert.equal(computeTaskProgress(leaf, null, 'manual'), 35)
+})
+
+test('manual summary and project progress weight the reported work of active leaves', () => {
+  const tasks = [task({ id: 'parent', percent_done: 99 }),
+    task({ id: 'a', parent_id: 'parent', duration: 60, percent_done: 20 }),
+    task({ id: 'b', parent_id: 'parent', duration: 180, percent_done: 80, end_date:null }),
+    task({ id: 'deleted', parent_id: 'parent', is_deleted: true, percent_done:100 }),
+    task({ id: 'milestone', parent_id: 'parent', duration: 0, percent_done:100, is_milestone:true })]
+  assert.equal(computeSummaryProgressMap(tasks, null, 'manual').get('parent'), 65)
+  assert.equal(computeProjectProgressPercent(tasks, '2026-07-01', 'manual'), 65)
+})
+
+test('reported completion accepts only whole percentages including zero and one hundred', () => {
+  for (const p of [0, 1, 99, 100]) assert.equal(validReportedPercent(p), true)
+  for (const p of [-1, 101, 10.5, null, '', '10', NaN]) assert.equal(validReportedPercent(p), false)
 })

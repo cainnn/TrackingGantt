@@ -33,9 +33,9 @@ import {
   snapTaskUpdatesToDayLevel,
   wouldCreateCycle,
 } from '@/lib/clientScheduling'
-import { computeSummaryProgressMap } from '@/lib/projectProgress'
+import { computeTaskProgress, computeSummaryProgressMap } from '@/lib/projectProgress'
 import { buildTaskScheduleEdit, defaultTaskSchedule, durationInputValue, hasPastStartDate, normalizeScheduleDate, scheduleDurationMinutes, resizeTaskSchedule } from '@/lib/clientTaskEdit'
-import { addMinutesStr, toDateTimeStr } from '@/lib/clientTime'
+import { addMinutesStr, parseLocal, toDateTimeStr } from '@/lib/clientTime'
 import { uuid } from '@/lib/uuid'
 import { buildTaskCopies } from '@/lib/clientTaskCopy'
 import { buildTaskRowMove, taskMoveSelection } from '@/lib/clientTaskMove'
@@ -174,19 +174,6 @@ function fmtMinDur(mins: number, opts?: { signed?: boolean; dayOnly?: boolean })
   return `${sign}${parts.join('')}`
 }
 
-function timeBasedPercent(task: Task, statusDate: Date | null): number {
-  if (!statusDate || !task.start_date || !task.end_date) return task.percent_done ?? 0
-  // 小时级：直接按时间戳比较，不再 sod() 截断到日。
-  const start = new Date(task.start_date)
-  const end   = new Date(task.end_date)
-  if (statusDate >= end)   return 100
-  if (statusDate <= start) return 0
-  const total = end.getTime() - start.getTime()
-  if (total <= 0) return 100
-  const done = statusDate.getTime() - start.getTime()
-  return Math.round((done / total) * 100)
-}
-
 // ─── Flat tree row ─────────────────────────────────────────────────────────
 interface FlatRow { task: Task; level: number; hasChildren: boolean; expanded: boolean; contextOnly?: boolean }
 
@@ -314,6 +301,7 @@ export default function GanttChart({
   const [reasonPopup, setReasonPopup] = useState<{ x: number; y: number; reason: string; taskName: string } | null>(null)
   const [statusDateDrag, setStatusDateDrag] = useState<{ startX: number; originX: number; dragging: boolean } | null>(null)
   const [previewStatusDate, setPreviewStatusDate] = useState<string | null>(null)
+  const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const effectiveChartStatusDate = toDateTimeStr(previewStatusDate ?? statusDate ?? null)
   useEffect(() => {
     if (!reasonPopup) return
@@ -848,6 +836,16 @@ export default function GanttChart({
   }, [tasks.length, statusDate, dateToX, taskRangeCenterX, syncTimelineScrollLeft, projectId, isMinute, viewRestore])
 
   // ── Display rows: apply previewMap + search filter ──────────────────────
+  const progressTasks = useMemo(() => {
+    if (Object.keys(previewMap).length === 0) return tasks
+    return tasks.map(t => previewMap[t.id] ?? t)
+  }, [tasks, previewMap])
+  const statusDateObj = useMemo(() => parseLocal(effectiveChartStatusDate), [effectiveChartStatusDate])
+  const summaryProgressMap = useMemo(
+    () => computeSummaryProgressMap(progressTasks, effectiveChartStatusDate, progressMode),
+    [progressTasks, effectiveChartStatusDate, progressMode]
+  )
+
   const displayRows = useMemo((): FlatRow[] => {
     const withPreview = Object.keys(previewMap).length
       ? flatRows.map(r => previewMap[r.task.id] ? { ...r, task: previewMap[r.task.id] } : r)
@@ -885,10 +883,10 @@ export default function GanttChart({
     }
 
     // 列筛选（多列并列）
-    const sdForStatus = effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null
+    const sdForStatus = statusDateObj
     const byIdForStatus = new Map(tasks.map(x => [x.id, x] as const))
     const hasBaseline = !!statusBaseline
-    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, isMinute }
+    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, isMinute }
     const statusValue = (t: Task): string => {
       const st = computeTaskStatus(byIdForStatus.get(t.id) ?? t, sdForStatus, statusCtx).status
       const isNewTask = hasBaseline && !baselineTaskMap.has(t.id)
@@ -900,7 +898,7 @@ export default function GanttChart({
       const colVal = (t: Task, k: OptionalCol): string => {
         switch (k) {
           case 'assigned': return assignedLabel(t)
-          case 'pct':        return String(t.percent_done ?? 0)
+          case 'pct':        return String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, statusDateObj, progressMode))
           case 'duration':   return String(t.duration ?? '')
           case 'start':      return (t.start_date ?? '').split('T')[0]
           case 'end':        return (t.end_date ?? '').split('T')[0]
@@ -932,7 +930,7 @@ export default function GanttChart({
       const getSortVal = (t: Task): number | string => {
         switch (sortCol) {
           case 'assigned': return assignedLabel(t)
-          case 'pct':        return t.percent_done ?? 0
+          case 'pct':        return summaryProgressMap.get(t.id) ?? computeTaskProgress(t, statusDateObj, progressMode)
           case 'duration':   return t.duration ?? 0
           case 'start':      return t.start_date ?? ''
           case 'end':        return t.end_date ?? ''
@@ -975,7 +973,7 @@ export default function GanttChart({
     }
 
     return rows
-  }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
+  }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
   useEffect(() => {
     onExportRowsReady?.(() => displayRows.map(row => row.task.id))
@@ -994,10 +992,7 @@ export default function GanttChart({
     return target && rowDrag ? { ...target, plan: buildTaskRowMove(tasks, rowDrag.taskIds, target.target.id, target.position) } : null
   }, [dropIdx, rowDrag, rowDropTarget, tasks])
 
-  const progressTasks = useMemo(() => {
-    if (Object.keys(previewMap).length === 0) return tasks
-    return tasks.map(t => previewMap[t.id] ?? t)
-  }, [tasks, previewMap])
+
 
   const withSummaryRollupPreview = useCallback((map: Record<string, Task>): Record<string, Task> => {
     const fullPreview = tasks.map(t => map[t.id] ?? t)
@@ -1129,11 +1124,7 @@ export default function GanttChart({
   const criticalSet = useMemo(() => new Set(showCriticalPath ? [...scheduleAnalysis.tasks].filter(([, t]) => t.critical).map(([id]) => id) : []), [showCriticalPath, scheduleAnalysis])
 
   // ── 摘要任务进度（所有后代叶子任务按工期加权的完成度） ──────────────
-  const statusDateObj = useMemo(() => effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null, [effectiveChartStatusDate])
-  const summaryProgressMap = useMemo(
-    () => computeSummaryProgressMap(progressTasks, effectiveChartStatusDate),
-    [progressTasks, effectiveChartStatusDate]
-  )
+
 
 
   // ── SVG mouse position helper ───────────────────────────────────────────
@@ -2133,7 +2124,7 @@ export default function GanttChart({
       assignee: null,
       ...schedule,
       duration_unit: isMinute ? 'minute' : 'day',
-      percent_done: extra.is_milestone ? 100 : 0,
+      percent_done: 0,
       is_milestone: extra.is_milestone ?? false,
       note: null,
       auto_schedule: extra.auto_schedule !== undefined ? extra.auto_schedule : true,
@@ -2271,7 +2262,7 @@ export default function GanttChart({
     if (!t) return
 
     const toMilestone = !t.is_milestone
-    const updated = { ...t, ...defaultTaskSchedule(t.start_date, isMinute, toMilestone), is_milestone: toMilestone, percent_done: toMilestone ? 100 : t.percent_done }
+    const updated = { ...t, ...defaultTaskSchedule(t.start_date, isMinute, toMilestone), is_milestone: toMilestone }
     const cascaded = runFullCascade(tasks.map(task => task.id === taskId ? updated : task), deps, { isMinute })
     const merged = new Map([[taskId, updated], ...cascaded.map(task => [task.id, task] as const)])
     const updates = isMinute ? [...merged.values()] : snapTaskUpdatesToDayLevel([...merged.values()], tasks, deps)
@@ -2478,10 +2469,10 @@ export default function GanttChart({
     const fmt = (s: string | null | undefined) => (s ?? '').split('T')[0]
     const pred = (t: Task) => (dependencyIndex.incoming.get(t.id)?.length ?? 0) > 0 ? '有' : '无'
     const succ = (t: Task) => (dependencyIndex.outgoing.get(t.id)?.length ?? 0) > 0 ? '有' : '无'
-    const sdForStatus = effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null
+    const sdForStatus = statusDateObj
     const byIdForStatus = new Map(tasks.map(x => [x.id, x] as const))
     const hasBaseline = !!statusBaseline
-    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, isMinute }
+    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, isMinute }
     const statusValue = (t: Task): string => {
       const st = computeTaskStatus(byIdForStatus.get(t.id) ?? t, sdForStatus, statusCtx).status
       const isNewTask = hasBaseline && !baselineTaskMap.has(t.id)
@@ -2490,7 +2481,7 @@ export default function GanttChart({
     }
     const builder: Record<OptionalCol, (t: Task) => string> = {
       assigned: assignedLabel,
-      pct:        t => String(t.percent_done ?? 0),
+      pct:        t => String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, statusDateObj, progressMode)),
       duration:   t => t.duration != null ? String(t.duration) : '',
       start:      t => fmt(t.start_date),
       end:        t => fmt(t.end_date),
@@ -2516,7 +2507,7 @@ export default function GanttChart({
       out[k] = [...s].sort()
     })
     return out
-  }, [tasks, deps, effectiveChartStatusDate, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown,assignedLabel])
+  }, [tasks, deps, effectiveChartStatusDate, statusDateObj, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown,assignedLabel])
 
   const colDisplayLabel = useCallback((k: OptionalCol, v: string): string => {
     if (v === '') return '（空）'
@@ -2789,7 +2780,7 @@ export default function GanttChart({
           case 'duration': return task.duration == null ? '' : isMinute
             ? task.duration >= 60 && task.duration % 60 === 0 ? `${task.duration / 60}小时` : `${task.duration}分钟`
             : `${Math.round(task.duration / 1440)}天`
-          case 'pct': return `${task.is_milestone ? 100 : summary ? summaryProgressMap.get(id) ?? 0 : timeBasedPercent(task, statusDateObj)}%`
+          case 'pct': return `${summary ? summaryProgressMap.get(id) ?? 0 : computeTaskProgress(task, statusDateObj, progressMode)}%`
           case 'pred': case 'succ': return summary ? '—' : (col === 'pred' ? incoming : dependencyIndex.outgoing.get(id) ?? [])
             .map(dep => flatRowIdx[col === 'pred' ? dep.from_task_id : dep.to_task_id]).filter(Boolean).join(',')
           case 'lag': return summary || !incoming.length ? '—' : String(depLagToInput(incoming[0].lag))
@@ -2801,7 +2792,7 @@ export default function GanttChart({
           case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(task, col)
           case 'status': {
             const { status } = computeTaskStatus(task, statusDateObj,
-              { allTasks: tasks, deps, planBaseline: statusBaseline, seqMap, isMinute })
+              { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, seqMap, isMinute })
             const prefix = statusBaseline && !baselineTaskMap.has(id) ? '新任务，' : ''
             const delta = baselineTaskMap.has(id) ? taskScheduleVariance(task, baselineTaskMap.get(id)!).finish : null
             return `${prefix}${STATUS_META[status].label}${delta ? ` ${formatBaselineDuration(delta, isMinute, true)}` : ''}`
@@ -2959,7 +2950,7 @@ export default function GanttChart({
           <div className="font-semibold">{task.name}</div>
           <div>分配：{assignedLabel(task) || '未分配'} · {task.auto_schedule === false ? '手动排程' : '自动排程'}</div>
           <div>开始：{date(preview.start_date)}</div><div>结束：{date(preview.end_date)}</div>
-          <div>工期：{fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? timeBasedPercent(preview, statusDateObj)}%</div>
+          <div>工期：{fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, statusDateObj, progressMode)}%</div>
           {task.constraint_type && <div>限制：{CONSTRAINT_TYPES.find(c => c.value === task.constraint_type)?.label ?? task.constraint_type} {date(task.constraint_date)}</div>}
           {task.deadline && <div>截止：{date(task.deadline)}</div>}
           {drag?.dragging && <><div className="text-blue-200">{drag.mode === 'move' ? `移动 ${fmtMinDur(delta, { signed: true, dayOnly: !subdayDrag })}` : '调整工期'} · 影响 {changed} 个任务</div>
@@ -3183,8 +3174,8 @@ export default function GanttChart({
                   {/* ── 状态（自动计算；与"完成"换位） ───────────────── */}
                   {colStatusW > 0 && (() => {
                     const { status: st, reason: statusReason } = computeTaskStatus(
-                      t, effectiveChartStatusDate ? new Date(effectiveChartStatusDate) : null,
-                      { allTasks: tasks, deps, planBaseline: statusBaseline, seqMap, isMinute },
+                      t, parseLocal(effectiveChartStatusDate),
+                      { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, seqMap, isMinute },
                     )
                     const meta = STATUS_META[st]
                     const delta = baselineTaskMap.has(t.id) ? taskScheduleVariance(t, baselineTaskMap.get(t.id)!).finish : null
@@ -3505,9 +3496,12 @@ export default function GanttChart({
                        className={`flex items-center justify-end border-r border-gray-100 h-full flex-none px-1 overflow-hidden ${cellRing('pct')}`}
                        data-task-cell={t.id}
                        data-col="pct" onClick={pickCell('pct')}>
+                    {progressMode === 'manual' && !readOnly && !viewSnapshot && !row.hasChildren ?
+                      <button type="button" className="text-xs text-blue-700 hover:underline" aria-label={`填报 ${t.name} 完成比例`}
+                        onClick={e => { e.stopPropagation(); setEditModalTaskId(t.id) }}>{t.percent_done ?? 0}%</button> :
                     <span className="text-[11px] text-gray-600">
-                      {t.is_milestone ? 100 : row.hasChildren ? (summaryProgressMap.get(t.id) ?? 0) : timeBasedPercent(t, statusDateObj)}%
-                    </span>
+                      {row.hasChildren ? (summaryProgressMap.get(t.id) ?? 0) : computeTaskProgress(t, statusDateObj, progressMode)}%
+                    </span>}
                   </div>
                   )}
                   {/* ── 无效 ────────────────────────────────────── */}
@@ -4135,7 +4129,7 @@ export default function GanttChart({
               )
             }
 
-            const pct   = Math.max(0, Math.min(1, timeBasedPercent(t, statusDateObj) / 100))
+            const pct   = Math.max(0, Math.min(1, computeTaskProgress(t, statusDateObj, progressMode) / 100))
             const doneW = w * pct
             const timing = scheduleAnalysis.tasks.get(t.id)
             const floatWidth = visibleCols.includes('slack') ? Math.max(0, timing?.totalSlack ?? 0) * pxPerMin : 0

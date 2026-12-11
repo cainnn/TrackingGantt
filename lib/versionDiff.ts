@@ -35,13 +35,14 @@ export interface DiffItem {
 }
 
 export interface DiffOptions {
+  progressMode?: import('../types').ProgressMode
   isMinute?: boolean
   customFields?: TaskCustomField[]
 }
 
 const FIELD_LABELS: Record<string, string> = {
   task_code: '编号', name: '任务名称', start_date: '开始日期', end_date: '结束日期',
-  duration: '工期', assignee: '责任人',
+  percent_done: '完成比例', duration: '工期', assignee: '责任人',
   is_milestone: '里程碑', auto_schedule: '任务类型', parent_id: '父任务', order_index: '顺序',
   note: '备注', constraint_type: '限制类型', constraint_date: '限制日期', deadline: '截止日期', inactive: '停用状态', rollup: '汇总显示', project_boundary: '项目边界',
 }
@@ -125,6 +126,7 @@ export function diffSnapshots(oldTasks: SnapshotTask[], newTasks: SnapshotTask[]
   }
 
   const compareFields = ['task_code', 'name', 'start_date', 'end_date', 'duration', 'assignee', 'is_milestone', 'auto_schedule', 'order_index', 'note', 'constraint_type', 'constraint_date', 'deadline', 'inactive', 'rollup', 'project_boundary']
+  if (opts.progressMode === 'manual') compareFields.push('percent_done')
   for (const [code, newT] of newMap) {
     const oldT = oldMap.get(code)
     if (!oldT) continue

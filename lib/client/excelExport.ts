@@ -27,8 +27,9 @@ function buildStatusText(
   planBaseline?: PlanBaseline | null,
   seqMap?: Map<string, number>,
   isMinute = false,
+  progressMode?: import('../../types').ProgressMode,
 ): string {
-  const { status, reason } = computeTaskStatus(t, statusDate, { allTasks, deps, planBaseline, seqMap, isMinute })
+  const { status, reason } = computeTaskStatus(t, statusDate, { allTasks, deps, planBaseline, seqMap, isMinute, progressMode })
   const variance = baselineVariance(t, planBaseline)
   const prefix = planBaseline && !variance ? '新任务，' : ''
   const delta = variance?.finish ? ` ${formatBaselineDuration(variance.finish, isMinute, true)}` : ''
@@ -169,6 +170,7 @@ function buildRowData(
   planBaseline?: PlanBaseline | null,
   seqMap?: Map<string, number>,
   isMinute: boolean = false,
+  progressMode?: import('../../types').ProgressMode,
 ) {
   const t = ft.task
   const baseline = planBaseline?.tasks.find(b => b.id === t.id)
@@ -193,7 +195,7 @@ function buildRowData(
     rollup: t.rollup ? '是' : '否',
     inactive: t.inactive ? '是' : '否',
     project_boundary: t.project_boundary ?? '',
-    status: buildStatusText(t, statusDate, allTasks, deps, planBaseline, seqMap, isMinute),
+    status: buildStatusText(t, statusDate, allTasks, deps, planBaseline, seqMap, isMinute, progressMode),
     deadline: fmtCellDt(t.deadline),
     baseline_start_date: fmtCellDt(baseline?.start_date),
     baseline_end_date: fmtCellDt(baseline?.end_date),
@@ -256,6 +258,7 @@ function populateSheet(
   seqMap?: Map<string, number>,
   isMinute: boolean = false,
   customFields: TaskCustomField[] = [],
+  progressMode?: import('../../types').ProgressMode,
 ) {
   const customColumns = customFieldExportColumns(customFields)
   ws.columns = [...COLUMNS.map(column => column.key === 'duration'
@@ -264,7 +267,7 @@ function populateSheet(
   styleHeaderRow(ws)
 
   for (const ft of flatTasks) {
-    const data = buildRowData(ft, deps, codeMap, parentCodeMap, allTasks, statusDate, planBaseline, seqMap, isMinute)
+    const data = buildRowData(ft, deps, codeMap, parentCodeMap, allTasks, statusDate, planBaseline, seqMap, isMinute, progressMode)
     const row = ws.addRow({ ...data, ...Object.fromEntries(customColumns.map(c => [c.key, ft.task.custom_values?.[c.field.id] ?? ''])) })
     styleDataRow(ws, row.number, summaryIds.has(ft.task.id), ft.level)
   }
@@ -306,6 +309,7 @@ export async function exportToExcel(
   projectLines?: ProjectLine[],
   options?: {
     planBaseline?: PlanBaseline | null
+    progressMode?: import('../../types').ProgressMode
     isMinute?: boolean
     customFields?: TaskCustomField[]
   },
@@ -363,7 +367,7 @@ export async function exportToExcel(
 
   // ── Main sheet: all tasks ──────────────────────────────────────────
   const wsMain = wb.addWorksheet('任务')
-  populateSheet(wsMain, allFlat, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.planBaseline, seqMap, isMinute, transfer.fields)
+  populateSheet(wsMain, allFlat, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.planBaseline, seqMap, isMinute, transfer.fields, options?.progressMode)
 
   // ── Per-assignee sheets ────────────────────────────────────────────
   const assignees = new Set<string>()
@@ -377,7 +381,7 @@ export async function exportToExcel(
     let sheetName = baseName, suffix = 2
     while (wb.getWorksheet(sheetName) || sheetName === TASK_FIELDS_SHEET || sheetName === CUSTOM_FIELDS_SHEET || sheetName === '项目设置') sheetName = `${baseName} ${suffix++}`
     const ws = wb.addWorksheet(sheetName)
-    populateSheet(ws, filtered, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.planBaseline, seqMap, isMinute, transfer.fields)
+    populateSheet(ws, filtered, summaryIds, dependencies, codeMap, parentCodeMap, tasksWithBaseline, sdDate, options?.planBaseline, seqMap, isMinute, transfer.fields, options?.progressMode)
   }
 
   if (transfer.fields.length) {

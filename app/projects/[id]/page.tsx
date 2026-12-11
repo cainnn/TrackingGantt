@@ -6,13 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
-import { initializeDraft, resetDraft, hasDraftChanges, beginDraftSave, failDraftSave } from '@/store/draftHistory'
+import { labelDraftStep, initializeDraft, resetDraft, hasDraftChanges, beginDraftSave, failDraftSave } from '@/store/draftHistory'
 import { setTasks, clearTasks, clearViewSnapshot, setSelectedIds } from '@/store/slices/tasksSlice'
 import { toDateTimeStr } from '@/lib/clientTime'
 import type { SaveBaseline } from '@/lib/clientSave'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import type { Task } from '@/types'
-import { setCurrentProject, setProjectHealth } from '@/store/slices/projectSlice'
+import { setProgressMode, setCurrentProject, setProjectHealth } from '@/store/slices/projectSlice'
 import { setVersions } from '@/store/slices/versionsSlice'
 import { setProjectLines, clearProjectLines } from '@/store/slices/projectLinesSlice'
 import ScheduleImpactPanel from '@/components/GanttChart/ScheduleImpactPanel'
@@ -86,9 +86,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [previewStatusDate, setPreviewStatusDate] = useState<string | null>(null)
   const [discardSignal, setDiscardSignal] = useState(0)
   const [loadedBaseline, setLoadedBaseline] = useState<(SaveBaseline & { projectId: string }) | null>(null)
+  const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const progressStatusDate = previewStatusDate ?? effectiveStatusDate
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
-  const projectProgressPct = useMemo(() => computeProjectProgressPercent(displayedTasks, progressStatusDate), [displayedTasks, progressStatusDate])
+  const projectProgressPct = useMemo(() => computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode), [displayedTasks, progressStatusDate, progressMode])
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
@@ -96,7 +97,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
   const [filters, setFilters] = useState(emptyFilters)
   const viewWorkspace = useMemo(() => viewSnapshot ? emptyWorkspace() : workspace.data, [viewSnapshot, workspace.data])
-  const taskPredicate = useCallback((task: Task) => matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate), [filters, viewWorkspace.taskMeta, progressStatusDate])
+  const taskPredicate = useCallback((task: Task) => matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode), [filters, viewWorkspace.taskMeta, progressStatusDate, progressMode])
   // 项目精度（创建时固定）
   const isMinute = isHourlyProject(currentProject?.time_granularity)
   // ── Gantt UI state ─────────────────────────────────────────────────────
@@ -242,7 +243,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       if (!projectData.ok || !taskData.ok || !versionsData.ok || !linesData.ok) throw new Error('恢复已提交，但重新加载失败，请刷新核对')
       const baseline = {
         tasks: taskData.value.tasks, dependencies: taskData.value.dependencies,
-        statusDate: toDateTimeStr(projectData.value.status_date), planningStatus: normalizePlanningStatus(projectData.value.planning_status), lines: linesData.value,
+        statusDate: toDateTimeStr(projectData.value.status_date), progressMode: projectData.value.progress_mode, planningStatus: normalizePlanningStatus(projectData.value.planning_status), lines: linesData.value,
         customFields: projectData.value.custom_fields ?? [], planBaseline: projectData.value.plan_baseline ?? null,
       }
       dispatch(setCurrentProject(projectData.value))
@@ -285,9 +286,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         // Separate requests could otherwise initialize a baseline mid-save.
         const saved = tr.value
         const baseline = { tasks: saved.tasks, dependencies: saved.dependencies, lines: saved.lines,
-          statusDate: saved.statusDate, planningStatus: normalizePlanningStatus(saved.planningStatus),
+          statusDate: saved.statusDate, progressMode: saved.progressMode ?? 'auto', planningStatus: normalizePlanningStatus(saved.planningStatus),
           customFields: saved.customFields ?? [], planBaseline: saved.planBaseline ?? null }
-        dispatch(setCurrentProject({ ...pr.value, status_date: baseline.statusDate, planning_status: baseline.planningStatus,
+        dispatch(setCurrentProject({ ...pr.value, status_date: baseline.statusDate, progress_mode: baseline.progressMode, planning_status: baseline.planningStatus,
           custom_fields: baseline.customFields, plan_baseline: baseline.planBaseline }))
         setColW(isHourlyProject(pr.value.time_granularity) ? 1440 : 28)
         dispatch(setTasks({ tasks: baseline.tasks, dependencies: baseline.dependencies }))
@@ -341,7 +342,16 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </div>
         </div>
         {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : '项目成员'}</span>}
-        <div className="project-heading-progress" title="按状态日期计算，叶子任务按工期加权">
+        <label className="progress-mode-control">进度模式
+          <select aria-label="进度模式" value={progressMode} disabled={isViewOnly || !loadedBaseline || draftHistory.saving}
+            onChange={e => {
+              dispatch(labelDraftStep('切换进度模式'))
+              dispatch(setProgressMode({ projectId, progressMode: e.target.value === 'manual' ? 'manual' : 'auto' }))
+            }}>
+            <option value="auto">按状态日期自动计算</option><option value="manual">手工填报</option>
+          </select>
+        </label>
+        <div className="project-heading-progress" title="叶子任务按工期加权汇总">
           <span>项目进度 <strong data-project-progress>{projectProgressPct}%</strong></span>
           <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
         </div>
@@ -526,7 +536,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </div>
       {workspaceView==='gantt'&&loadedBaseline?.projectId===projectId&&<div className="gantt-load-switch"><button aria-expanded={loadDrawer} onClick={()=>setLoadDrawer(v=>!v)}>{loadDrawer?'收起工作负载':'展开工作负载'} {loadDrawer?'⌄':'⌃'}</button></div>}
       {(workspaceView!=='gantt'||loadDrawer) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
-      <ProjectViews resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+      <ProjectViews progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}

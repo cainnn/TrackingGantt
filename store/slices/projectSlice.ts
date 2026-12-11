@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { Project, PlanningStatus, TaskCustomField, PlanBaseline } from '@/types'
+import type { Project, ProgressMode, PlanningStatus, TaskCustomField, PlanBaseline } from '@/types'
 
 interface ProjectState {
   projects: Project[]
@@ -58,6 +58,12 @@ const projectSlice = createSlice({
         state.currentProject.status_date = statusDate
       }
     },
+    setProgressMode(state, action: PayloadAction<{ projectId: string; progressMode: ProgressMode }>) {
+      const { projectId, progressMode } = action.payload
+      const project = state.projects.find(p => p.id === projectId)
+      if (project) project.progress_mode = progressMode
+      if (state.currentProject?.id === projectId) state.currentProject.progress_mode = progressMode
+    },
     setPlanningStatus(state, action: PayloadAction<{ projectId: string; planningStatus: PlanningStatus }>) {
       const { projectId, planningStatus } = action.payload
       const project = state.projects.find(p => p.id === projectId)
@@ -81,6 +87,6 @@ const projectSlice = createSlice({
 
 export const {
   setProjects, addProject, updateProject, deleteProject, setProjectHealth,
-  setCurrentProject, setStatusDate, setPlanningStatus, setCustomFields, setPlanBaseline, setLoading, setError,
+  setCurrentProject, setStatusDate, setProgressMode, setPlanningStatus, setCustomFields, setPlanBaseline, setLoading, setError,
 } = projectSlice.actions
 export default projectSlice.reducer

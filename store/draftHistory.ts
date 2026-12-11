@@ -18,6 +18,7 @@ export interface DraftSnapshot {
   tasks: Task[]
   dependencies: Dependency[]
   statusDate: string | null
+  progressMode?: import('../types').ProgressMode
   planningStatus?: PlanningStatus
   customFields?: TaskCustomField[]
   lines: ProjectLine[]
@@ -60,6 +61,7 @@ export function snapshotDraft(state: DraftRootState): DraftSnapshot {
   return {
     tasks: state.tasks.tasks, dependencies: state.tasks.dependencies,
     statusDate: toDateTimeStr(state.project.currentProject?.status_date ?? null),
+    progressMode: state.project.currentProject?.progress_mode ?? 'auto',
     planningStatus: normalizePlanningStatus(state.project.currentProject?.planning_status),
     customFields: state.project.currentProject?.custom_fields ?? [],
     planBaseline: state.project.currentProject?.plan_baseline ?? null,
@@ -74,6 +76,7 @@ export function linesEqual(a: ProjectLine[], b: ProjectLine[]): boolean {
 }
 export function draftsEqual(a: DraftSnapshot, b: DraftSnapshot): boolean {
   return toDateTimeStr(a.statusDate) === toDateTimeStr(b.statusDate)
+    && (a.progressMode ?? 'auto') === (b.progressMode ?? 'auto')
     && normalizePlanningStatus(a.planningStatus) === normalizePlanningStatus(b.planningStatus)
     && customFieldsEqual(a.customFields, b.customFields)
     && baselinesEqual(a.planBaseline, b.planBaseline)
@@ -95,8 +98,8 @@ function restore(state: DraftRootState, value: DraftSnapshot): DraftRootState {
     },
     projectLines: { ...state.projectLines, lines: value.lines },
     project: { ...state.project,
-      currentProject: state.project.currentProject ? { ...state.project.currentProject, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : null,
-      projects: state.project.projects.map(p => p.id === state.draft.projectId ? { ...p, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : p),
+      currentProject: state.project.currentProject ? { ...state.project.currentProject, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, progress_mode: value.progressMode ?? 'auto', planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : null,
+      projects: state.project.projects.map(p => p.id === state.draft.projectId ? { ...p, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, progress_mode: value.progressMode ?? 'auto', planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : p),
     },
   }
 }
@@ -108,6 +111,7 @@ function rebase(saved: DraftSnapshot, submitted: DraftSnapshot, current: DraftSn
     customFields: mergeSavedRecords(saved.customFields ?? [], submitted.customFields ?? [], current.customFields ?? []),
     planBaseline: baselinesEqual(current.planBaseline, submitted.planBaseline) ? saved.planBaseline : current.planBaseline,
     statusDate: toDateTimeStr(current.statusDate) === toDateTimeStr(submitted.statusDate) ? saved.statusDate : current.statusDate,
+    progressMode: (current.progressMode ?? 'auto') === (submitted.progressMode ?? 'auto') ? saved.progressMode : current.progressMode,
     planningStatus: normalizePlanningStatus(current.planningStatus) === normalizePlanningStatus(submitted.planningStatus)
       ? normalizePlanningStatus(saved.planningStatus) : normalizePlanningStatus(current.planningStatus),
     descriptions: Object.fromEntries(Object.entries(current.descriptions).filter(([id, text]) => submitted.descriptions[id] !== text)),
@@ -217,7 +221,7 @@ export function rootReducer(state: DraftRootState | undefined, action: UnknownAc
 const mutations = new Set([
   'tasks/setTasks', 'tasks/addTasks', 'tasks/updateTasks', 'tasks/deleteTasks',
   'tasks/addDependency', 'tasks/removeDependency', 'tasks/updateDependency',
-  'project/setStatusDate', 'project/setPlanningStatus', 'project/setCustomFields', 'project/setPlanBaseline', 'projectLines/setProjectLines', 'projectLines/addProjectLine',
+  'project/setStatusDate', 'project/setPlanningStatus', 'project/setProgressMode', 'project/setCustomFields', 'project/setPlanBaseline', 'projectLines/setProjectLines', 'projectLines/addProjectLine',
   'projectLines/updateProjectLine', 'projectLines/removeProjectLine',
 ])
 export const createDraftMiddleware = (): Middleware<{}, DraftRootState> => api => {

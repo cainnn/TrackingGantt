@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setVersions, addVersion, updateVersion, removeVersion } from '@/store/slices/versionsSlice'
 import { setTasks, setComparison, clearComparison, setDiffFilter, clearDiffFilter, setViewSnapshot } from '@/store/slices/tasksSlice'
-import { setStatusDate, setPlanningStatus, setCustomFields } from '@/store/slices/projectSlice'
+import { setStatusDate, setProgressMode, setPlanningStatus, setCustomFields } from '@/store/slices/projectSlice'
 import { restoreTaskAttributeSnapshot } from '@/lib/taskCustomFields'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
@@ -233,6 +233,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
         dependencies: Array.isArray(snap.dependencies) ? snap.dependencies : [],
         lines: snap.lines,
+        progressMode: snap.progress_mode ?? 'auto',
         planningStatus: normalizePlanningStatus(snap.planning_status),
         customFields: snap.custom_fields,
         planBaseline: snap.plan_baseline ?? null,
@@ -263,6 +264,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         dependencies: Array.isArray(snap.dependencies) ? snap.dependencies : [],
       }))
       dispatch(setStatusDate({ projectId, statusDate: v.status_date }))
+      dispatch(setProgressMode({ projectId, progressMode: snap.progress_mode ?? 'auto' }))
       dispatch(setPlanningStatus({ projectId, planningStatus: normalizePlanningStatus(snap.planning_status) }))
       if (Array.isArray(snap.custom_fields)) dispatch(setCustomFields({ projectId, fields: [
         ...snap.custom_fields.map((field: TaskCustomField) => field.type === 'select' ? { ...field, options: [...new Set([...(field.options ?? []), ...(currentProject?.custom_fields?.find(f => f.id === field.id)?.options ?? [])])] } : field),

@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS projects (
   end_date DATE,
   status_date TIMESTAMP,
   time_granularity VARCHAR(10) NOT NULL DEFAULT 'day' CHECK (time_granularity IN ('day','hour')),
+  progress_mode TEXT NOT NULL DEFAULT 'auto' CHECK (progress_mode IN ('auto', 'manual')),
   planning_status VARCHAR(10) NOT NULL DEFAULT 'draft' CHECK (planning_status IN ('draft', 'stable')),
   custom_fields JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

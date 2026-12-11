@@ -1,5 +1,6 @@
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
+import { validReportedPercent } from '@/lib/projectProgress'
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import { PoolClient } from 'pg'
@@ -376,6 +377,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!Array.isArray(rawTasks) || rawTasks.length === 0 || rawTasks.some(t => !t || typeof t.task_code !== 'string') || !Array.isArray(importDeps) || importDeps.some(d => !d)) {
     return NextResponse.json(failure('导入任务或依赖关系格式无效', 400), { status: 400 })
   }
+  if (rawTasks.some(t => t.percent_done != null && !validReportedPercent(t.percent_done))) {
+    return NextResponse.json(failure('完成比例须为 0 到 100 的整数', 400), {status: 400})
+  }
   // Sanitize dates on all tasks
   const importTasks = (rawTasks as ImportTask[]).map(t => ({
     ...t,
@@ -476,7 +480,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     )
 
     // Fetch updated project for status_date
-    const updatedProj = await client.query('SELECT status_date, time_granularity, planning_status, custom_fields FROM projects WHERE id = $1', [projectId])
+    const updatedProj = await client.query('SELECT status_date, time_granularity, progress_mode, planning_status, custom_fields FROM projects WHERE id = $1', [projectId])
     const updatedStatusDate = updatedProj.rows[0]?.status_date
       ? toDateStr(updatedProj.rows[0].status_date) : null
     const isMinuteProject = isHourlyProject(updatedProj.rows[0]?.time_granularity)
@@ -490,7 +494,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     // ── 创建版本快照 ─────────────────────────────────────────────────
     const snapshotTasks = tasksRes.rows
     const snapshotDeps = depsRes.rows
-    const snapshot = { tasks: snapshotTasks, dependencies: snapshotDeps, lines: plRes.rows, planning_status: normalizePlanningStatus(updatedProj.rows[0]?.planning_status), custom_fields: updatedProj.rows[0]?.custom_fields ?? [] }
+    const snapshot = { tasks: snapshotTasks, dependencies: snapshotDeps, lines: plRes.rows, progress_mode: updatedProj.rows[0]?.progress_mode, planning_status: normalizePlanningStatus(updatedProj.rows[0]?.planning_status), custom_fields: updatedProj.rows[0]?.custom_fields ?? [] }
 
     const effectiveStatusDate = updatedStatusDate ?? null
 

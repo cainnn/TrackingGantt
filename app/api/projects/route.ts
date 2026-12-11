@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
            COALESCE(SUM(
              t.duration *
              CASE
-               WHEN $2::timestamp IS NULL THEN t.percent_done / 100.0
+               WHEN $3 = 'manual' OR $2::timestamp IS NULL THEN t.percent_done / 100.0
                WHEN t.end_date <= $2::timestamp THEN 1.0
                WHEN t.start_date >= $2::timestamp THEN 0
                ELSE LEAST(1.0,
@@ -43,14 +43,13 @@ export async function GET(req: NextRequest) {
          FROM tasks t
          WHERE t.project_id = $1
            AND t.is_deleted = false
-           AND t.start_date IS NOT NULL
-           AND t.end_date IS NOT NULL
+           AND ($3 = 'manual' OR (t.start_date IS NOT NULL AND t.end_date IS NOT NULL))
            AND t.duration IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM tasks c
              WHERE c.parent_id = t.id AND c.is_deleted = false
            )`,
-        [p.id, p.status_date ?? null]
+        [p.id, p.status_date ?? null, p.progress_mode]
       )
 
       const totalDuration = Number(progressResult.rows[0].total_duration) || 0
@@ -99,6 +98,9 @@ export async function POST(req: NextRequest) {
     use_template?: boolean
   }
 
+  if (body.progress_mode !== undefined && !['auto', 'manual'].includes(body.progress_mode)) {
+    return NextResponse.json(failure('请选择有效的进度模式', 400), { status: 400 })
+  }
   if (!name) {
     return NextResponse.json(failure('name is required', 400), { status: 400 })
   }
@@ -119,7 +121,7 @@ export async function POST(req: NextRequest) {
   if (precisionError) return NextResponse.json(failure(precisionError, 400), { status: 400 })
 
   const result = await pool.query(
-    'INSERT INTO projects (user_id, name, start_date, end_date, status_date, time_granularity, custom_fields, team_id) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb,$8) RETURNING *',
+    'INSERT INTO projects (user_id, name, start_date, end_date, status_date, time_granularity, custom_fields, team_id, progress_mode) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb,$8,$9) RETURNING *',
     [
       auth.value.userId,
       name,
@@ -127,7 +129,7 @@ export async function POST(req: NextRequest) {
       end_date ?? (srcProject?.end_date as string | null) ?? null,
       status_date ?? (srcProject?.status_date as string | null) ?? null,
       granularity,
-      JSON.stringify(srcProject?.custom_fields ?? []),auth.value.teamId,
+      JSON.stringify(srcProject?.custom_fields ?? []),auth.value.teamId,body.progress_mode ?? 'auto',
     ]
   )
   const newProject = result.rows[0]

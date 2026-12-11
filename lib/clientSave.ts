@@ -61,6 +61,7 @@ export interface SaveBaseline {
   tasks: Task[]
   dependencies: Dependency[]
   statusDate: string | null
+  progressMode?: import('../types').ProgressMode
   planningStatus?: PlanningStatus
   customFields?: TaskCustomField[]
   lines?: ProjectLine[]

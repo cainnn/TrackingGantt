@@ -1,17 +1,17 @@
-import type { Task } from '../types'
+import type { ProgressMode, Task } from '../types'
 import { assignedNames, boardStage, type TaskMeta } from './projectWorkspace'
-import { computeTimeBasedPercent } from './projectProgress'
+import { computeTaskProgress } from './projectProgress'
 export interface WorkspaceFilters { assignee: string; stage: string; type: 'all' | 'task' | 'milestone'; progress: 'all' | 'notstarted' | 'started' | 'completed' }
 export const emptyFilters = (): WorkspaceFilters => ({ assignee: '', stage: '', type: 'all', progress: 'all' })
-export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null): boolean {
+export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto'): boolean {
   if (task.is_deleted) return false
   if (filters.assignee) {
     const names=assignedNames(task, meta[task.id])
     if (!(names.length?names:['未分配']).includes(filters.assignee)) return false
   }
-  if (filters.stage && boardStage(task, meta, statusDate) !== filters.stage) return false
+  if (filters.stage && boardStage(task, meta, statusDate, mode) !== filters.stage) return false
   if (filters.type !== 'all' && task.is_milestone !== (filters.type === 'milestone')) return false
-  const p = computeTimeBasedPercent(task, statusDate)
+  const p = computeTaskProgress(task, statusDate, mode)
   return filters.progress === 'all' || (filters.progress === 'completed' ? p >= 100 : filters.progress === 'started' ? p > 0 && p < 100 : p <= 0)
 }
 export const TIMELINE_ZOOM = [3, 7, 14, 28, 56, 240, 720, 1440] as const

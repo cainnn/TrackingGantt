@@ -1,3 +1,4 @@
+import { validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { hasProjectAccess } from '@/lib/projectAccess'
 import { BOARD_STAGES, TASK_PRIORITIES, type TaskMeta } from '@/lib/projectWorkspace'
@@ -169,6 +170,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
   if (taskInputs.some(t => t.initialPriority !== undefined && (typeof t.initialPriority !== 'string' || !Object.hasOwn(TASK_PRIORITIES, t.initialPriority)))) {
     return NextResponse.json(failure('任务优先级无效', 400), { status: 400 })
+  }
+  if (taskInputs.some(t => t.percent_done != null && !validReportedPercent(t.percent_done))) {
+    return NextResponse.json(failure('完成比例须为 0 至 100 的整数', 400), { status: 400 })
   }
   const initialMeta: Record<string, TaskMeta> = {}
   let hierarchyRepairs: HierarchyRepair[] = []
@@ -414,6 +418,10 @@ export async function PUT(req: NextRequest, { params }: Params) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure(precisionError, 400), { status: 400 })
     }
+    if (taskInputs.some(t => t.percent_done != null && !validReportedPercent(t.percent_done))) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure('完成比例须为 0 至 100 的整数', 400), { status: 400 })
+    }
     const missingIds = inputIds.filter(id => !oldMap.has(id))
     if (missingIds.length) {
       await client.query('ROLLBACK')
@@ -454,12 +462,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
       const hasParentKey = 'parent_id' in task
       const hasAssigneeKey = 'assignee' in task
 
-      // ── 里程碑强制约束：工期=0, end_date=start_date, percent_done=100 ──
+      // ── 里程碑强制约束：工期=0, end_date=start_date ──
       const taskRec = task as Record<string, unknown>
       const isMilestone = taskRec.is_milestone ?? old.is_milestone
       if (isMilestone) {
         taskRec.duration = 0
-        taskRec.percent_done = 100
         const sd = normalizeDate(taskRec.start_date) ?? toDateStr(old.start_date as string)
         if (sd) taskRec.end_date = sd
       }

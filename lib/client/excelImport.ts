@@ -1,5 +1,6 @@
 'use client'
 
+import { validReportedPercent } from '../projectProgress'
 import * as XLSX from 'xlsx'
 import { MIN_PER_DAY } from '../clientTime'
 import type { TaskCustomField, TaskCustomValues } from '../../types'
@@ -371,6 +372,9 @@ export async function parseExcelFile(file: File, options: { isMinute?: boolean; 
     const taskCode = String(row['任务编码'] ?? '').trim()
     if (!taskCode) continue
 
+    const percentCell = String(row['完成度'] ?? '').trim()
+    const reported = percentCell === '' ? null : Number(percentCell)
+    if (reported !== null && !validReportedPercent(reported)) throw new Error(`任务「${name}」完成度须为 0 至 100 的整数`)
     const rawParentCode = String(row['父任务编码'] ?? '').trim()
     const task: ImportTask = {
       task_code: taskCode,
@@ -393,7 +397,7 @@ export async function parseExcelFile(file: File, options: { isMinute?: boolean; 
           : field.type === 'text' ? displayRows[rowIndex]?.[column.header] ?? '' : raw ?? ''
         return [field.id, normalizeCustomValue(value, field)]
       })), customFields ?? [], bindings.get(taskCode), !bindingSheet && !!metadata) : {}),
-      percent_done: row['完成度'] != null && String(row['完成度']).trim() !== '' ? Number(row['完成度']) || 0 : null,
+      percent_done: reported,
       constraint_type: (() => {
         const v = String(row['限制类型'] ?? '').trim()
         if (!v) return null

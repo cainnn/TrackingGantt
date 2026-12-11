@@ -1,4 +1,5 @@
-import type { Task, PlanBaseline } from '../types'
+import type { Task, PlanBaseline, ProgressMode } from '../types'
+import { computeTaskProgress } from './projectProgress'
 import { taskScheduleVariance } from './planBaseline'
 import { formatMinDuration } from './clientTime'
 
@@ -21,6 +22,8 @@ export function computeTaskStatus(
     deps: { from_task_id: string; to_task_id: string; active?: boolean; lag?: number }[]
     planBaseline?: PlanBaseline | null
     seqMap?: Map<string, number>  // 左列"编号"的 DFS 序号映射，用于归因显示
+    summaryProgress?: ReadonlyMap<string, number>
+    progressMode?: ProgressMode
     isMinute?: boolean  // 项目粒度，影响归因里 duration 文字单位
   },
 ): { status: AutoStatus; reason: string } {
@@ -30,21 +33,19 @@ export function computeTaskStatus(
   const variance = varianceOf(t)
   const isEndExtended = (task: Task) => (varianceOf(task)?.finish ?? 0) > 0
   const ref      = statusDate ?? new Date()
-  const timePct  = timeBasedPercent(t, ref)
-  // Stored percent belongs to the last save. Current dates and the status date
-  // take precedence after an extension; timeBasedPercent handles missing dates.
+  const timePct = ctx?.summaryProgress?.get(t.id) ?? computeTaskProgress(t, ref, ctx?.progressMode)
   const progressStatus: AutoStatus = timePct >= 100 ? 'completed'
     : timePct > 0 ? 'started' : 'notstarted'
   if (!ctx?.planBaseline) return { status: progressStatus, reason: '尚未设置固定基线，无法判断提前或延期' }
   if (!variance) return { status: progressStatus, reason: '基线外新增任务，无可比较的基线日期和工期' }
   if (progressStatus === 'completed') {
     if ((variance.finish ?? 0) < 0) return { status: 'ahead', reason: '当前完成时间早于固定基线' }
-    if ((variance.finish ?? 0) > 0) return { status: 'late', reason: '当前完成时间晚于固定基线；按状态日期已完成' }
+    if ((variance.finish ?? 0) > 0) return { status: 'late', reason: '当前完成时间晚于固定基线；任务已完成' }
     return { status: 'completed', reason: variance.finish == null ? '基线或当前完成时间缺失，无法判断完成偏差' : '' }
   }
   if (isEndExtended(t)) {
     // 沿有效依赖查找同样偏离固定基线的上游任务，给出关联线索。
-    const started = !!(t.start_date && new Date(t.start_date) <= ref)
+    const started = ctx?.progressMode === 'manual' ? timePct > 0 : !!(t.start_date && new Date(t.start_date) <= ref)
     if (ctx) {
       const byId = new Map(ctx.allTasks.map(x => [x.id, x] as const))
       const childrenOf = new Map<string, Task[]>()
@@ -150,16 +151,4 @@ export function computeTaskStatus(
     return { status: 'late', reason: (variance.duration ?? 0) > 0 ? '完成时间晚于固定基线，自身工期比基线增加' : '完成时间晚于固定基线，未确定单一上游原因' }
   }
   return { status: progressStatus, reason: variance.finish == null ? '基线或当前完成时间缺失，无法判断完成偏差' : '' }
-}
-function timeBasedPercent(task: Task, statusDate: Date | null): number {
-  if (!statusDate || !task.start_date || !task.end_date) return task.percent_done ?? 0
-  // 分钟级：直接按时间戳比较，不再 sod() 截断到日。
-  const start = new Date(task.start_date)
-  const end   = new Date(task.end_date)
-  if (statusDate >= end)   return 100
-  if (statusDate <= start) return 0
-  const total = end.getTime() - start.getTime()
-  if (total <= 0) return 100
-  const done = statusDate.getTime() - start.getTime()
-  return Math.round((done / total) * 100)
 }

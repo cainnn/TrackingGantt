@@ -1,8 +1,8 @@
 'use client'
 import { useMemo, useState, type ReactNode } from 'react'
-import type { Task, PlanBaseline } from '@/types'
+import type { ProgressMode, Task, PlanBaseline } from '@/types'
 import { assignedNames, leafTasks, type Resource, type WorkspaceData } from '@/lib/projectWorkspace'
-import { computeTimeBasedPercent } from '@/lib/projectProgress'
+import { computeTaskProgress } from '@/lib/projectProgress'
 import Board from './BoardView'
 import Calendar from './CalendarView'
 import Dashboard from './ProjectDashboard'
@@ -19,9 +19,9 @@ import TeamDirectory from '../TeamWorkspace/TeamDirectory'
 import WorkloadView from './WorkloadView'
 export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
 export type ProjectView = keyof typeof PROJECT_VIEWS
-export default function ProjectViews({ resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
+export default function ProjectViews({ resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate,progressMode, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
   resourceTab:'people'|'virtual';setResourceTab:(tab:'people'|'virtual')=>void;
-  onMembershipChange:()=>void; shared:boolean; filter:ReactNode; view: Exclude<ProjectView, 'gantt'>; projectId: string; tasks: Task[]; statusDate: string | null; workspace: WorkspaceData;
+  onMembershipChange:()=>void; shared:boolean; filter:ReactNode; view: Exclude<ProjectView, 'gantt'>; projectId: string; tasks: Task[]; statusDate: string | null; progressMode:ProgressMode; workspace: WorkspaceData;
   members: { id: string; username: string; role: string }[]; readOnly: boolean; busy: boolean; historical: boolean; baseline?: PlanBaseline | null;
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave: (patch: WorkspacePatch) => Promise<boolean>; onLocate: (id: string) => void
 }) {
@@ -40,12 +40,12 @@ export default function ProjectViews({ resourceTab,setResourceTab,onMembershipCh
   const selected = tasks.find(t => t.id === editing)
   const disabled = readOnly || busy
   const resources = names.map(name => workspace.resources.find(r => r.name === name) ?? { name, hoursPerDay: 8 })
-  const pct = (t: Task) => computeTimeBasedPercent(t, statusDate)
+  const pct = (t: Task) => computeTaskProgress(t, statusDate,progressMode)
   return <div className={'project-multi-view'+(view==='people'?' people-surface':view==='list'?' list-surface':'')}>
     {view!=='people'&&view!=='list'&&<div className="view-filterbar"><span>{filtered.length} 项任务 · 状态日期 {statusDate?.slice(0,16).replace('T',' ') || '未设置'}</span>{filter}</div>}
     {historical && <div className="view-note">历史视图使用快照任务及状态日期；未记录的看板流程、人员容量和工时不套用当前值。</div>}
-    {view === 'board' && <Board create={create} tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled||shared} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
-    {view === 'list' && <TaskList projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}
+    {view === 'board' && <Board progressMode={progressMode} create={create} tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled||shared} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
+    {view === 'list' && <TaskList progressMode={progressMode} projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}
       shared={shared} filter={filter} onSave={onSave} onTask={(id,custom=false)=>{setCustomTab(custom);setEditing(id)}} onLocate={onLocate} onAllocate={onAllocate} />}
     {view === 'calendar' && <Calendar create={create} disabled={disabled} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}
@@ -55,9 +55,9 @@ export default function ProjectViews({ resourceTab,setResourceTab,onMembershipCh
     {view==='people'&&!shared&&resourceTab==='people'&&!historical&&<TeamDirectory key={projectId} project={projectId} readOnly={readOnly} onChanged={onMembershipChange}/>}
     {view==='people'&&shared&&<p className="view-note">项目成员可在团队工作区查看人员和资源。</p>}
     {view === 'people' && !shared && resourceTab==='people' && <People savedResources={workspace.resources} historical={historical} meta={workspace.taskMeta} resources={resources} members={members} tasks={filtered} disabled={disabled} pct={pct} onTask={setEditing} onSave={onSave} />}
-    {view === 'dashboard' && <Dashboard projectId={projectId} revision={workspace.revision} live={!shared&&!historical} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} baseline={baseline} onTask={setEditing} />}
+    {view === 'dashboard' && <Dashboard progressMode={progressMode} projectId={projectId} revision={workspace.revision} live={!shared&&!historical} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} baseline={baseline} onTask={setEditing} />}
     {!historical && !readOnly && view!=='people' && view!=='list' && <div className="view-note">任务名称和日期修改后请点击顶部“保存”。人员分配、工时和看板流程即时保存。</div>}
-    {selected && (!readOnly ? <EditTaskModal taskId={selected.id} projectId={projectId} attributesOnly={customTab} onClose={() => setEditing(null)} /> : customTab ? <TaskCustomFieldsPanel task={selected} fields={taskCustomFields(selected,legacyFields)} onClose={()=>setEditing(null)}/> : <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/15" role="dialog" aria-modal="true" aria-label="只读任务详情"><div className="task-detail-panel view-readonly-detail"><div className="view-heading"><h2>{selected.name}</h2><button onClick={() => setEditing(null)}>关闭</button></div><p>分配：{assignedNames(selected, workspace.taskMeta[selected.id]).join('、') || '未分配'}</p><p>开始：{selected.start_date || '未设置'}</p><p>完成：{selected.end_date || '未设置'}</p><p>按状态日期进度：{pct(selected)}%</p><dl>{taskCustomFields(selected,legacyFields).filter(f=>!f.archived).map(f=><div key={f.id}><dt>{f.name}</dt><dd>{formatCustomValue(selected.custom_values?.[f.id],f)||'—'}</dd></div>)}</dl><p className="whitespace-pre-wrap">{selected.note || '暂无注释'}</p><button onClick={() => { setEditing(null); onLocate(selected.id) }}>在甘特图中定位</button></div></div>)}
+    {selected && (!readOnly ? <EditTaskModal taskId={selected.id} projectId={projectId} attributesOnly={customTab} onClose={() => setEditing(null)} /> : customTab ? <TaskCustomFieldsPanel task={selected} fields={taskCustomFields(selected,legacyFields)} onClose={()=>setEditing(null)}/> : <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/15" role="dialog" aria-modal="true" aria-label="只读任务详情"><div className="task-detail-panel view-readonly-detail"><div className="view-heading"><h2>{selected.name}</h2><button onClick={() => setEditing(null)}>关闭</button></div><p>分配：{assignedNames(selected, workspace.taskMeta[selected.id]).join('、') || '未分配'}</p><p>开始：{selected.start_date || '未设置'}</p><p>完成：{selected.end_date || '未设置'}</p><p>完成比例：{pct(selected)}%</p><dl>{taskCustomFields(selected,legacyFields).filter(f=>!f.archived).map(f=><div key={f.id}><dt>{f.name}</dt><dd>{formatCustomValue(selected.custom_values?.[f.id],f)||'—'}</dd></div>)}</dl><p className="whitespace-pre-wrap">{selected.note || '暂无注释'}</p><button onClick={() => { setEditing(null); onLocate(selected.id) }}>在甘特图中定位</button></div></div>)}
   </div>
 }
 function People({savedResources,historical,meta,resources,members,tasks,disabled,pct,onTask,onSave}:{savedResources:Resource[];historical:boolean;meta:WorkspaceData['taskMeta'];resources:Resource[];members:{id:string;username:string;role:string}[];tasks:Task[];disabled:boolean;pct:(t:Task)=>number;onTask:(id:string)=>void;onSave:(p:WorkspacePatch)=>Promise<boolean>}) {
@@ -69,7 +69,7 @@ function People({savedResources,historical,meta,resources,members,tasks,disabled
   }
   const memberNames=new Set(members.map(m=>m.username))
   const projectResources=historical?resources:resources.filter(r=>memberNames.has(r.name))
-  return <section className="view-panel" aria-label="项目人员"><div className="view-heading"><div><h2>人员工作负载</h2><p>设置每日可用工时，查看按状态日期统计的任务进度。</p></div></div><div className="people-grid">{projectResources.map(r=>{const assigned=tasks.filter(t=>meta[t.id]?.people?.some(p=>p.username===r.name)??t.assignee===r.name),member=members.find(m=>m.username===r.name);return <article className="view-card" key={r.name}><div className="person-avatar">{r.name.slice(0,1)}</div><h3>{r.name}</h3><p>{member?member.role==='view'?'只读成员':member.role==='administrator'?'管理员':'项目成员':'人员资源'}</p><p>{assigned.length} 项任务 · {assigned.filter(t=>pct(t)>=100).length} 项按状态日期已完成</p><label>每日容量 <input type="number" aria-label={`${r.name}每日容量`} min={0} max={24} step={0.5} key={`${r.name}-${r.hoursPerDay}`} defaultValue={r.hoursPerDay} disabled={disabled} onBlur={e=>{const h=Number(e.target.value);if(e.target.value!==''&&Number.isFinite(h)&&h>=0&&h<=24&&h!==r.hoursPerDay)change(r,{hoursPerDay:h})}} /> 小时</label>
+  return <section className="view-panel" aria-label="项目人员"><div className="view-heading"><div><h2>人员工作负载</h2><p>设置每日可用工时，查看任务完成比例。</p></div></div><div className="people-grid">{projectResources.map(r=>{const assigned=tasks.filter(t=>meta[t.id]?.people?.some(p=>p.username===r.name)??t.assignee===r.name),member=members.find(m=>m.username===r.name);return <article className="view-card" key={r.name}><div className="person-avatar">{r.name.slice(0,1)}</div><h3>{r.name}</h3><p>{member?member.role==='view'?'只读成员':member.role==='administrator'?'管理员':'项目成员':'人员资源'}</p><p>{assigned.length} 项任务 · {assigned.filter(t=>pct(t)>=100).length} 项已完成</p><label>每日容量 <input type="number" aria-label={`${r.name}每日容量`} min={0} max={24} step={0.5} key={`${r.name}-${r.hoursPerDay}`} defaultValue={r.hoursPerDay} disabled={disabled} onBlur={e=>{const h=Number(e.target.value);if(e.target.value!==''&&Number.isFinite(h)&&h>=0&&h<=24&&h!==r.hoursPerDay)change(r,{hoursPerDay:h})}} /> 小时</label>
       <fieldset className="person-calendar"><legend>工作日</legend>{[1,2,3,4,5,6,0].map(d=>{
         const days=r.workdays??[1,2,3,4,5], checked=days.includes(d)
         return <label key={d}><input type="checkbox" disabled={disabled} checked={checked} aria-label={r.name+' 周'+'日一二三四五六'[d]}

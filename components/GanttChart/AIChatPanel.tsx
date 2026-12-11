@@ -8,7 +8,7 @@ import {
   addDependency, removeDependency,
 } from '@/store/slices/tasksSlice'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
-import { computeProjectProgressPercent } from '@/lib/projectProgress'
+import { computeProjectProgressPercent, validReportedPercent } from '@/lib/projectProgress'
 import { runFullCascade } from '@/lib/clientScheduling'
 import { planDependencyRemoval } from '@/lib/dependencyRemoval'
 import { uuid } from '@/lib/uuid'
@@ -211,6 +211,9 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
           case 'update_task': {
             const id = codeToId(tasks, args.task_code)
             if (!id) { result = `Task code "${args.task_code}" not found`; break }
+            if (args.percent_done !== undefined && (currentProject?.progress_mode !== 'manual' || !validReportedPercent(args.percent_done) || tasks.some(t => t.parent_id === id && !t.is_deleted))) {
+              result = '仅可在手工填报模式下为叶子任务填写 0 至 100 的整数'; break
+            }
             const updates: Record<string, unknown> = {}
             for (const key of ['name', 'start_date', 'end_date', 'duration', 'assignee', 'percent_done', 'is_milestone', 'note']) {
               if (args[key] !== undefined) updates[key] = args[key]
@@ -391,7 +394,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
     }
 
     return results
-  }, [tasks, dependencies, projectId, dispatch, isMinute, currentProject?.custom_fields])
+  }, [tasks, dependencies, projectId, dispatch, isMinute, currentProject?.custom_fields, currentProject?.progress_mode])
 
   // ── 检测"总结进展"类意图的关键词 ─────────────────────────────────────────
   const isSummaryIntent = (text: string) =>
@@ -499,11 +502,11 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
     }
 
     // 整体状态
-    const progress = computeProjectProgressPercent(tasks, currentProject?.status_date)
+    const progress = computeProjectProgressPercent(tasks, currentProject?.status_date, currentProject?.progress_mode)
     lines.push(`\n【项目状态】`)
     lines.push(`项目名称: ${currentProject?.name ?? '未知'}`)
     lines.push(`${isMinute ? '状态时间' : '状态日期'}: ${fmtStatusDate(currentProject?.status_date)}`)
-    lines.push(`整体进度参考值: ${progress}%（由状态日期自动计算，仅供参考，不作为工期变动分析依据）`)
+    lines.push(`整体进度参考值: ${progress}%（${currentProject?.progress_mode === 'manual' ? '根据填报比例汇总' : '由状态日期自动计算'}，仅供参考，不作为工期变动分析依据）`)
 
     return lines.join('\n')
   }, [projectId, tasks, currentProject, isMinute])
@@ -562,8 +565,8 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
           tasks,
           dependencies,
           versionChanges,
-          statusDate: currentProject?.status_date ?? null,
-          progress: computeProjectProgressPercent(tasks, currentProject?.status_date),
+          progressMode: currentProject?.progress_mode, statusDate: currentProject?.status_date ?? null,
+          progress: computeProjectProgressPercent(tasks, currentProject?.status_date, currentProject?.progress_mode),
           planBaseline: currentProject?.plan_baseline ?? null,
           isMinute: isHourlyProject(currentProject?.time_granularity),
           customFields: currentProject?.custom_fields ?? [],
@@ -618,8 +621,8 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
             isMinute: isHourlyProject(currentProject?.time_granularity),
             customFields: currentProject?.custom_fields ?? [],
             currentDate: fmtLocalDate(new Date()),
-            statusDate: currentProject?.status_date ?? null,
-            progress: computeProjectProgressPercent(tasks, currentProject?.status_date),
+            progressMode: currentProject?.progress_mode, statusDate: currentProject?.status_date ?? null,
+            progress: computeProjectProgressPercent(tasks, currentProject?.status_date, currentProject?.progress_mode),
         })
         const followData = await followRes.json()
         if (!followData.ok) {

@@ -1,15 +1,15 @@
 'use client'
 import {useEffect,useState} from 'react'
-import type {Task,PlanBaseline} from '@/types'
+import type {ProgressMode, Task,PlanBaseline} from '@/types'
 import {teamRequest} from '@/lib/client/teamRequest'
-import {computeProjectProgressPercent,computeTimeBasedPercent} from '@/lib/projectProgress'
+import {computeProjectProgressPercent,computeTaskProgress} from '@/lib/projectProgress'
 import {assignedNames,boardStage,type WorkspaceData} from '@/lib/projectWorkspace'
 import {LIST_STAGES,listAssignees} from '@/lib/projectTaskList'
 import {taskScheduleVariance} from '@/lib/planBaseline'
 
 type Metrics = {allTime:boolean;costs:Record<string,number>;labor:Record<string,number>;minutes:Record<string,number>;projectMinutes:number}
-export default function Dashboard({meta,tasks,statusDate,baseline,onTask,projectId,live,revision}:{
-  meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null;baseline?:PlanBaseline|null;onTask:(id:string)=>void;projectId:string;live:boolean;revision:number
+export default function Dashboard({meta,tasks,statusDate,progressMode,baseline,onTask,projectId,live,revision}:{
+  meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null; progressMode:ProgressMode;baseline?:PlanBaseline|null;onTask:(id:string)=>void;projectId:string;live:boolean;revision:number
 }) {
   const [metrics,setMetrics]=useState<Metrics|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0)
   const [drill,setDrill]=useState<{kind:'stage'|'owner'|'progress';key:string}|null>(null)
@@ -21,7 +21,7 @@ export default function Dashboard({meta,tasks,statusDate,baseline,onTask,project
       .then(v=>{if(current)setMetrics(v)}).catch(e=>{if(current)setError(e.message)})
     return ()=>{current=false}
   },[projectId,date,revision,live,retry])
-  const projectProgress=computeProjectProgressPercent(tasks,statusDate), base=new Map(baseline?.tasks.map(t=>[t.id,t])??[])
+  const projectProgress=computeProjectProgressPercent(tasks,statusDate,progressMode), base=new Map(baseline?.tasks.map(t=>[t.id,t])??[])
   const delayed=tasks.filter(t=>base.has(t.id)&&(taskScheduleVariance(t,base.get(t.id)!).finish??0)>0)
   const milestones=tasks.filter(t=>t.is_milestone).sort((a,b)=>(a.end_date||'').localeCompare(b.end_date||''))
   const progress={waiting:'未开始',active:'进行中',done:'已完成'}
@@ -29,9 +29,9 @@ export default function Dashboard({meta,tasks,statusDate,baseline,onTask,project
   function add(map:Map<string,Task[]>,key:string,t:Task){const group=map.get(key);if(group)group.push(t);else map.set(key,[t])}
   let budget=0,estimated=0,actual=0,unknown=0
   for(const t of tasks){
-    const entry=meta[t.id],p=computeTimeBasedPercent(t,statusDate)
+    const entry=meta[t.id],p=computeTaskProgress(t,statusDate,progressMode)
     add(groups.progress,p>=100?'done':p>0?'active':'waiting',t)
-    add(groups.stage,boardStage(t,meta,statusDate),t)
+    add(groups.stage,boardStage(t,meta,statusDate,progressMode),t)
     const owners=assignedNames(t,entry)
     for (const n of owners.length?owners:['未分配']) add(groups.owner,n,t)
     const hours=entry?.people?.length?entry.people.reduce((sum,p)=>sum+p.hours,0):entry?.effortHours
@@ -63,6 +63,6 @@ export default function Dashboard({meta,tasks,statusDate,baseline,onTask,project
     <div className="dashboard-panels"><div className="view-card"><h3>任务进度分布</h3>{bars('progress',progress)}</div>
       <div className="view-card"><h3>看板流程状态</h3>{bars('stage',LIST_STAGES)}</div>
       <div className="view-card"><h3>人员任务分布</h3>{bars('owner',Object.fromEntries([...groups.owner.keys()].map(n=>[n,n])))}</div>
-<div className="view-card"><h3>里程碑</h3>{milestones.length?milestones.map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>◆ {t.name} · {t.end_date?.slice(0,10)||'未安排'} · {computeTimeBasedPercent(t,statusDate)}%</button>):<p>暂无里程碑</p>}</div><div className="view-card"><h3>基线偏差关注</h3>{baseline?delayed.length?delayed.slice(0,50).map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>{t.name} · 当前完成 {t.end_date?.slice(0,10)}</button>):<p>没有完成日期延后的任务</p>:<p>请在顶部「任务基线」中设定固定基线。</p>}</div>
+<div className="view-card"><h3>里程碑</h3>{milestones.length?milestones.map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>◆ {t.name} · {t.end_date?.slice(0,10)||'未安排'} · {computeTaskProgress(t,statusDate,progressMode)}%</button>):<p>暂无里程碑</p>}</div><div className="view-card"><h3>基线偏差关注</h3>{baseline?delayed.length?delayed.slice(0,50).map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>{t.name} · 当前完成 {t.end_date?.slice(0,10)}</button>):<p>没有完成日期延后的任务</p>:<p>请在顶部「任务基线」中设定固定基线。</p>}</div>
     </div></section>
 }

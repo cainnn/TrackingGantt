@@ -1,15 +1,15 @@
 'use client'
 import { useMemo, useState } from 'react'
-import type { Task } from '@/types'
+import type { ProgressMode, Task } from '@/types'
 import { assignedNames, boardStage, TASK_PRIORITIES, type TaskPriority, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
 import { LIST_STAGES } from '@/lib/projectTaskList'
-import { computeTimeBasedPercent } from '@/lib/projectProgress'
+import { computeTaskProgress } from '@/lib/projectProgress'
 import type { WorkspacePatch } from '@/lib/client/useWorkspace'
 import type { TaskTarget } from '@/lib/client/useCreateProjectTask'
 import { useAppSelector } from '@/store/hooks'
 import CreateViewTask from './CreateViewTask'
-export default function Board({ create, tasks, workspace, statusDate, disabled, onTask, onSave, onAllocate, members, names }: {
-  create:(name:string,target:TaskTarget)=>void; tasks: Task[]; workspace: WorkspaceData; statusDate: string | null; disabled: boolean; onTask: (id: string) => void
+export default function Board({ create, tasks, workspace, statusDate,progressMode, disabled, onTask, onSave, onAllocate, members, names }: {
+  create:(name:string,target:TaskTarget)=>void; tasks: Task[]; workspace: WorkspaceData; statusDate: string | null; progressMode:ProgressMode; disabled: boolean; onTask: (id: string) => void
   onSave: (patch: WorkspacePatch) => Promise<boolean>; onAllocate: (task: Task, button: HTMLElement) => void
   members: { id: string; username: string }[]; names: string[]
 }) {
@@ -44,7 +44,7 @@ export default function Board({ create, tasks, workspace, statusDate, disabled, 
     <select aria-label="看板分组" value={group} onChange={e => { setGroup(e.target.value); setAdding(null); setLimit(50) }}>
       <option value="stage">按流程状态</option><option value="priority">按优先级</option><option value="assignee">按分配人员</option>
     </select></div><div className="board-columns">{groups.map(([key, label]) => {
-      const rows = tasks.filter(t => group === 'stage' ? boardStage(t, workspace.taskMeta, statusDate) === key
+      const rows = tasks.filter(t => group === 'stage' ? boardStage(t, workspace.taskMeta, statusDate,progressMode) === key
         : group === 'priority' ? (workspace.taskMeta[t.id]?.priority ?? t.initialPriority ?? 'normal') === key
         : key ? people(t).includes(key) : !people(t).length)
       const canDrop = !disabled && (group !== 'assignee' || !key || members.some(m => m.username === key))
@@ -61,7 +61,7 @@ export default function Board({ create, tasks, workspace, statusDate, disabled, 
           onDragStart={e => { e.dataTransfer.setData('text/task-id', t.id); e.dataTransfer.setData('text/source-group', key) }} key={t.id}>
           <button className="board-task-title" onClick={() => onTask(t.id)}>{t.name}</button>
           <small>{t.start_date?.slice(0,10) || '待排期'} → {t.end_date?.slice(0,10) || '待排期'}</small>
-          <div className="board-task-progress"><i style={{width:computeTimeBasedPercent(t,statusDate)+'%'}} /></div>
+          <div className="board-task-progress"><i style={{width:computeTaskProgress(t,statusDate,progressMode)+'%'}} /></div>
           <div className="board-task-footer"><button disabled={disabled||!saved.has(t.id)} title={'分配人员 · '+t.name} onClick={e => onAllocate(t,e.currentTarget)}>分配 · {people(t).join('、') || '未分配'}</button>
             <select aria-label={t.name+'看板分组'} disabled={disabled||!saved.has(t.id)} value={key} onChange={e => move(t,key,e.target.value)}>
               {groups.map(([k,l]) => <option value={k} key={k} disabled={group==='assignee'&&!!k&&!members.some(m=>m.username===k)}>{l}</option>)}</select>

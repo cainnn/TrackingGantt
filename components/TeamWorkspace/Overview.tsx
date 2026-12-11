@@ -7,7 +7,7 @@ import type {Project,Task} from '@/types'
 import {teamRequest} from '@/lib/client/teamRequest'
 import {resourceCost,type VirtualAllocation} from '@/lib/teamWorkspace'
 import type {Resource,TaskMeta} from '@/lib/projectWorkspace'
-import {computeTimeBasedPercent,computeProjectProgressPercent} from '@/lib/projectProgress'
+import {computeTaskProgress,computeProjectProgressPercent} from '@/lib/projectProgress'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 import WorkloadView from '../ProjectViews/WorkloadView'
 interface OverviewData {
@@ -33,7 +33,7 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
     {data&&view==='reports'&&<table className="workspace-table"><thead><tr><th>项目</th><th>状态日期</th><th>进度</th><th>任务数</th><th>已记录工时</th><th>虚拟资源预算</th></tr></thead><tbody>{data.projects.map(p=>{
       const tasks=data.tasks.filter(t=>t.project_id===p.id),ids=new Set(tasks.map(t=>t.id))
       const cost=data.allocations.filter(a=>a.project_id===p.id&&a.task_id&&ids.has(a.task_id)).reduce((sum,a)=>sum+resourceCost(a.kind,a.rate,a.quantity),0)
-      return <tr key={p.id}><td><Link href={'/projects/'+p.id}>{p.name}</Link></td><td>{p.status_date?.slice(0,10)||'未设置'}</td><td>{computeProjectProgressPercent(tasks,p.status_date)}%</td><td>{tasks.length}</td><td>{+((data.time.find(t=>t.project_id===p.id)?.minutes??0)/60).toFixed(2)} 小时</td><td>{cost.toFixed(2)} 元</td></tr>})}</tbody></table>}
+      return <tr key={p.id}><td><Link href={'/projects/'+p.id}>{p.name}</Link></td><td>{p.status_date?.slice(0,10)||'未设置'}</td><td>{computeProjectProgressPercent(tasks,p.status_date,p.progress_mode)}%</td><td>{tasks.length}</td><td>{+((data.time.find(t=>t.project_id===p.id)?.minutes??0)/60).toFixed(2)} 小时</td><td>{cost.toFixed(2)} 元</td></tr>})}</tbody></table>}
     {data&&view==='load'&&<WorkloadView tasks={data.tasks} allocations={data.allocations} calendars={calendars} meta={meta} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=data.tasks.find(t=>t.id===id);if(t)window.location.assign(taskUrl(t))}}/>}
   </section>
 }

@@ -1,8 +1,13 @@
-import type { Task } from '@/types'
+import type { Task, ProgressMode } from '@/types'
 import { parseLocal } from './clientTime'
 
-/** 计算单个任务基于状态日期的完成比例（0~1 精确小数，不取整）。分钟级精度。 */
-function timeBasedRatio(task: Task, sd: Date | null): number {
+export function validReportedPercent(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100
+}
+
+/** 保留原始精度，汇总后再取整。 */
+function progressRatio(task: Task, sd: Date | null, mode: ProgressMode): number {
+  if (mode === 'manual') return (task.percent_done ?? 0) / 100
   if (!sd || !task.start_date || !task.end_date) return (task.percent_done ?? 0) / 100
   const start = parseLocal(task.start_date)!
   const end   = parseLocal(task.end_date)!
@@ -12,14 +17,14 @@ function timeBasedRatio(task: Task, sd: Date | null): number {
   return (sd.getTime() - start.getTime()) / (end.getTime() - start.getTime())
 }
 
-/** 计算单个任务基于状态日期的完成百分比 (0-100 整数) */
-export function computeTimeBasedPercent(task: Task, statusDate?: string | null): number {
+/** 按项目模式计算叶子任务完成百分比 (0-100 整数) */
+export function computeTaskProgress(task: Task, statusDate?: string | Date | null, mode: ProgressMode = 'auto'): number {
   const sd = parseLocal(statusDate)
-  return Math.round(timeBasedRatio(task, sd) * 100)
+  return Math.round(progressRatio(task, sd, mode) * 100)
 }
 
 /** 摘要任务进度：所有后代叶子任务按工期加权的完成度。 */
-export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | null): Map<string, number> {
+export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto'): Map<string, number> {
   const result = new Map<string, number>()
   const sd = parseLocal(statusDate)
   const activeTasks = tasks.filter(t => !t.is_deleted)
@@ -59,9 +64,9 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
     let completedWork = 0
 
     for (const leaf of leaves) {
-      const work = leaf.duration ?? 1
+      const work = leaf.duration ?? (mode === 'manual' ? 0 : 1)
       totalWork += work
-      completedWork += work * timeBasedRatio(leaf, sd)
+      completedWork += work * progressRatio(leaf, sd, mode)
     }
 
     result.set(summaryId, totalWork > 0 ? Math.round((completedWork / totalWork) * 100) : 0)
@@ -71,18 +76,18 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
 }
 
 /** SUM(工期×完成比例) / SUM(工期)，仅统计叶子任务，与后端 SQL 保持一致 */
-export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null): number {
+export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto'): number {
   if (tasks.length === 0) return 0
   const sd = parseLocal(statusDate)
   const parentIds = new Set<string>()
-  for (const t of tasks) { if (t.parent_id) parentIds.add(t.parent_id) }
+  for (const t of tasks) { if (!t.is_deleted && t.parent_id) parentIds.add(t.parent_id) }
   let totalWork = 0
   let completedWork = 0
   for (const t of tasks) {
-    if (parentIds.has(t.id)) continue
-    if (!t.start_date || !t.end_date || t.duration == null) continue
+    if (t.is_deleted || parentIds.has(t.id)) continue
+    if (t.duration == null || (mode === 'auto' && (!t.start_date || !t.end_date))) continue
     totalWork += t.duration
-    completedWork += t.duration * timeBasedRatio(t, sd)
+    completedWork += t.duration * progressRatio(t, sd, mode)
   }
   return totalWork > 0 ? Math.round((completedWork / totalWork) * 100) : 0
 }

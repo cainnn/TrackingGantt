@@ -41,6 +41,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   let newTasks: SnapshotTask[]
   let v2Name: string
   let v2Date: string
+  let progressMode = proj.rows[0]?.progress_mode
   let customFields = proj.rows[0]?.custom_fields ?? []
 
   if (!v2Id || v2Id === 'current') {
@@ -62,12 +63,13 @@ export async function GET(req: NextRequest, { params }: Params) {
       return NextResponse.json(failure('Version v2 not found', 404), { status: 404 })
     const v2 = v2Res.rows[0]
     customFields = v2.snapshot.custom_fields ?? customFields
+    progressMode = v2.snapshot.progress_mode ?? 'auto'
     newTasks = v2.snapshot.tasks ?? []
     v2Name = v2.name || `快照 #${v2.version_number}`
     v2Date = v2.created_at
   }
 
-  const diffs = diffSnapshots(oldTasks, newTasks, { isMinute: isMinuteProject, customFields })
+  const diffs = diffSnapshots(oldTasks, newTasks, { isMinute: isMinuteProject, progressMode, customFields })
 
   return NextResponse.json(success({
     base: {

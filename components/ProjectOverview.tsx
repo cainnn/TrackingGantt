@@ -1,11 +1,11 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import type { Task } from '../types'
-import { computeTimeBasedPercent, computeProjectProgressPercent } from '../lib/projectProgress'
+import type { ProgressMode, Task } from '../types'
+import { computeTaskProgress, computeProjectProgressPercent } from '../lib/projectProgress'
 
-export default function ProjectOverview({ tasks, statusDate, isMinute, onLocate }: {
-  tasks: Task[]; statusDate: string | null; isMinute: boolean; onLocate: (id: string) => void
+export default function ProjectOverview({ tasks, statusDate, progressMode, isMinute, onLocate }: {
+  tasks: Task[]; statusDate: string | null; progressMode?:ProgressMode; isMinute: boolean; onLocate: (id: string) => void
 }) {
   const [page, setPage] = useState(0)
   const [search, setSearch] = useState('')
@@ -13,18 +13,18 @@ export default function ProjectOverview({ tasks, statusDate, isMinute, onLocate 
     const active = tasks.filter(t => !t.is_deleted)
     const parents = new Set(active.map(t => t.parent_id))
     const leaves = active.filter(t => !parents.has(t.id))
-    const rows = leaves.map(task => ({ task, progress: computeTimeBasedPercent(task, statusDate) }))
-    return { progress: computeProjectProgressPercent(active, statusDate), rows,
+    const rows = leaves.map(task => ({ task, progress: computeTaskProgress(task, statusDate, progressMode) }))
+    return { progress: computeProjectProgressPercent(active, statusDate, progressMode), rows,
       completed: rows.filter(r => r.progress >= 100).length,
       started: rows.filter(r => r.progress > 0 && r.progress < 100).length }
-  }, [tasks, statusDate])
+  }, [tasks, statusDate, progressMode])
   const filtered = summary.rows.filter(({ task }) => task.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   const pageCount = Math.max(1, Math.ceil(filtered.length / 50))
   const currentPage = Math.min(page, pageCount - 1)
   const pageRows = filtered.slice(currentPage * 50, (currentPage + 1) * 50)
   const date = (value: string | null) => value ? value.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'
   return <section className="project-overview" aria-label="项目概览">
-    <div className="overview-heading"><div><h2>项目进展</h2><p>{statusDate ? `截至 ${date(statusDate)}，按状态${isMinute ? '时间' : '日期'}计算` : '尚未设置状态日期，使用已记录的任务进度'}</p></div><span className="overview-badge">{isMinute ? '小时级' : '天级'}计划</span></div>
+    <div className="overview-heading"><div><h2>项目进展</h2><p>{progressMode === 'manual' ? '按任务填报的完成比例汇总' : statusDate ? `截至 ${date(statusDate)}，按状态${isMinute ? '时间' : '日期'}计算` : '尚未设置状态日期，使用已记录的任务进度'}</p></div><span className="overview-badge">{isMinute ? '小时级' : '天级'}计划</span></div>
     <div className="overview-metrics">
       <div><span>项目进度</span><strong>{summary.progress}<small>%</small></strong><div className="workspace-progress-track"><i style={{ width: `${summary.progress}%` }} /></div></div>
       <div><span>叶子任务</span><strong>{summary.rows.length}</strong><small>不重复统计摘要任务</small></div>

@@ -206,9 +206,9 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     await client.query(
       `UPDATE projects
-       SET status_date = $1, planning_status = $3, custom_fields = COALESCE($4::jsonb, custom_fields), updated_at = NOW()
+       SET progress_mode = $5, status_date = $1, planning_status = $3, custom_fields = COALESCE($4::jsonb, custom_fields), updated_at = NOW()
        WHERE id = $2`,
-      [version.status_date ?? null, projectId, normalizePlanningStatus(version.snapshot?.planning_status), Array.isArray(version.snapshot?.custom_fields) ? JSON.stringify(version.snapshot.custom_fields) : null],
+      [version.status_date ?? null, projectId, normalizePlanningStatus(version.snapshot?.planning_status), Array.isArray(version.snapshot?.custom_fields) ? JSON.stringify(version.snapshot.custom_fields) : null, version.snapshot?.progress_mode ?? 'auto'],
     )
 
     const [tasksRes, depsRes] = await Promise.all([
@@ -234,7 +234,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       snapshot: {
         tasks: tasksRes.rows,
         dependencies: depsRes.rows,
-        planning_status: normalizePlanningStatus(version.snapshot?.planning_status),
+        progress_mode: version.snapshot?.progress_mode ?? 'auto', planning_status: normalizePlanningStatus(version.snapshot?.planning_status),
       },
       deleted_later_versions: true,
     }))

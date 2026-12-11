@@ -48,6 +48,7 @@ export default function DashboardPage() {
   const [creating, setCreating] = useState(false)
   const [newProjectName, setNewProjectName] = useState('')
   const [newGranularity, setNewGranularity] = useState<'day' | 'hour'>('day')
+  const [newProgressMode, setNewProgressMode] = useState<'auto'|'manual'>('auto')
   const [useTemplate, setUseTemplate] = useState(false)
   const [copyFrom, setCopyFrom] = useState('')
   const [loading, setLoading] = useState(true)
@@ -128,6 +129,7 @@ export default function DashboardPage() {
         name: newProjectName,
         start_date: startDefault,
         time_granularity: newGranularity,
+        progress_mode: newProgressMode,
       }
       if (copyFrom) payload.copy_from = copyFrom
       else if (useTemplate) payload.use_template = true
@@ -152,6 +154,7 @@ export default function DashboardPage() {
       setNewProjectName('')
       setCopyFrom('')
       setNewGranularity('day')
+      setNewProgressMode('auto')
       setUseTemplate(false)
       setCreating(false)
     } catch (err) {
@@ -219,6 +222,12 @@ export default function DashboardPage() {
                 ))}
               </select>
             </div>
+            <label className="flex items-center gap-3 text-sm">任务进度模式
+              <select value={newProgressMode} onChange={e => setNewProgressMode(e.target.value === 'manual' ? 'manual' : 'auto')}>
+                <option value="auto">按状态日期自动计算</option>
+                <option value="manual">手工填报</option>
+              </select>
+            </label>
             {copyFrom && (
               <p className="text-xs text-gray-500">将复制选中项目的所有任务和依赖关系到新项目（精度跟随源项目）</p>
             )}

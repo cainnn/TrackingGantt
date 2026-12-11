@@ -39,6 +39,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
     status_date?: string | null
     planning_status?: unknown
   }
+  if (Object.hasOwn(body, 'progress_mode') && !['auto','manual'].includes(body.progress_mode)) {
+    return NextResponse.json(failure('请选择有效的进度模式', 400), { status: 400 })
+  }
   if (Object.hasOwn(body, 'name')) {
     const denied = requireAdministrator(auth); if (denied) return denied
   }
@@ -115,13 +118,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
            start_date = COALESCE($2, start_date),
            end_date = COALESCE($3, end_date),
            status_date = CASE WHEN $4::boolean THEN $5::timestamp ELSE status_date END,
+           progress_mode = COALESCE($10, progress_mode),
            planning_status = COALESCE($7, planning_status),
            custom_fields = COALESCE($8::jsonb, custom_fields),
            plan_baseline = $9::jsonb
        WHERE p.id = $6
        RETURNING *`,
       [name ?? null, start_date ?? null, end_date ?? null,
-       Object.hasOwn(body, 'status_date'), status_date ?? null, id, planning_status ?? null, fields ? JSON.stringify(fields) : null, JSON.stringify(baseline)]
+       Object.hasOwn(body, 'status_date'), status_date ?? null, id, planning_status ?? null, fields ? JSON.stringify(fields) : null, JSON.stringify(baseline), body.progress_mode ?? null]
     )
     const headers = await planRevisionHeaders(client, id, req.headers)
     await client.query('COMMIT')

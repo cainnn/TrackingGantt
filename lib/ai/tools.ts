@@ -1,5 +1,5 @@
-import type { Task, Dependency, TaskCustomField, PlanBaseline } from '../../types'
-import { computeTimeBasedPercent } from '../projectProgress'
+import type { Task, Dependency, TaskCustomField, PlanBaseline, ProgressMode } from '../../types'
+import { computeTaskProgress, computeSummaryProgressMap } from '../projectProgress'
 import { formatMinDuration } from '../clientTime'
 import { taskScheduleVariance, formatBaselineDuration } from '../planBaseline'
 import { computeTaskStatus } from '../taskStatus'
@@ -71,6 +71,7 @@ export const AI_TOOLS = [
           name:         { type: 'string' },
           start_date:   { type: 'string', description: 'YYYY-MM-DDTHH:mm or YYYY-MM-DD' },
           end_date:     { type: 'string', description: 'YYYY-MM-DDTHH:mm or YYYY-MM-DD' },
+          percent_done: { type: 'integer', minimum: 0, maximum: 100, description: 'Reported completion of a leaf task in manual progress mode' },
           duration:     { type: 'number' },
           assignee:     { type: 'string' },
           is_milestone: { type: 'boolean' },
@@ -141,7 +142,8 @@ export const AI_TOOLS = [
               assignee:     { type: 'string' },
               start_date:   { type: 'string' },
               end_date:     { type: 'string' },
-              duration:     { type: 'number' },
+              percent_done: { type: 'integer', minimum: 0, maximum: 100, description: 'Reported completion of a leaf task in manual progress mode' },
+          duration:     { type: 'number' },
             },
           },
         },
@@ -208,7 +210,9 @@ export function buildSystemPrompt(
   customFields: TaskCustomField[] = [],
   currentDate?: string,
   planBaseline?: PlanBaseline | null,
+  progressMode: ProgressMode = 'auto',
 ): string {
+  const summaries = computeSummaryProgressMap(tasks, statusDate, progressMode)
   const baselineById = new Map(planBaseline?.tasks.map(t => [t.id, t]) ?? [])
   const dayOnly = !isMinute
   const fmtDur = (mins: number, signed = false) =>
@@ -216,7 +220,7 @@ export function buildSystemPrompt(
   const codeById = new Map(tasks.map(t => [t.id, t.task_code]))
   const taskRows = tasks.slice(0, 200).map(t => {
     const parentCode = t.parent_id ? (codeById.get(t.parent_id) ?? '') : ''
-    const pct = computeTimeBasedPercent(t, statusDate)
+    const pct = summaries.get(t.id) ?? computeTaskProgress(t, statusDate, progressMode)
     const baseline = baselineById.get(t.id)
     const variance = baseline ? taskScheduleVariance(t, baseline) : null
     const curEnd = t.end_date ?? ''
@@ -224,7 +228,7 @@ export function buildSystemPrompt(
     const delayFlag = delta == null ? (planBaseline ? '基线无此完成日期' : '未设基线')
       : delta > 0 ? `延期${fmtDur(delta, true)}` : delta < 0 ? `提前${fmtDur(delta, true)}` : '无偏差'
     const delayReason = computeTaskStatus(t, statusDate ? new Date(statusDate) : null,
-      { allTasks: tasks, deps: dependencies, planBaseline, isMinute }).reason
+      { allTasks: tasks, deps: dependencies, planBaseline, isMinute, progressMode, summaryProgress: summaries }).reason
     const durDisplay = t.duration == null
       ? ''
       : (dayOnly ? `${Math.round(t.duration / 1440)}天` : `${Number((t.duration / 60).toFixed(3))}小时`)
@@ -296,7 +300,7 @@ Tasks (code | name | created | start | end | duration | assignee | %done_ref | p
 - **baseline_start / baseline_end / baseline_duration** 来自用户显式设置的固定基线；start_delta / finish_delta / duration_delta 均为当前值减固定基线值。保存新版本不改变基线。
 - 固定基线：${planBaseline ? planBaseline.sourceVersionName : '尚未设置；必须明确无法判断基线偏差，不得回退到上期版本或旧 baseline_end_date 字段'}。
 - 日期和工期分别判断；完成日期不变但工期变化时仍需报告工期偏差。基线外新增、基线中已删除的任务应单独说明。
-- **%done_ref** 是按状态日期自动计算出来的参考进度，只能作为背景信息；不要把它作为周报/计划变更分析的主要依据。
+- **%done_ref** 是${progressMode === 'manual' ? '用户填报的实际进度' : '按状态日期自动计算的参考进度'}，只能作为背景信息；不要把它作为周报/计划变更分析的主要依据。
 - **delay_flag** 格式：${dayOnly
   ? '"延期+N天" / "提前-N天"；这是判定延期/提前的权威依据，总结时必须列出天数。本项目是天级项目，禁止使用分钟、小时单位。'
   : '"延期+N天" / "提前-N天" / "延期+N小时"，根据实际时长精度输出；为空表示无变化。这是判定延期/提前的权威依据，总结时必须列出。'}
@@ -330,12 +334,14 @@ ${JSON.stringify(buildTaskAttributeCatalog(tasks, customFields))}
 
 This system uses **time-based progress tracking**, NOT manual percent-done entry. Key concepts:
 
-1. **Status date** is the "as-of" cut line. Everything to the left of the status date on the Gantt chart represents the completed portion.
+${progressMode === 'manual'
+  ? 'Users report actual completion from 0 to 100. The status date is the reporting cut-off. Passing a planned finish date does not mark work complete. Summary and project progress are duration-weighted.'
+  : `1. **Status date** is the "as-of" cut line. Everything to the left of the status date on the Gantt chart represents the completed portion.
 2. **%done is auto-calculated**: For each task, %done = (status_date − start_date) / (end_date − start_date) × 100, capped at 0–100. Users do NOT manually set percent_done. The %done column shown above is this calculated value.
 3. **How progress is tracked at a status date check**:
    - If a task's end_date ≤ status_date → the task is 100% complete.
    - If a task should be complete but is NOT finished in reality, the project manager extends its end_date (and duration) to reflect the remaining work. For example: a task was supposed to end on 03-15, but at status date 03-15 it's found to still need 3 more days → end_date is pushed to 03-18, duration increases by 3. This is recorded in the current version snapshot.
-   - This end_date extension is the primary way delays are captured — NOT by setting a partial percent_done.
+   - This end_date extension is the primary way delays are captured — NOT by setting a partial percent_done.`}
 4. **Risk detection**: Compare current start, finish and duration against the fixed project baseline. Do not substitute the previous version or a previous edit for the baseline.
 5. **Version snapshots** record each status date for auditing edits. Their differences explain what changed during a period; only the fixed baseline measures overall schedule variance.
 
@@ -412,7 +418,7 @@ Rules:
        - 说明这些依赖变化是否造成下游任务日期变化或关键路径影响。
 
        ### 四、参考信息
-       - 可简要给出状态日期和自动计算的整体进度百分比。
+       - 可简要给出状态日期和按当前模式汇总的整体进度百分比。
        - 明确说明完成百分比是由状态日期推算出的参考值，不作为任务工期变动判断依据。
 
      对于非周报总结，若本期"计划不变、工期不变"（参见上面的判定规则），第一段直接写"本期计划不变，工期不变"即可，仍需继续列出新增/删除任务和依赖关系变化（如有）。

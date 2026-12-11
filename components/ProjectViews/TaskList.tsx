@@ -1,11 +1,11 @@
 'use client'
 import { isHourlyProject } from '../../lib/projectPrecision'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import type { Task } from '@/types'
+import type { ProgressMode, Task } from '@/types'
 import { boardStage, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
 import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, groupListTasks, listAttributeColumns, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
 import { formatCustomValue } from '@/lib/taskCustomFields'
-import { computeTimeBasedPercent } from '@/lib/projectProgress'
+import { computeTaskProgress } from '@/lib/projectProgress'
 import { useCreateProjectTask } from '@/lib/client/useCreateProjectTask'
 import { exportWorkspaceTable } from '@/lib/client/exportWorkspaceTable'
 import { useResourceDirectory } from '@/lib/client/useResourceDirectory'
@@ -29,11 +29,11 @@ function readLayout(key: string): Layout {
 const currency = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'})
 type AddTarget = { stage?:BoardStage; milestone?:boolean }
 type Props = {
-  projectId:string; tasks:Task[]; statusDate:string|null; workspace:WorkspaceData; historical:boolean; disabled:boolean
+  projectId:string; tasks:Task[]; statusDate:string|null; progressMode:ProgressMode; workspace:WorkspaceData; historical:boolean; disabled:boolean
   shared:boolean; filter:ReactNode; onTask:(id:string, custom?:boolean)=>void; onLocate:(id:string)=>void
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave:(p:WorkspacePatch)=>Promise<boolean>
 }
-export default function TaskList({projectId,tasks,statusDate,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
+export default function TaskList({projectId,tasks,statusDate,progressMode,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
   const createTask = useCreateProjectTask(projectId,statusDate)
   const dispatch = useAppDispatch()
   const userId = useAppSelector(s=>s.auth.user?.id)
@@ -54,8 +54,8 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
   const showLiveBudget = !historical && !shared && layout.columns.includes('budget')
   const resource = useResourceDirectory(projectId,showLiveBudget,workspace.revision)
   const budgets = useMemo(()=>resource.data ? listBudgetCents(resource.data) : null,[resource.data])
-  const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse),
-    [tasks,workspace.taskMeta,statusDate,layout])
+  const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse,progressMode),
+    [tasks,workspace.taskMeta,statusDate,progressMode,layout])
   const attributes = useMemo(()=>listAttributeColumns(allTasks,legacyFields),[allTasks,legacyFields])
   const attributeChoices = Array.from(attributes.byKey.values(),({key,label})=>({key,label}))
   const available = [...LIST_COLUMNS,...attributeChoices.map(c=>({...c,group:'自定义属性'}))]
@@ -81,9 +81,9 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
     if (key==='assigned') return listAssignees(t,workspace.taskMeta[t.id]).join('、') || '未分配'
     if (key==='start') return day(t.start_date)
     if (key==='end') return day(t.end_date)
-    if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate)]
+    if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate,progressMode)]
     if (key==='budget') return budgets ? (budgets.get(t.id)??0)/100 : '—'
-    if (key==='progress') return computeTimeBasedPercent(t,statusDate)+'%'
+    if (key==='progress') return computeTaskProgress(t,statusDate,progressMode)+'%'
     const field=attributes.byKey.get(key)?.byTask.get(t.id)
     return field ? formatCustomValue(t.custom_values?.[field.id],field) : ''
   }
@@ -104,7 +104,7 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
   function cell(t:Task,key:string) {
     const canChange = !disabled && !shared && savedIds.has(t.id)
     if (key==='stage') {
-      const stage=boardStage(t,workspace.taskMeta,statusDate)
+      const stage=boardStage(t,workspace.taskMeta,statusDate,progressMode)
       return <label className={'list-stage stage-'+stage}><span aria-hidden="true">●</span>{LIST_STAGES[stage]}
         <select aria-label={t.name+'的流程状态'} disabled={!canChange} value={stage}
           onChange={e=>void onSave({action:'task',taskId:t.id,patch:{stage:e.target.value as BoardStage}})}>

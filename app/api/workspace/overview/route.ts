@@ -8,7 +8,7 @@ export function GET(req:NextRequest) {
     const params=req.nextUrl.searchParams, mode=params.get('view'), project=params.get('project')
     if (!['mine','load','reports','choices'].includes(mode||'')) throw new InputError('视图无效')
     const access=projectAccessSql(user,2)
-    const projects=(await db.query(`SELECT p.id,p.name,p.status_date,p.health_status,w.task_meta,w.resources
+    const projects=(await db.query(`SELECT p.id,p.name,p.status_date,p.progress_mode,p.health_status,w.task_meta,w.resources
       FROM projects p LEFT JOIN project_workspace w ON w.project_id=p.id
       WHERE ($1::uuid IS NULL OR p.id=$1) AND (${access.sql}) ORDER BY p.name`,[project?id(project):null,...access.values])).rows
     const ids=projects.map(p=>p.id)

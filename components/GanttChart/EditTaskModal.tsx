@@ -1,5 +1,6 @@
 'use client'
 
+import { computeTaskProgress, computeSummaryProgressMap, validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject } from '../../lib/projectPrecision'
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
@@ -66,6 +67,8 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'note' | 'history' | 'custom'
   const [tab, setTab] = useState<TabKey>(attributesOnly?'custom':initialTab)
 
+  const manualProgress = currentProject?.progress_mode === 'manual'
+  const [reported, setReported] = useState('')
   const [name,        setName]        = useState('')
   const [startDate,   setStartDate]   = useState('')
   const [endDate,     setEndDate]     = useState('')
@@ -131,6 +134,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     if (!task) return
     if (prevTaskId.current === taskId && name !== '') return
     prevTaskId.current = taskId
+    setReported(String(task.percent_done ?? 0))
     setName(task.name)
     // 控件值：小时级取前 16 位（含时间），天级取前 10 位（仅日期）
     setStartDate((task.start_date ?? '').slice(0, dtSlice))
@@ -447,6 +451,9 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
       onClose()
       return
     }
+    if (manualProgress && !isSummary && (!reported.trim() || !validReportedPercent(Number(reported)))) {
+      setTab('general'); setFormError('完成比例须为 0 至 100 的整数'); return
+    }
     if (!isMilestone && durationIn.trim() !== '' && Number(durationIn) !== (task.duration ?? 0) / durMul &&
         (!Number.isSafeInteger(Number(durationIn)) || Number(durationIn) < 0)) {
       setFormError(isMinute ? '工期必须是非负整数小时' : '工期必须是非负整数天')
@@ -473,7 +480,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
       start_date: normalizedStart,
       end_date: normalizedEnd,
       duration: isMilestone ? 0 : (scheduleDurationMinutes(normalizedStart, normalizedEnd, isMinute) ?? duration),
-      percent_done: isMilestone ? 100 : task.percent_done,
+      percent_done: manualProgress && !isSummary ? Number(reported) : task.percent_done,
       is_milestone: isMilestone,
       note: note || null,
       custom_fields: normalizedFields, custom_values: normalizedValues,
@@ -766,6 +773,16 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                   )}
                 </div>
               </div>
+              <label className="block text-xs font-medium text-gray-600">完成比例（%）
+                {manualProgress && !isSummary ?
+                  <input aria-label="填报完成比例" type="number" min={0} max={100} step={1} value={reported}
+                    onChange={e => { setReported(e.target.value); setFormError('') }}
+                    className="mt-1 block w-full rounded border border-gray-300 px-3 py-1.5 text-sm"/> :
+                  <span className="block mt-1">{isSummary
+                    ? computeSummaryProgressMap(allTasks, currentProject?.status_date, currentProject?.progress_mode).get(task.id) ?? 0
+                    : computeTaskProgress({ ...task, start_date: startDate, end_date: endDate }, currentProject?.status_date)}%
+                    · {isSummary ? '按子任务工期加权' : '按状态日期自动计算'}</span>}
+              </label>
               <div>
                 <label className="block text-xs font-medium text-gray-500 mb-1">
                   {durLabel}{durHint && <span className="text-gray-400 ml-2">{durHint}</span>}

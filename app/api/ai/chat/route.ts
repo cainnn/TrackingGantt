@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json()
-  const { projectName, messages, tasks, dependencies, versionChanges, statusDate, progress, prevTaskIds, isMinute, customFields, currentDate, queryOnly, planBaseline } = body as {
+  const { projectName, messages, tasks, dependencies, versionChanges, statusDate, progress, prevTaskIds, isMinute, customFields, currentDate, queryOnly, planBaseline, progressMode } = body as {
     projectName: string
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     messages: any[]
@@ -54,12 +54,13 @@ export async function POST(req: NextRequest) {
     customFields?: TaskCustomField[]
     currentDate?: string
     planBaseline?: PlanBaseline | null
+    progressMode?: 'auto'|'manual'
     queryOnly?: boolean
   }
 
   const systemPrompt = buildSystemPrompt(
     projectName, tasks, dependencies, versionChanges, statusDate, progress, prevTaskIds,
-    isMinute ?? true, customFields ?? [], currentDate, planBaseline,
+    isMinute ?? true, customFields ?? [], currentDate, planBaseline, progressMode === 'manual' ? 'manual' : 'auto',
   )
 
   try {

@@ -21,7 +21,7 @@ export default function PortfolioManager({projects,readOnly}:{projects:Project[]
   const open=(f:Portfolio|null)=>{setEditing(f);setName(f?.name??'');setDescription(f?.description??'');setIds(f?.project_ids??[])}
   const save=async(e:React.FormEvent)=>{e.preventDefault();if(busy)return;setBusy(true);try{const r=await authFetch(editing?`/api/portfolios/${editing.id}`:'/api/portfolios',{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,description,projectIds:ids,revision:editing?.revision})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error??'保存失败');setEditing(undefined);setReload(n=>n+1);if(!editing)setSelected(j.value.id)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
   const remove=async(f:Portfolio)=>{if(!confirm(`删除组合「${f.name}」？组合内项目和任务不会删除。`))return;setBusy(true);try{const r=await authFetch(`/api/portfolios/${f.id}`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:f.revision})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error??'删除失败');setSelected(null);setReload(n=>n+1)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
-  const stats=useMemo(()=>detail?.projects.map(p=>{const tasks=detail.tasks.filter(t=>t.project_id===p.id),dates=tasks.flatMap(t=>[t.start_date,t.end_date]).filter((x):x is string=>!!x).sort();return {...p,progress:computeProjectProgressPercent(tasks,p.status_date),first:dates[0]??p.start_date,last:dates.at(-1)??p.end_date}})??[],[detail])
+  const stats=useMemo(()=>detail?.projects.map(p=>{const tasks=detail.tasks.filter(t=>t.project_id===p.id),dates=tasks.flatMap(t=>[t.start_date,t.end_date]).filter((x):x is string=>!!x).sort();return {...p,progress:computeProjectProgressPercent(tasks,p.status_date,p.progress_mode),first:dates[0]??p.start_date,last:dates.at(-1)??p.end_date}})??[],[detail])
   const starts=stats.map(p=>dayNumber(p.first)).filter((x):x is number=>x!==null),ends=stats.map(p=>dayNumber(p.last)).filter((x):x is number=>x!==null),first=starts.length?Math.min(...starts):0,last=ends.length?Math.max(...ends):first,span=Math.max(1,last-first+1)
   const meta=Object.assign({},...detail?.projects.map(p=>p.task_meta??{})??[]) as Record<string,TaskMeta>
   const calendars=Object.fromEntries((detail?.projects??[]).map(p=>[p.id,p.resources??[]]))
@@ -38,7 +38,7 @@ export default function PortfolioManager({projects,readOnly}:{projects:Project[]
       {tab==='list'&&<TaskRegister projects={detail.projects} tasks={detail.tasks} meta={meta}/>}
       {tab==='dashboard'&&<div className="portfolio-dashboard">{stats.map(p=>{
         const tasks=leafTasks(detail.tasks.filter(t=>t.project_id===p.id))
-        const stages=tasks.map(t=>boardStage(t,meta,p.status_date))
+        const stages=tasks.map(t=>boardStage(t,meta,p.status_date,p.progress_mode))
         return <article key={p.id} className="view-card"><Link href={'/projects/'+p.id}><h3>{p.name}</h3></Link>
           <p>状态日期 {p.status_date?.slice(0,10)||'未设置'} · 进度 {p.progress}%</p><progress max={100} value={p.progress}/>
           <div>{Object.entries(BOARD_STAGES).map(([k,v])=><span key={k}>{v} {stages.filter(s=>s===k).length}　</span>)}</div>
