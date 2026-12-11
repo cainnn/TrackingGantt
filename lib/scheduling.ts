@@ -3,6 +3,7 @@
  *
  * 所有后端 route 共用此模块，避免逻辑分叉。
  */
+import { subdayDependencyTasks } from './dependencyPrecision'
 import type { PoolClient } from 'pg'
 
 // ── 类型 ──────────────────────────────────────────────────────────────────
@@ -470,8 +471,14 @@ export async function snapTasksToDayLevel(
        )`,
     [projectId],
   )
+  if (res.rows.length === 0) return []
+  const links = await client.query('SELECT from_task_id, to_task_id, active, lag FROM dependencies WHERE project_id = $1', [projectId])
+  const hierarchy = links.rows.some(link => link.active !== false && link.lag % 1440 !== 0)
+    ? await client.query('SELECT id, parent_id, auto_schedule, inactive FROM tasks WHERE project_id = $1 AND NOT is_deleted', [projectId]) : null
+  const precise = subdayDependencyTasks(hierarchy?.rows ?? [], links.rows)
   const touched: string[] = []
   for (const r of res.rows) {
+    if (precise.has(r.id)) continue
     const sStr = toDateStr(r.start_date as string | Date | null)
     const eStr = toDateStr(r.end_date as string | Date | null)
     if (!sStr || !eStr) continue

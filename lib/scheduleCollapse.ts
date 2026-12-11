@@ -4,10 +4,10 @@ import { scheduleDurationMinutes } from './clientTaskEdit'
 import { runFullCascade, snapTaskUpdatesToDayLevel } from './clientScheduling'
 import { getNowYmdHm, getTodayYmd } from './statusDatePolicy'
 
-/** Shared tightening planner for removed links and explicitly confirmed save alignment. */
+/** Recalculate a changed link and its downstream chain, or align the selected plan. */
 export function planScheduleCollapse(
   tasks: Task[], dependencies: Dependency[],
-  reason: { removedDependencies: Dependency[] } | { alignUnlinked: true } | { repairDependencies: true },
+  reason: { removedDependencies: Dependency[] } | { changedDependency: Dependency } | { alignUnlinked: true } | { repairDependencies: true },
   options: { isMinute?: boolean; anchorDate?: string } = {},
 ) {
   const byId = new Map(tasks.filter(t => !t.is_deleted).map(t => [t.id, t]))
@@ -44,14 +44,16 @@ export function planScheduleCollapse(
   const anchor = toDateTimeStr(options.anchorDate ?? (options.isMinute ? `${getNowYmdHm()}:00` : `${getTodayYmd()}T00:00:00`))
   if (!anchor) throw new Error('无效的排程对齐日期')
   const repairDependencies = 'repairDependencies' in reason
-  const lostIncoming = new Set('removedDependencies' in reason
+  const startingTasks = new Set('changedDependency' in reason
+    ? [reason.changedDependency].filter(effective).map(d => d.to_task_id)
+    : 'removedDependencies' in reason
     ? reason.removedDependencies.filter(effective).map(d => d.to_task_id)
     : [...byId.values()].filter(t => hasIncoming.has(t.id) === repairDependencies && !summaries.has(t.id) && !inactive(t.id) && t.auto_schedule !== false
       && (!t.constraint_type || ['asap', 'none'].includes(t.constraint_type))
       && (repairDependencies || toDateTimeStr(t.start_date)! > anchor) && scheduleDurationMinutes(t.start_date, t.end_date, !!options.isMinute) != null
       && scheduleDurationMinutes(t.start_date, t.end_date, !!options.isMinute)! >= 0).map(t => t.id))
   const affected = new Set<string>()
-  const queue = [...lostIncoming]
+  const queue = [...startingTasks]
   for (let index = 0; index < queue.length; index++) {
     const id = queue[index]
     const task = byId.get(id)
@@ -62,7 +64,7 @@ export function planScheduleCollapse(
     queue.push(...(successors.get(id) ?? []))
   }
   let finalTasks = tasks.map(task => {
-    if (!affected.has(task.id) || !lostIncoming.has(task.id) || hasIncoming.has(task.id) || summaries.has(task.id)
+    if (!affected.has(task.id) || !startingTasks.has(task.id) || hasIncoming.has(task.id) || summaries.has(task.id)
       || !task.start_date || !task.end_date || toDateTimeStr(task.start_date)! <= anchor) return task
     // Unlinked future work can start at the anchor; never postpone an existing start.
     const duration = task.is_milestone ? 0 : Math.max(0, scheduleDurationMinutes(task.start_date, task.end_date, !!options.isMinute) ?? 0)
@@ -73,7 +75,7 @@ export function planScheduleCollapse(
   for (let pass = 0; pass < affected.size; pass++) {
     const cascade = runFullCascade(finalTasks.map(t => affected.has(t.id) ? t : { ...t, auto_schedule: false }), dependencies, options)
       .filter(t => affected.has(t.id))
-    const updates = new Map((options.isMinute ? cascade : snapTaskUpdatesToDayLevel(cascade)).map(t => [t.id, t]))
+    const updates = new Map((options.isMinute ? cascade : snapTaskUpdatesToDayLevel(cascade, finalTasks, dependencies)).map(t => [t.id, t]))
     if (!updates.size) break
     finalTasks = finalTasks.map(t => updates.get(t.id) ?? t)
   }
@@ -81,5 +83,5 @@ export function planScheduleCollapse(
   finalTasks = finalTasks.map((task, index) => fields.every(field => (task[field] ?? null) === (tasks[index][field] ?? null)) ? tasks[index] : task)
   const updatedTasks = finalTasks.filter((t, index) => t !== tasks[index])
   return { tasks: finalTasks, updatedTasks, anchor,
-    directTaskIds: updatedTasks.filter(t => lostIncoming.has(t.id) && hasIncoming.has(t.id) === repairDependencies && !summaries.has(t.id)).map(t => t.id) }
+    directTaskIds: updatedTasks.filter(t => startingTasks.has(t.id) && hasIncoming.has(t.id) === repairDependencies && !summaries.has(t.id)).map(t => t.id) }
 }

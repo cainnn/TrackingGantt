@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
+import { planScheduleCollapse } from '@/lib/scheduleCollapse'
+import DependencyLagDialog from './DependencyLagDialog'
 import ReactDOM from 'react-dom'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import {
@@ -446,6 +448,8 @@ export default function GanttChart({
     const timer = setTimeout(() => setTooltipTask(hoveredBar), 450)
     return () => clearTimeout(timer)
   }, [hoveredBar])
+  const [editingDepId, setEditingDepId] = useState<string | null>(null)
+  const editingDep = editingDepId ? deps.find(dep => dep.id === editingDepId) : undefined
   const [selectedDep, setSelectedDep] = useState<string|null>(null)
 
   // ── Dependency line drag (调整 lag) ────────────────────────────────────
@@ -792,10 +796,10 @@ export default function GanttChart({
     return dateToX(new Date(Math.round((minTs + maxTs) / 2)))
   }, [tasks, dateToX])
   const depLagToInput = useCallback((lag: number | null | undefined) => (
-    isMinute ? (lag ?? 0) : Math.round((lag ?? 0) / 1440)
+    isMinute ? (lag ?? 0) : Number(((lag ?? 0) / 1440).toFixed(6))
   ), [isMinute])
   const depLagFromInput = useCallback((lag: number) => (
-    isMinute ? lag : lag * 1440
+    isMinute ? lag : Math.round(lag * 1440)
   ), [isMinute])
 
   // ── 更新任务日期范围缓存 + 缩放居中 ────────────────────────────────────
@@ -1600,9 +1604,8 @@ export default function GanttChart({
       if (depDrag) {
         const dx = svgX - depDrag.startX
         const rawMinutes = dx * 1440 / colW
-        const deltaLag = isMinute
-          ? Math.round(rawMinutes / SNAP_MIN) * SNAP_MIN
-          : Math.round(dx / colW) * 1440
+        const step = isMinute ? SNAP_MIN : dragStep
+        const deltaLag = Math.round(rawMinutes / step) * step
         if (!depDrag.dragging && Math.abs(dx) > 3) {
           setDepDrag(prev => prev ? { ...prev, dragging: true, deltaLag } : null)
         } else if (depDrag.dragging && deltaLag !== depDrag.deltaLag) {
@@ -1788,7 +1791,7 @@ export default function GanttChart({
 
     const nextTasks = tasks.map(t => t.id === updated.id ? updated : t)
     const cascadedRaw = runFullCascade(nextTasks, deps, { isMinute }).filter(t => t.id !== updated.id)
-    const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw)
+    const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
     dispatch(labelDraftStep({ label: '修改任务单元格', directTaskIds: [orig.id] }))
     dispatch(updateTasks([updated, ...cascaded]))
     dispatch(markDirty([orig.id, ...cascaded.map(t => t.id)]))
@@ -1808,7 +1811,7 @@ export default function GanttChart({
     const isConstraintChange = 'constraint_type' in patch || 'constraint_date' in patch
     const nextTasks = tasks.map(x => x.id === taskId ? updated : x)
     const cascadedRaw = isConstraintChange ? runFullCascade(nextTasks, deps, { isMinute }) : []
-    const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw)
+    const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
     const merged = new Map<string, Task>([[updated.id, updated]])
     for (const c of cascaded) merged.set(c.id, c)
     const updates = Array.from(merged.values())
@@ -1885,7 +1888,7 @@ export default function GanttChart({
       baseTasks = baseTasks.map(t => merged.get(t.id) ?? t)
     }
     const cascaded = runFullCascade(baseTasks, nextDeps, { isMinute })
-    const normalizedCascaded = isMinute ? cascaded : snapTaskUpdatesToDayLevel(cascaded)
+    const normalizedCascaded = isMinute ? cascaded : snapTaskUpdatesToDayLevel(cascaded, baseTasks, nextDeps)
     for (const t of normalizedCascaded) merged.set(t.id, t)
     if (merged.size > 0) {
       const list = Array.from(merged.values())
@@ -1911,17 +1914,25 @@ export default function GanttChart({
 
   // ── Change dependency lag ───────────────────────────────────────────────
   const handleDepLagChange = useCallback(async (depId: string, newLag: number) => {
+    const dep = deps.find(d => d.id === depId)
+    if (readOnly || viewSnapshot || !dep || (dep.lag ?? 0) === newLag) return
+    const changedDependency = { ...dep, lag: newLag }
+    const nextDeps = deps.map(d => d.id === depId ? changedDependency : d)
+    const { updatedTasks } = planScheduleCollapse(tasks, nextDeps, { changedDependency }, { isMinute })
     dispatch(labelDraftStep({ label: '修改依赖间隔', directTaskIds: [] }))
     dispatch(updateDependency({ id: depId, lag: newLag }))
-    const nextDeps = deps.map(d => d.id === depId ? { ...d, lag: newLag } : d)
-    recascade(nextDeps)
-  }, [dispatch, deps, recascade])
+    if (updatedTasks.length) {
+      dispatch(updateTasks(updatedTasks))
+      dispatch(markDirty(updatedTasks.map(t => t.id)))
+    }
+  }, [dispatch, deps, tasks, isMinute, readOnly, viewSnapshot])
   // 同步 ref，供全局 mouseup 使用
   handleDepLagChangeRef.current = handleDepLagChange
 
   // ── 开始拖拽依赖线 (调整 lag) ─────────────────────────────────────────
   const onDepLineMouseDown = useCallback((e: React.MouseEvent, dep: Dependency, midX: number, midY: number) => {
-    if (readOnly) return
+    if (readOnly || viewSnapshot) return
+    depDragJustEndedRef.current = false
     // 仅响应左键：避免右键/中键被 preventDefault 吞掉 contextmenu
     if (e.button !== 0) return
     e.stopPropagation()
@@ -1935,7 +1946,7 @@ export default function GanttChart({
       labelY: midY,
       dragging: false,
     })
-  }, [readOnly, getSvgX])
+  }, [readOnly, viewSnapshot, getSvgX])
 
   // ── Change dependency type ──────────────────────────────────────────────
   const handleDepTypeChange = useCallback(async (depId: string, newType: number) => {
@@ -2076,15 +2087,16 @@ export default function GanttChart({
   // ── Delete selected dependency ──────────────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (leftRef.current?.closest('[inert]')) return
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedDep && document.activeElement?.tagName !== 'INPUT') {
+      if (editingDep || readOnly || viewSnapshot || leftRef.current?.closest('[inert]')) return
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedDep && !document.activeElement?.closest('input, textarea, select, [contenteditable=true], [role=dialog], dialog')) {
+        e.preventDefault()
         removeDependenciesAndCollapse([selectedDep])
         setSelectedDep(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedDep, removeDependenciesAndCollapse])
+  }, [selectedDep, editingDep, readOnly, viewSnapshot, removeDependenciesAndCollapse])
 
   // ── Context menu: add task helper（本地新建，保存版本时入库）────────────
   const addTask = useCallback((
@@ -2257,7 +2269,7 @@ export default function GanttChart({
     const updated = { ...t, ...defaultTaskSchedule(t.start_date, isMinute, toMilestone), is_milestone: toMilestone, percent_done: toMilestone ? 100 : t.percent_done }
     const cascaded = runFullCascade(tasks.map(task => task.id === taskId ? updated : task), deps, { isMinute })
     const merged = new Map([[taskId, updated], ...cascaded.map(task => [task.id, task] as const)])
-    const updates = isMinute ? [...merged.values()] : snapTaskUpdatesToDayLevel([...merged.values()])
+    const updates = isMinute ? [...merged.values()] : snapTaskUpdatesToDayLevel([...merged.values()], tasks, deps)
     dispatch(updateTasks(updates))
     dispatch(markDirty(updates.map(task => task.id)))
   }, [dispatch, tasks, deps, isMinute])
@@ -3332,7 +3344,7 @@ export default function GanttChart({
                        onClick={e => { e.stopPropagation(); setSelectedCell({ taskId: t.id, col: 'lag' }) }}
                        onDoubleClick={e => {
                          e.stopPropagation()
-                         if (row.hasChildren || incomingDeps.length === 0) return
+                         if (readOnly || viewSnapshot || row.hasChildren || incomingDeps.length === 0) return
                          setActiveEditor({ taskId: t.id, col: 'lag' })
                        }}>
                     {row.hasChildren || incomingDeps.length === 0 ? (
@@ -3344,7 +3356,7 @@ export default function GanttChart({
                         onClick={e => e.stopPropagation()}
                         onBlur={e => {
                           if (cancelEditorRef.current) { setActiveEditor(null); return }
-                          const v = depLagFromInput(parseInt(e.target.value, 10) || 0)
+                          const v = depLagFromInput(Number(e.target.value) || 0)
                           if (v !== (incomingDeps[0].lag ?? 0)) handleDepLagChange(incomingDeps[0].id, v)
                           setActiveEditor(null)
                         }}
@@ -3984,7 +3996,15 @@ export default function GanttChart({
             return (
               <g key={dep.id} data-dependency-id={dep.id} data-trace-edge={traced ? 'true' : undefined}>
                 <path d={d} stroke="transparent" strokeWidth={10} fill="none"
-                      style={{ cursor: readOnly ? 'pointer' : 'ew-resize' }}
+                      role="button" tabIndex={0} aria-haspopup="dialog"
+                      aria-label={`设置依赖：${taskById.get(dep.from_task_id)?.name} → ${taskById.get(dep.to_task_id)?.name}`}
+                      style={{ cursor: 'pointer' }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault(); e.stopPropagation()
+                          setSelectedDep(dep.id); setEditingDepId(dep.id)
+                        }
+                      }}
                       onClick={e=>{
                         e.stopPropagation()
                         // 若刚完成拖拽则不触发选中切换
@@ -3992,7 +4012,8 @@ export default function GanttChart({
                           depDragJustEndedRef.current = false
                           return
                         }
-                        setSelectedDep(isSel?null:dep.id)
+                        e.currentTarget.focus({ preventScroll: true })
+                        setSelectedDep(dep.id); setEditingDepId(dep.id)
                       }}
                       onMouseDown={e=>onDepLineMouseDown(e, dep, midPtX, midPtY)} />
                 <path d={d}
@@ -4001,41 +4022,7 @@ export default function GanttChart({
                       strokeDasharray={isDragTarget ? '5 3' : undefined}
                       fill="none" markerEnd={`url(#dep-arrow${traced ? '-trace' : isDragTarget || isSel || (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '-sel' : ''})`}
                       style={{ pointerEvents:'none' }} />
-                {isSel && (() => {
-                  const mx = (x1+x2)/2, my = (y1+y2)/2
-                  const lag = dep.lag ?? 0
-                  const lagLabel = `延迟 ${fmtMinDur(lag, { signed: true, dayOnly: !isMinute })}`
-                  const badgeW = Math.max(72, lagLabel.length * 8 + 12)
-                  const badgeH = 20
-                  const bx = mx - badgeW / 2
-                  const by = my - 28
-                  return (
-                    <>
-                      {/* 延迟标签（只读展示，点击不触发删除） */}
-                      <g style={{ pointerEvents:'none' }}>
-                        <rect x={bx} y={by} width={badgeW} height={badgeH} rx={4}
-                              fill="#1e40af" opacity={0.92} />
-                        <text x={mx} y={by + 14} textAnchor="middle"
-                              fontSize={11} fill="white" fontWeight="bold">
-                          {lagLabel}
-                        </text>
-                      </g>
-                      {/* 删除按钮 */}
-                      <g style={{ cursor:'pointer' }}
-                         onClick={e=>{
-                           e.stopPropagation()
-                           removeDependenciesAndCollapse([dep.id])
-                           setSelectedDep(null)
-                         }}>
-                        <circle cx={mx} cy={my} r={9} fill="#ef4444" />
-                        <text x={mx} y={my+4} textAnchor="middle" fontSize={12}
-                              fill="white" fontWeight="bold" style={{ pointerEvents:'none' }}>
-                          ×
-                        </text>
-                      </g>
-                    </>
-                  )
-                })()}
+
               </g>
             )
           })}
@@ -4222,7 +4209,7 @@ export default function GanttChart({
           {/* 依赖线拖拽中的 lag 提示 */}
           {depDrag && depDrag.dragging && (() => {
             const newLag = depDrag.startLag + depDrag.deltaLag
-            const label = `延迟 ${fmtMinDur(newLag, { signed: true, dayOnly: !isMinute })}`
+            const label = `延迟 ${fmtMinDur(newLag, { signed: true, dayOnly: !isMinute && newLag % 1440 === 0 })}`
             const badgeW = Math.max(72, label.length * 9)
             const bx = depDrag.labelX - badgeW/2
             const by = depDrag.labelY - 28
@@ -4379,6 +4366,12 @@ export default function GanttChart({
         }
         return <TaskContextMenu key={tid+':'+ctxMenu.x+':'+ctxMenu.y} x={ctxMenu.x} y={ctxMenu.y} taskName={task.name} groups={groups} onClose={close}/>
       })()}
+      {editingDep && <DependencyLagDialog key={editingDep.id+':'+(editingDep.lag ?? 0)}
+        lag={editingDep.lag ?? 0} readOnly={readOnly || !!viewSnapshot}
+        link={`${taskById.get(editingDep.from_task_id)?.name}（${(editingDep.type ?? 2) & 2 ? '完成' : '开始'}） → ${taskById.get(editingDep.to_task_id)?.name}（${(editingDep.type ?? 2) & 1 ? '完成' : '开始'}）`}
+        onClose={() => setEditingDepId(null)}
+        onSave={minutes => { void handleDepLagChange(editingDep.id, minutes); setEditingDepId(null) }}
+        onRemove={() => { removeDependenciesAndCollapse([editingDep.id]); setSelectedDep(null); setEditingDepId(null) }} />}
       {detailTask&&<TaskCustomFieldsPanel task={detailTask} fields={taskCustomFields(detailTask,viewSnapshot?.customFields??currentProject?.custom_fields)} onClose={()=>setDetailTask(null)}/>}
 
       {/* ── 延期原因 popover (portal) ────────────────────────────────── */}

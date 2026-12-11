@@ -1,0 +1,21 @@
+.dependency-lag-dialog { position: fixed; inset: 0; margin: auto; width: min(438px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border: 0; border-radius: 6px; padding: 0; background: white; color: #242a2d; box-shadow: 0 10px 35px #12212b33; }
+.dependency-lag-dialog::backdrop { background: rgb(31 39 46 / 16%); }
+.dependency-lag-dialog header,.dependency-lag-dialog footer,.dependency-lag-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dependency-lag-dialog header { padding: 22px 26px 0; }
+.dependency-lag-dialog h2 { font-size: 16px; font-weight: 650; }
+.dependency-lag-dialog button { cursor: pointer; }
+.dependency-lag-dialog header button { font-size: 24px; line-height: 1; color: #788086; padding: 2px 4px; }
+.dependency-lag-link,.dependency-lag-hint { font-size: 12px; color: #68747d; overflow-wrap: anywhere; }
+.dependency-lag-link { margin: 5px 30px 0; }
+.dependency-lag-row { margin: 20px 30px 0; flex-wrap: wrap; font-size: 14px; }
+.dependency-lag-stepper { display: inline-flex; align-items: stretch; border: 1px solid #b4bec4; height: 36px; }
+.dependency-lag-stepper:focus-within { border-color: #d79a24; outline: 1px solid #d79a24; }
+.dependency-lag-stepper button { width: 28px; font-size: 16px; }
+.dependency-lag-stepper input { width: 76px; text-align: center; outline: none; appearance: textfield; }
+.dependency-lag-stepper input::-webkit-inner-spin-button,.dependency-lag-stepper input::-webkit-outer-spin-button { appearance: none; }
+.dependency-lag-hint { margin: 7px 30px 19px; }
+.dependency-lag-dialog footer { border-top: 1px solid #d9dddf; padding: 16px 30px; }
+.dependency-lag-dialog footer button { border-radius: 4px; color: white; padding: 7px 18px; font-size: 14px; font-weight: 600; }
+.dependency-lag-save { margin-left: auto; background: #1765b5; }
+.dependency-lag-delete { background: #ce343b; }
+.dependency-lag-dialog button:disabled { opacity: .5; cursor: default; }

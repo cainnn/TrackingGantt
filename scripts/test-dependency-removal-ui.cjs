@@ -60,7 +60,64 @@ async function main() {
     // Imported/legacy plans can retain links on summaries. Establish links before hierarchy.
     await api(`/tasks/${project.id}`,'PUT',fixture);
     await api(`/projects/${project.id}/view-preferences`,'PUT',{revision:0,views:[],currentView:{id:'current',columnLayoutVersion:1,name:'删除依赖验收',search:'',columns:['start','end','duration','pred'],colW:minute?480:28,critical:false,indicators:{deadlineDate:true,constraintDate:true},chart:{expanded:{[ids.p]:true,[ids.q]:true},filters:{},sortCol:null,sortDir:null,widths:{},nameWidth:160,panelWidth:800,panelCollapsed:false,rightCollapsed:false,centerTime:new Date(`${at(2)}+08:00`).getTime(),scrollTop:0}}});
-    const before=await readPlan(project.id);await open(project);
+    await open(project);
+    const depSelector=`[data-dependency-id="${links['c-d'].id}"]`;
+    const dialog='dialog.dependency-lag-dialog[open]', interval=dialog+' input';
+    const openLag=async()=>{await click(depSelector+' path');await page.waitForSelector(interval)};
+    async function enterHours(value){
+      await page.click(interval,{clickCount:3});await page.keyboard.press('Backspace');
+      if(value)await page.type(interval,value);
+    }
+    await openLag();
+    assert.ok(await page.$eval(interval,e=>document.activeElement===e));
+    await page.click(dialog+' [aria-label="增加一小时"]');
+    assert.equal(await page.$eval(interval,e=>e.value),'1');
+    await page.keyboard.press('Escape');await page.waitForSelector(dialog,{hidden:true});
+    await openLag();assert.equal(await page.$eval(interval,e=>e.value),'0');
+    await enterHours('');assert.ok(await page.$eval(dialog+' [type=submit]',e=>e.disabled));
+    await enterHours('1.5');await page.keyboard.press('Enter');await frame();
+    await button('撤销');await openLag();assert.equal(await page.$eval(interval,e=>e.value),'0');
+    await page.keyboard.press('Escape');await button('重做');await save();await open(project);
+    async function checkSavedHours(lag){
+      const plan=await readPlan(project.id);
+      assert.equal(plan.dependencies.find(d=>d.id===links['c-d'].id).lag,lag);
+      for(const [key,offset] of [['d',3],['p',3],['e',4],['q',4],['f',5]]){
+        const expected=new Date(Date.parse(at(offset)+'Z')+lag*60000).toISOString().slice(0,16);
+        assert.equal(plan.tasks.find(t=>t.id===ids[key]).start_date.slice(0,16),expected,key+' follows signed lag');
+      }
+      assert.equal(plan.tasks.find(t=>t.id===ids.m).start_date.slice(0,16),at(3).slice(0,16));
+    }
+    await checkSavedHours(90);
+    if (!minute) {
+      const username='lag_view_'+randomUUID().slice(0,8), password=randomUUID();
+      const user=await api('/users','POST',{username, email:username+'@example.invalid', password, role:'view'});
+      const context = await browser.createBrowserContext();
+      try {
+        const viewer = await context.newPage();
+        await viewer.setViewport({width:1100,height:720});
+        await api('/users/projects','POST',{userId:user.id,projectId:project.id});
+        const session=await api('/auth/login','POST',{login:username,password});
+        await viewer.setCookie({name:'token',value:session.token,url:base});
+        await viewer.goto(base+'/projects/'+project.id);
+        // C → M remains visible when summary rows are collapsed.
+        const hit = '[data-dependency-id="'+links['c-m'].id+'"] path[role=button]';
+        await viewer.waitForSelector(hit);
+        await viewer.$eval(hit,el=>el.focus());await viewer.keyboard.press('Enter');
+        await viewer.waitForSelector(dialog);
+        assert.ok(await viewer.$eval(interval,el=>el.readOnly));
+        assert.equal(await viewer.$(dialog+' .dependency-lag-delete'), null);
+        assert.equal(await viewer.$(dialog+' [type=submit]'), null);
+        await viewer.keyboard.press('Escape');
+      } finally { await context.close(); await api('/users','DELETE',{userId:user.id}); }
+    }
+    await openLag();assert.equal(await page.$eval(interval,e=>e.value),'1.5');
+    await page.click(dialog+' [aria-label="减少一小时"]');await page.click(dialog+' [aria-label="减少一小时"]');
+    assert.equal(await page.$eval(interval,e=>e.value),'-0.5');
+    await page.click(dialog+' [type=submit]');await save();await open(project);await checkSavedHours(-30);
+    await openLag();await enterHours('0');await page.click(dialog+' [type=submit]');await save();await open(project);
+    const before=await readPlan(project.id);
+    console.log('PASS',precision,'fractional lead/lag, summary chains, input validation, undo/redo, cancellation, persistence');
+
     async function collapsed(offset=2){for(const [key,n] of [['d',offset],['p',offset],['e',offset+1],['q',offset+1],['f',offset+2],['m',3],['n',4]]) assert.ok((await txt(cell(ids[key],'start'))).includes(display(n)),`${key}: ${await txt(cell(ids[key],'start'))} expected ${display(n)}`);}
     async function undo(){await button('撤销');assert.ok((await txt(cell(ids.d,'start'))).includes(display(3)));assert.deepEqual(await readPlan(project.id),before);}
     await removeInModal(ids.d,'前置','C');await modalButton('通用');assert.ok((await txt(modal)).includes(at(2).slice(0,minute?16:10).replace('T',' ')) || (await txt(modal)).includes(at(2).slice(0,10)));await modalButton('取消');await collapsed();await undo();
@@ -69,9 +126,9 @@ async function main() {
     await page.$eval('[data-dependency-picker]',el=>[...el.querySelectorAll('[role=option]')].find(b=>b.querySelector('[title="C"]')).click());await button('关闭前置任务选择');await collapsed();await undo();
     await page.$eval(cell(ids.d),el=>{const r=el.getBoundingClientRect();el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.x+30,clientY:r.y+20}));});await button('删除依赖关系');
     await page.$eval('[data-task-context-menu]',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.includes('C → D')).click());await frame();await collapsed();await undo();
-    const depSelector=`[data-dependency-id="${links['c-d'].id}"]`;
-    await click(`${depSelector} path`);await page.evaluate(()=>{document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));});await frame();await collapsed();await undo();
-    await click(`${depSelector} path`);await click(`${depSelector} circle`);await collapsed();
+    await openLag();await page.keyboard.press('Escape');
+    await page.keyboard.press('Delete');await frame();await collapsed();await undo();
+    await openLag();await page.click(dialog+' .dependency-lag-delete');await collapsed();
     await button('更多工具');
     await page.click('.workspace-analysis-menu summary');
     await button('变更跟踪');assert.match(await txt(`[data-impact-task="${ids.d}"]`),/移除任务依赖/);assert.match(await txt(`[data-impact-task="${ids.f}"]`),/自动级联/);

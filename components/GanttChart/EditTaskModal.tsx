@@ -152,7 +152,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     const lags: Record<string, number> = {}
     const acts: Record<string, boolean> = {}
     for (const d of deps.filter(dd => dd.to_task_id === taskId || dd.from_task_id === taskId)) {
-      lags[d.id] = isMinute ? (d.lag ?? 0) : Math.round((d.lag ?? 0) / 1440)
+      lags[d.id] = isMinute ? (d.lag ?? 0) : Number(((d.lag ?? 0) / 1440).toFixed(6))
       acts[d.id] = d.active ?? true
     }
     setLagEdits(lags)
@@ -242,7 +242,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
       allChanged.push(...merged.values())
     }
     if (allChanged.length > 0) {
-      const normalized = isMinute ? allChanged : snapTaskUpdatesToDayLevel(allChanged)
+      const normalized = isMinute ? allChanged : snapTaskUpdatesToDayLevel(allChanged, baseTasks, nextDeps)
       dispatch(updateTasks(normalized))
       dispatch(markDirty(normalized.map(t => t.id)))
       const me = normalized.find(t => t.id === taskId)
@@ -450,8 +450,10 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
       setFormError(isMinute ? '工期必须是非负整数分钟' : '工期必须是非负整数天')
       return
     }
-    const normalizedStart = normalizeScheduleDate(startDate, isMinute)
-    const normalizedEnd = isMilestone ? normalizedStart : normalizeScheduleDate(endDate, isMinute)
+    const dateFromInput = (input: string, original: string | null) =>
+      input === original?.slice(0, dtSlice) ? original : normalizeScheduleDate(input, isMinute)
+    const normalizedStart = dateFromInput(startDate, task.start_date)
+    const normalizedEnd = isMilestone ? normalizedStart : dateFromInput(endDate, task.end_date)
     if (normalizedStart && normalizedEnd && normalizedStart > normalizedEnd) {
       setFormError('开始日期不能晚于结束日期')
       return
@@ -484,7 +486,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     let depsChanged = false
     let nextDeps = deps
     for (const dep of allEditableDeps) {
-      const currentLagInput = isMinute ? (dep.lag ?? 0) : Math.round((dep.lag ?? 0) / 1440)
+      const currentLagInput = isMinute ? (dep.lag ?? 0) : Number(((dep.lag ?? 0) / 1440).toFixed(6))
       const newLag = Math.round((lagEdits[dep.id] ?? currentLagInput) * lagMul)
       const newActive = activeEdits[dep.id] ?? dep.active ?? true
       const lagChanged = newLag !== (dep.lag ?? 0)
@@ -499,7 +501,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     if (depsChanged) recascadeAndUpdate(nextDeps, nextTasks)
     else {
       const cascadedRaw = runFullCascade(nextTasks, deps, { isMinute })
-      const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw)
+      const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
       if (cascaded.length > 0) {
         dispatch(updateTasks(cascaded))
         dispatch(markDirty(cascaded.map(t => t.id)))
@@ -609,7 +611,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                       </div>
                       <div className="px-2 py-1 flex items-center gap-1" onClick={e => e.stopPropagation()}>
                         <input type="number"
-                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) : Math.round((dep.lag ?? 0) / 1440))}
+                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
                           onChange={e => setLagEdits(prev => ({ ...prev, [dep.id]: Number(e.target.value) || 0 }))}
                           className="w-12 border border-gray-300 rounded px-1 py-0.5 text-xs text-center focus:outline-none focus:border-blue-400" />
                         <span className="text-[11px] text-gray-400">{lagLabel}</span>
@@ -678,7 +680,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                       </div>
                       <div className="px-2 py-1 flex items-center gap-1" onClick={e => e.stopPropagation()}>
                         <input type="number"
-                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) : Math.round((dep.lag ?? 0) / 1440))}
+                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
                           onChange={e => setLagEdits(prev => ({ ...prev, [dep.id]: Number(e.target.value) || 0 }))}
                           className="w-12 border border-gray-300 rounded px-1 py-0.5 text-xs text-center focus:outline-none focus:border-blue-400" />
                         <span className="text-[11px] text-gray-400">{lagLabel}</span>

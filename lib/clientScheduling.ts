@@ -7,6 +7,7 @@
  */
 import type { Task, Dependency } from '@/types'
 import { toDateTimeStr, addMinutesStr, diffMinutesStr } from './clientTime'
+import { subdayDependencyTasks } from './dependencyPrecision'
 import { scheduleDurationMinutes } from './clientTaskEdit'
 
 // 调度内部使用分钟级时间戳；保留旧函数名以减少改动面，但语义改为分钟。
@@ -132,8 +133,10 @@ export function findUpperConstraintViolations(tasks: Task[]): UpperConstraintVio
     .filter((v): v is UpperConstraintViolation => v !== null)
 }
 
-export function snapTaskUpdatesToDayLevel(tasks: Task[]): Task[] {
+export function snapTaskUpdatesToDayLevel(tasks: Task[], plan: Task[] = tasks, dependencies: Dependency[] = []): Task[] {
+  const precise = subdayDependencyTasks(plan, dependencies)
   return tasks.map(task => {
+    if (precise.has(task.id)) return task
     const start = toTimeStr(task.start_date)
     const end = toTimeStr(task.end_date)
     if (!start || !end) return task
@@ -255,6 +258,7 @@ export function runFullCascade(
   opts: { isMinute?: boolean } = {},
 ): Task[] {
   if (allTasks.length === 0) return []
+  const precise = opts.isMinute === false ? subdayDependencyTasks(allTasks, deps) : null
   // dependencies.lag is stored in minutes for both day-level and minute-level projects.
   const toScheduleLag = (lag: number | null | undefined): number => lag ?? 0
 
@@ -335,7 +339,7 @@ export function runFullCascade(
 
       // Explicit day projects use calendar duration. Repeated FF/SF passes
       // across a daylight-saving boundary must not keep growing the duration.
-      const dur = Math.max(0, scheduleDurationMinutes(to.start_date, to.end_date, opts.isMinute !== false) ?? 0)
+      const dur = Math.max(0, scheduleDurationMinutes(to.start_date, to.end_date, opts.isMinute !== false || !!precise?.has(toId)) ?? 0)
 
       let maxRequired: string | null = null
       for (const dep of toDepList) {
