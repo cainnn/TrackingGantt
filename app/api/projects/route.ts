@@ -1,4 +1,4 @@
-import { getAccessibleProject } from '@/lib/projectAccess'
+import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
@@ -15,8 +15,9 @@ export async function GET(req: NextRequest) {
     const menu=await pool.query(`SELECT p.id,p.name,p.health_status FROM projects p WHERE ${access.sql} ORDER BY p.name,p.id`,access.values)
     return NextResponse.json(success(menu.rows))
   }
+  const mode = projectAccessModeSql(auth.value, access.values.length + 1)
   const projectsResult = await pool.query(
-    `SELECT p.* FROM projects p WHERE ${access.sql} ORDER BY p.created_at DESC`, access.values,
+    `SELECT p.*, ${mode.sql} FROM projects p WHERE ${access.sql} ORDER BY p.created_at DESC`, [...access.values, ...mode.values],
   )
 
   // 为每个项目计算进度和预计完成时间

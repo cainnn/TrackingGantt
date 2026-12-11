@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useAppDispatch } from '@/store/hooks'
-import ProjectHealthSelect from './ProjectHealthSelect'
+import ProjectCardHealth from './ProjectCardHealth'
+import type { ProjectHealth } from '@/lib/projectWorkspace'
 import { deleteProject, updateProject, setProjectHealth } from '@/store/slices/projectSlice'
 import { authFetch } from '@/lib/client/authFetch'
 import type { Project } from '@/types'
@@ -23,6 +24,29 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState(project.name)
   const [loading, setLoading] = useState(false)
+
+  async function changeHealth(health: ProjectHealth) {
+    setHealthSaving(true)
+    setHealthError('')
+    try {
+      const url = `/api/projects/${project.id}/workspace`
+      const before = await authFetch(url)
+      const initial = await before.json()
+      if (!before.ok || !initial.ok) throw new Error(initial.error ?? '无法读取项目状态')
+      const result = await authFetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'health', health, revision: initial.value.revision }),
+      })
+      const data = await result.json()
+      if (!result.ok || !data.ok) throw new Error(data.error ?? '保存状态失败')
+      dispatch(setProjectHealth({ projectId: project.id, health }))
+    } catch (error) {
+      setHealthError(error instanceof Error ? error.message : '保存状态失败')
+    } finally {
+      setHealthSaving(false)
+    }
+  }
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.preventDefault()
@@ -72,15 +96,6 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
   return (
     <div className={`project-card border rounded-lg p-4 hover:shadow-md transition-shadow bg-white ${selected ? 'border-blue-400 ring-1 ring-blue-200' : 'border-gray-200'}`}>
       <div className="flex items-start justify-between">
-        {canManage && onToggleSelect && (
-          <input
-            type="checkbox"
-            checked={!!selected}
-            onChange={onToggleSelect}
-            className="mt-1 mr-2 w-4 h-4 accent-blue-500 cursor-pointer flex-none"
-            title="选择此项目"
-          />
-        )}
         <div className="flex-1 min-w-0">
           {editing ? (
             <form onSubmit={handleSave} className="flex items-center gap-2 mb-2">
@@ -111,7 +126,7 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
           ) : (
             <div className="flex items-center gap-2 mb-2">
               <Link href={`/projects/${project.id}`} className="flex-1 min-w-0 flex items-center gap-1.5">
-                <h3 title={project.name} className="font-semibold text-gray-900 hover:text-blue-600 line-clamp-2">
+                <h3 className="font-semibold text-gray-900 hover:text-blue-600">
                   {project.name}
                 </h3>
                 {project.time_granularity === 'minute' && (
@@ -131,16 +146,6 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
               )}
             </div>
           )}
-          <div className="mb-3"><ProjectHealthSelect value={project.health_status} disabled={readOnly || healthSaving} onChange={async health => {
-            setHealthSaving(true); setHealthError('')
-            try {
-              const before = await authFetch(`/api/projects/${project.id}/workspace`); const initial = await before.json()
-              if (!before.ok || !initial.ok) throw new Error(initial.error ?? '无法读取项目状态')
-              const result = await authFetch(`/api/projects/${project.id}/workspace`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'health', health, revision: initial.value.revision }) }); const data = await result.json()
-              if (!result.ok || !data.ok) throw new Error(data.error ?? '保存状态失败')
-              dispatch(setProjectHealth({ projectId: project.id, health }))
-            } catch (e) { setHealthError((e as Error).message) } finally { setHealthSaving(false) }
-          }} />{healthError && <p role="alert" className="text-xs text-red-600">{healthError}</p>}</div>
           <div className="text-sm text-gray-500 space-y-2">
             <div className="flex items-center gap-1">
               <span className="text-gray-500">开始：</span>
@@ -185,6 +190,13 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
         </button>
         )}
       </div>
+      <ProjectCardHealth value={project.health_status} disabled={!!readOnly || project.project_access === 'view' || healthSaving} onChange={changeHealth} />
+      {healthError && <p role="alert" className="mt-1 text-xs text-red-600">{healthError}</p>}
+      {canManage && onToggleSelect && <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs text-gray-500">
+        <input type="checkbox" checked={!!selected} onChange={onToggleSelect}
+          aria-label={`选择「${project.name}」用于批量删除`} className="accent-blue-500" />
+        勾选以批量删除
+      </label>}
     </div>
   )
 }

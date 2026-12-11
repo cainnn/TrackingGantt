@@ -104,7 +104,16 @@ button.workspace-team { text-align:left; cursor:pointer; }
 .project-list-controls select { padding: 9px 12px; border: 1px solid #dde4ec; border-radius: 6px; background: white; font-size: 12px; }
 .project-list-controls > span { margin-left: auto; font-size: 12px; color: #8491a0; white-space: nowrap; }
 .project-card { padding: 22px 18px; border-color: #e1e7ee; box-shadow: 0 2px 4px #233c5603; }
-.project-card h3 { min-height: 46px; font-size: 14px; line-height: 23px; }
+.project-card h3 { overflow-wrap: anywhere; font-size: 14px; line-height: 23px; }
+.card-health { margin-top: 16px; border-top: 1px solid #e4eaf0; padding-top: 12px; }
+.card-health-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #64748b; }
+.card-health-trigger,.card-health-options button { display: inline-flex; align-items: center; gap: 6px; border-radius: 5px; padding: 5px 9px; font-size: 13px; }
+.card-health-trigger:enabled,.card-health-options button { cursor: pointer; }
+.card-health-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,112px),1fr)); gap: 3px; margin-top: 8px; padding: 5px; border: 1px solid #dce4ed; border-radius: 6px; }
+.card-health-options button { text-align: left; }
+.card-health-options button:hover,.card-health-options button[aria-pressed=true] { background: #edf3f9; }
+.card-health-options i { flex: none; width: 10px; height: 10px; border: 1px solid #0002; border-radius: 50%; }
+.card-health-options span { margin-left: auto; }
 .project-card .workspace-progress-track { margin-top: 12px; }
 .project-overview { flex: 1; overflow: auto; padding: 28px; background: #f8fafc; }
 .overview-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
