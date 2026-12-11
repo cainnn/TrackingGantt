@@ -2,7 +2,7 @@ import { getAccessibleProject } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite, requireAdministrator } from '@/lib/middleware'
+import { getAuthUser, requireProjectWrite, requireAdministrator } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { isPlanningStatus } from '@/lib/planningStatus'
 import { normalizeCustomFields, CustomFieldError } from '@/lib/taskCustomFields'
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function PUT(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = await requireProjectWrite(auth,(await params).id); if (writeBlock) return writeBlock
   const { id } = await params
 
   const body = await req.json()

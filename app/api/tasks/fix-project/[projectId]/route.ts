@@ -1,7 +1,7 @@
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { cascadeDependencies, updateSummaryTasksDates } from '@/lib/scheduling'
 
@@ -10,7 +10,7 @@ type Params = { params: Promise<{ projectId: string }> }
 export async function POST(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
 
   const { projectId } = await params
 

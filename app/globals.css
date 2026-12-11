@@ -263,7 +263,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .filter-date { margin-bottom: 20px; font-size: 12px; }
 .filter-date > span { display: block; margin-bottom: 9px; }
 .timeline-zoom { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; color: #475569; font-size: 13px; padding: 0 6px; white-space: nowrap; }
-.timeline-zoom button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; cursor: pointer; }
+.timeline-zoom button { border:1px solid #cbd5e1; background:#fff; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; cursor: pointer; }
 .timeline-zoom button:hover:enabled { background: #eaf3ff; color: #1764c0; }
 .timeline-zoom button:disabled { opacity: .35; cursor: default; }
 .timeline-zoom input { width: clamp(64px, 8vw, 115px); accent-color: #1764c0; }
@@ -371,3 +371,24 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .task-link-handle:hover circle { stroke: #c97900; fill: #fff1d2; }
 .task-link-preview { position: fixed; z-index: 65; pointer-events: none; max-width: 240px; background: white; border: 1px solid #d7dce1; border-radius: 4px; padding: 5px 8px; font-size: 12px; color: #374151; }
 .task-link-preview div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.team-panel { display:grid; gap:16px; align-content:start; min-width:0; padding:20px; color:#26384a; background:white; border:1px solid #dce3e9; border-radius:8px; overflow-x:auto }
+.team-panel h2,.invite-page h1 { font-weight:650; font-size:1.2rem }
+.team-panel h3 { font-weight:600 }
+.team-panel td small { display:block; color:#566a78 }
+.team-panel button,.team-panel select,.team-panel input:not([type=checkbox]),.team-panel textarea { border:1px solid #c7d2dc; border-radius:5px; background:white; padding:6px 10px }
+.team-panel button { color:#145b99; cursor:pointer }
+.team-panel button:disabled { opacity:.55; cursor:default }
+.seat-summary,.directory-tools,.team-editor form,.invite-page form { display:flex; align-items:end; flex-wrap:wrap; gap:12px }
+.seat-summary { align-items:center; padding:10px 14px; background:#f4f7fa }
+.seat-summary strong { margin-left:5px }
+.team-editor { position:relative; background:#f4f7fa; border-radius:6px; padding:16px 42px 16px 16px }
+.team-editor .editor-close { position:absolute; right:6px; top:6px }
+.team-editor form>label,.invite-page label { display:grid; gap:5px }
+.team-editor button[type=submit],.invite-page form button { color:white; background:#1969b4 }
+.team-editor textarea { min-width:min(260px,100%); min-height:64px }
+.team-editor fieldset label,.member-choices label { display:inline-flex; align-items:center; gap:5px; margin-right:10px }
+.member-choices { max-height:180px; overflow:auto }
+.invite-page { min-height:100dvh; display:grid; place-items:center; padding:1rem; background:#f3f6f9 }
+.invite-page .team-panel { width:min(420px,100%); padding:28px }
+.invite-page form { align-items:stretch; flex-direction:column }

@@ -56,3 +56,13 @@ export function requireAdministrator(auth: Result<JwtPayload>): NextResponse | n
   }
   return null
 }
+
+export async function requireProjectWrite(auth: Result<JwtPayload>, projectId: string) {
+  const denied = requireWrite(auth)
+  if (denied || !auth.ok) return denied
+  if (!isUuid(projectId)) return NextResponse.json(failure('项目不存在',404),{status:404})
+  if (auth.value.role === 'administrator' || auth.value.shareProjectId) return null
+  const grant = await pool.query('SELECT access_mode FROM project_memberships WHERE project_id=$1 AND user_id=$2',[projectId,auth.value.userId])
+  if (grant.rows[0]?.access_mode==='view') return NextResponse.json(failure('此项目仅授予查看权限',403),{status:403})
+  return null
+}

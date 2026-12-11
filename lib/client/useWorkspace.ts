@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { authFetch } from './authFetch'
 import { emptyWorkspace, type WorkspaceData, type ProjectHealth, type Resource, type TaskMeta } from '../projectWorkspace'
-export type WorkspacePatch = {action:'people';taskId:string;people:{userId:string;hours:number}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta } | { action: 'resources'; resources: Resource[] }
+export type WorkspacePatch = {action:'people';taskId:string;virtual?:{id:string;quantity:number}[];resourceRevision?:number;people:{userId:string;hours:number}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta } | { action: 'resources'; resources: Resource[] }
 export function useWorkspace(projectId: string, enabled: boolean) {
   const [data, setData] = useState<WorkspaceData>(emptyWorkspace)
   const [health, setHealth] = useState<ProjectHealth>('none')

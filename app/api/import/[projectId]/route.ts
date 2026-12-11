@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import { PoolClient } from 'pg'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import {
   cascadeDependencies,
@@ -349,7 +349,7 @@ async function importMerge(
 export async function POST(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
   const { projectId } = await params
 
   const owned = await getAccessibleProject(projectId, auth.value)

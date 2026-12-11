@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
 import { isProjectHealth, validateTaskMeta, validateResources } from '@/lib/projectWorkspace'
+
+import {saveTaskResources,withResourceNames} from '@/lib/server/taskResourceAssignments'
+import {InputError} from '@/lib/server/teamApi'
 
 const memberSql=`SELECT u.id,u.username,CASE WHEN u.role='administrator' THEN 'administrator' WHEN tm.role='viewer' THEN 'view' ELSE 'admin' END AS role
   FROM projects p JOIN team_members tm ON tm.team_id=p.team_id JOIN users u ON u.id=tm.user_id
@@ -19,13 +22,13 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (!project) return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 })
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
     const members = auth.value.shareProjectId ? [] : (await pool.query(memberSql+' ORDER BY u.username', [id])).rows
-    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta: state?.task_meta ?? {}, resources: state?.resources ?? [], health: project.health_status ?? 'none', members }))
+    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta: await withResourceNames(pool,id,state?.task_meta ?? {}), resources: state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
 }
 export async function PATCH(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
-  const block = requireWrite(auth); if (block) return block
+  const block = await requireProjectWrite(auth,(await params).id); if (block) return block
   if (auth.value.shareProjectId) return NextResponse.json(failure('分享会话不可修改工作区', 403), { status: 403 })
   const { id } = await params
   const body = await req.json().catch(() => null)
@@ -64,13 +67,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         await client.query('ROLLBACK')
         return NextResponse.json(failure('请选择已保存的叶子任务和本项目成员',409),{status:409})
       }
+      if(body.virtual!==undefined) await saveTaskResources(client,id,body.taskId,body.resourceRevision,body.virtual)
       current.task_meta[body.taskId]={...current.task_meta[body.taskId],people:body.people.map((p:{userId:string;hours:number})=>({userId:p.userId,username:allowed.get(p.userId),hours:p.hours}))}
     }
     if (body.action === 'health') await client.query('UPDATE projects SET health_status=$2 WHERE id=$1', [id, body.health])
     const updated = (await client.query(`UPDATE project_workspace SET revision=revision+1, task_meta=$2::jsonb, resources=$3::jsonb, updated_at=NOW() WHERE project_id=$1 RETURNING *`, [id, JSON.stringify(current.task_meta), JSON.stringify(resources ?? current.resources)])).rows[0]
     const health = (await client.query('SELECT health_status FROM projects WHERE id=$1', [id])).rows[0].health_status
+    const taskMeta=await withResourceNames(client,id,updated.task_meta)
     await client.query('COMMIT')
-    return NextResponse.json(success({ revision: updated.revision, taskMeta: updated.task_meta, resources: updated.resources, health }))
-  } catch (error) { await client.query('ROLLBACK').catch(() => {}); console.error('Save project workspace failed:', error); return NextResponse.json(failure('保存工作区失败，请重试', 500), { status: 500 }) }
+    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: updated.resources, health }))
+  } catch (error) { await client.query('ROLLBACK').catch(() => {}); if(error instanceof InputError)return NextResponse.json(failure(error.message,error.status),{status:error.status}); console.error('Save project workspace failed:', error); return NextResponse.json(failure('保存工作区失败，请重试', 500), { status: 500 }) }
   finally { client.release() }
 }

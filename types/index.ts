@@ -36,6 +36,7 @@ export interface TaskCustomField {
 export type TaskCustomValues = Record<string, string>
 
 export interface Project {
+  project_access?: 'view'|'edit'
   health_status?: import('../lib/projectWorkspace').ProjectHealth
   id: string
   user_id: string

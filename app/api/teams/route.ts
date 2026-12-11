@@ -29,7 +29,7 @@ export function POST(req:NextRequest) {
       return teamSession(db,req,user.userId,invite.team_id)
     }
     await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[user.teamId])
-    if (user.role!=='administrator') throw new InputError('仅超级管理员可管理团队人员',403)
+    if (user.role!=='administrator' && (data.action==='invite'||!['owner','manager'].includes(user.teamRole??''))) throw new InputError('仅超级管理员可管理团队人员',403)
     if (data.action==='invite') {
       if (!['member','viewer'].includes(data.role)) throw new InputError('邀请角色无效')
       const code=randomBytes(24).toString('base64url')
@@ -39,7 +39,7 @@ export function POST(req:NextRequest) {
     const target=id(data.user)
     if (target===user.userId) throw new InputError('请由其他所有者管理自己的角色')
     const old=(await db.query('SELECT m.role,u.role AS account_role FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 FOR UPDATE OF m',[user.teamId,target])).rows[0]
-    if (!old || old.account_role==='administrator') throw new InputError('无法管理该成员',403)
+    if (!old || old.account_role==='administrator' || (old.role==='owner' && user.role!=='administrator')) throw new InputError('无法管理该成员',403)
     if (data.action==='role') {
       if (!['member','viewer','manager'].includes(data.role)) throw new InputError('角色无效')
       await db.query('UPDATE team_members SET role=$3 WHERE team_id=$1 AND user_id=$2',[user.teamId,target,data.role])

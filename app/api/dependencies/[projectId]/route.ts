@@ -4,7 +4,7 @@ import { addLifecycle } from '@/lib/taskLifecycle'
 import { NextRequest, NextResponse } from 'next/server'
 import type { PoolClient } from 'pg'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { wouldCreateCycle, cascadeDependencies, updateSummaryTasksDates, snapTasksToDayLevel } from '@/lib/scheduling'
 import { planDependencyRemoval } from '@/lib/dependencyRemoval'
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     const auth = await getAuthUser(req)
     if (!auth.ok) return NextResponse.json(auth, { status: 401 })
-    const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+    const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
     const { projectId } = await params
 
     if (!(await hasProjectAccess(projectId, auth.value)))
@@ -180,7 +180,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 export async function PUT(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
   const { projectId } = await params
 
   if (!(await hasProjectAccess(projectId, auth.value)))
@@ -275,7 +275,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
   const { projectId } = await params
 
   if (!(await hasProjectAccess(projectId, auth.value)))

@@ -13,11 +13,11 @@ export function isProjectHealth(value: unknown): value is ProjectHealth { return
 export const BOARD_STAGES = { open: '待处理', in_progress: '进行中', done: '已完成', closed: '已关闭' } as const
 export type BoardStage = keyof typeof BOARD_STAGES
 export interface PersonAllocation { userId:string; username:string; hours:number }
-export interface TaskMeta { people?:PersonAllocation[]; stage?: BoardStage; effortHours?: number | null }
+export interface TaskMeta { virtualNames?:string[]; people?:PersonAllocation[]; stage?: BoardStage; effortHours?: number | null }
 export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
   return meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
 }
-export interface Resource { name: string; hoursPerDay: number }
+export interface Resource { workdays?:number[]; name: string; hoursPerDay: number }
 export interface WorkspaceData { revision: number; taskMeta: Record<string, TaskMeta>; resources: Resource[] }
 export const emptyWorkspace = (): WorkspaceData => ({ revision: 0, taskMeta: {}, resources: [] })
 export function validateTaskMeta(value: unknown): TaskMeta {
@@ -56,12 +56,12 @@ export function dayNumber(value: string | null | undefined): number | null {
   return Number.isFinite(result) ? Math.floor(result / 86400000) : null
 }
 export function dayString(day: number): string { return new Date(day * 86400000).toISOString().slice(0, 10) }
-export function workday(day: number): boolean { const d = new Date(day * 86400000).getUTCDay(); return d !== 0 && d !== 6 }
-export function workingDays(start: number, end: number): number {
+export function workday(day: number, calendar?:number[]): boolean { const d = new Date(day * 86400000).getUTCDay(); return calendar?calendar.includes(d):d !== 0 && d !== 6 }
+export function workingDays(start: number, end: number, calendar?:number[]): number {
   if (end < start) return 0
   const n = end - start + 1, weeks = Math.floor(n / 7)
-  let result = weeks * 5
-  for (let i = weeks * 7; i < n; i++) if (workday(start + i)) result++
+  let result = weeks * (calendar?.length??5)
+  for (let i = weeks * 7; i < n; i++) if (workday(start + i,calendar)) result++
   return result
 }
 // End at 00:00 is exclusive for duration tasks; milestones occupy their date.
@@ -86,14 +86,15 @@ export function workload(tasks: Task[], meta: Record<string, TaskMeta>, resource
   const names=[...new Set([...resources.map(r=>r.name),...spans.map(row=>row.name)])].sort((a,b)=>a.localeCompare(b,'zh-CN'))
   return names.map(name => ({ name, cells: Array.from({ length: days }, (_, i): LoadCell => {
     const day = start + i
-    const capacity = name === '未分配' || !workday(day) ? 0 : resources.find(r => r.name === name)?.hoursPerDay ?? 8
+    const resource=resources.find(r=>r.name===name)
+    const capacity = name === '未分配' || !workday(day,resource?.workdays) ? 0 : resource?.hoursPerDay ?? 8
     const assigned = spans.filter(({name: assignee, span}) => assignee === name && span && span.start <= day && span.end >= day)
     let hours = 0, missingEstimates = 0
     for (const { effort, span } of assigned) {
       if (effort == null) { missingEstimates++; continue }
-      const count = workingDays(span!.start, span!.end)
+      const count = workingDays(span!.start, span!.end,resource?.workdays)
       // Weekend-only work is shown on its scheduled days, with zero normal capacity.
-      if (count ? workday(day) : true) hours += effort / (count || span!.end - span!.start + 1)
+      if (count ? workday(day,resource?.workdays) : true) hours += effort / (count || span!.end - span!.start + 1)
     }
     return { taskIds: assigned.map(x => x.task.id), hours, missingEstimates, capacity }
   }) }))

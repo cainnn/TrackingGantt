@@ -48,7 +48,7 @@ export function POST(req:NextRequest) {
   return teamApi(req,async(db,user)=>{
     if (req.nextUrl.searchParams.has('upload')) {
       const project=id(req.nextUrl.searchParams.get('project'))
-      await projectScope(db,user,project)
+      await projectScope(db,user,project,true)
       const rawTask=req.nextUrl.searchParams.get('task')
       const task=rawTask?id(rawTask):null
       if(task && !(await db.query('SELECT 1 FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted FOR KEY SHARE',[task,project])).rowCount) throw new InputError('请选择该项目中的任务')

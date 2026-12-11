@@ -71,6 +71,7 @@ export default function WorkspaceShell({ children, section, username, administra
         {administrator && <Link href="/dashboard?view=users" aria-current={section === 'users' ? 'page' : undefined} onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('users')}:onLeave} title="超级管理中心"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><span className="sidebar-label">超级管理中心</span></Link>}
       </nav>
       <div className="workspace-sidebar-footer">
+        <Link className="workspace-logout" href="/dashboard?view=teams" onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('teams')}:onLeave} title="账户设置 · 团队与资源"><span aria-hidden="true">⚙</span><span className="sidebar-label">账户设置</span></Link>
         <div className="sidebar-label workspace-note"><strong>按状态日期跟踪进度</strong><p>在同一时间截面查看任务、进度与计划偏差。</p></div>
         {onLogout && <button type="button" className="workspace-logout" onClick={onLogout} title="退出登录"><span>↪</span><span className="sidebar-label">退出登录</span></button>}
       </div>

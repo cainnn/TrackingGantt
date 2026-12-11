@@ -2,7 +2,7 @@ import { hasProjectAccess } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import type { PoolClient } from 'pg'
 import pool from '@/lib/db'
-import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import type { TaskCustomField, TaskCustomValues } from '@/types'
@@ -117,7 +117,7 @@ async function upsertTaskShell(client: PoolClient, projectId: string, task: Snap
 export async function POST(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
-  const writeBlock = requireWrite(auth); if (writeBlock) return writeBlock
+  const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
   const { projectId } = await params
 
   if (!(await hasProjectAccess(projectId, auth.value))) {

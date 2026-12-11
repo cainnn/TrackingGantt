@@ -40,6 +40,7 @@ export async function teamApi(req: NextRequest, handler: (db: PoolClient, user: 
     return result instanceof Response ? result : NextResponse.json({ ok:true, value:result })
   } catch (error) {
     if (db) await db.query('ROLLBACK').catch(() => {})
+    if ((error as {constraint?:string}).constraint==='team_seats_limit') return NextResponse.json({ok:false,error:'团队可用席位不足'}, {status:409})
     if (error instanceof InputError) return NextResponse.json({ok:false,error:error.message}, {status:error.status})
     console.error('Team workspace request failed', req.nextUrl.pathname, error)
     return NextResponse.json({ok:false,error:'工作区请求失败，请检查服务和数据库迁移'}, {status:500})
@@ -48,5 +49,6 @@ export async function teamApi(req: NextRequest, handler: (db: PoolClient, user: 
 export async function projectScope(db: PoolClient, user: JwtPayload, projectId: string, lock = false) {
   const access = projectAccessSql(user,2)
   const found = await db.query(`SELECT p.id FROM projects p WHERE p.id=$1 AND (${access.sql}) ${lock?'FOR UPDATE':''}`, [id(projectId),...access.values])
+  if (lock && user.role!=='administrator' && (await db.query("SELECT 1 FROM project_memberships WHERE project_id=$1 AND user_id=$2 AND access_mode='view'",[projectId,user.userId])).rowCount) throw new InputError('此项目仅授予查看权限',403)
   if (!found.rowCount) throw new InputError('项目不存在或无权访问',404)
 }

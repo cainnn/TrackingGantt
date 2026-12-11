@@ -7,7 +7,7 @@ export function isTeamSection(value: unknown): value is TeamSection {
 }
 export const RESOURCE_KINDS = { labor: '人工', material: '材料', fixed: '固定成本' } as const
 export type ResourceKind = keyof typeof RESOURCE_KINDS
-export interface VirtualResource { id: string; name: string; kind: ResourceKind; rate: number; capacity: number }
+export interface VirtualResource { workdays?:number[]; id: string; name: string; kind: ResourceKind; rate: number; capacity: number }
 export interface ResourceAssignment { resource_id: string; task_id: string; quantity: number }
 export interface ResourceDirectory { revision: number; resources: VirtualResource[]; catalog: VirtualResource[]; assignments: ResourceAssignment[] }
 export const costUnit = { labor: '元／小时', material: '元／件', fixed: '元／次' }

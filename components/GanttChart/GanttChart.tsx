@@ -35,6 +35,7 @@ import { buildTaskCopies } from '@/lib/clientTaskCopy'
 import { buildTaskRowMove, taskMoveSelection } from '@/lib/clientTaskMove'
 import { labelDraftStep } from '@/store/draftHistory'
 import { buildBulkEdit } from '@/lib/clientBulkEdit'
+import { taskDragStep } from '@/lib/workspaceFilters'
 import { cascadeDragSuccessors } from '@/lib/clientDragScheduling'
 import { applyGridFillDown, applyGridPaste, gridCellEditable, gridSelectionRect, serializeClipboardGrid } from '@/lib/clientGridEdit'
 import { analyzeSchedule } from '@/lib/scheduleAnalysis'
@@ -264,7 +265,7 @@ export default function GanttChart({
   discardSignal = 0,
   timelineRequest, onColWChange, viewRestore, onCaptureReady,
 }: Props) {
-  const assignedLabel=useCallback((task:Task)=>assignedNames(task, assignmentMeta?.[task.id]).join('、'),[assignmentMeta])
+  const assignedLabel=useCallback((task:Task)=>[...assignedNames(task, assignmentMeta?.[task.id]),...(assignmentMeta?.[task.id]?.virtualNames??[])].join('、'),[assignmentMeta])
   const dispatch    = useAppDispatch()
   const realTasks   = useAppSelector(s => s.tasks.tasks)
   const realDeps    = useAppSelector(s => s.tasks.dependencies)
@@ -340,6 +341,8 @@ export default function GanttChart({
   const baselineTaskMap = useMemo(() => new Map(statusBaseline?.tasks.map(t => [t.id, t]) ?? []), [statusBaseline])
 
   const colW = colWProp ?? DEF_COLW
+  const dragStep=taskDragStep(colW,isMinute)
+  const subdayDrag=dragStep<1440
   const prevColWRef = useRef(colW)
   const pendingTimelineCenter = useRef<number | null>(null)
 
@@ -1417,15 +1420,13 @@ export default function GanttChart({
         if (drag.dragging || Math.abs(dx) > 4) {
           setHoverPoint({ x: e.clientX, y: e.clientY })
           const minsRaw = Math.round(dx * 1440 / colW)
-          // 天级项目吸附 1 天 (1440 min)，分钟级吸附 15 分钟。
-          const snap = isMinute ? SNAP_MIN : 1440
-          const mins = Math.round(minsRaw / snap) * snap
+          const mins = Math.round(minsRaw / dragStep) * dragStep
           const days = mins / 1440
           const orig = tasks.find(t => t.id === drag.taskId)
           if (!orig) return
 
           if (drag.mode === 'move' && selectedIds.includes(drag.taskId) && selectedIds.length > 1) {
-            const updated = buildBulkEdit(tasks, deps, selectedIds, { shiftMinutes: mins }, isMinute, statusDate ?? fmtDt(new Date()))
+            const updated = buildBulkEdit(tasks, deps, selectedIds, { shiftMinutes: mins }, subdayDrag, statusDate ?? fmtDt(new Date()))
             throttledSetPreview(Object.fromEntries(updated.map(t => [t.id, t])))
             return
           }
@@ -1501,10 +1502,10 @@ export default function GanttChart({
             newStart = addDays(drag.origStart, days)
             newEnd   = addDays(drag.origEnd,   days)
           } else if (drag.mode === 'resize-right') {
-            const resized = resizeTaskSchedule(orig, 'end', fmtDt(addDays(drag.origEnd, days)), isMinute)
+            const resized = resizeTaskSchedule(orig, 'end', fmtDt(addDays(drag.origEnd, days)), subdayDrag)
             newEnd = new Date(resized.end_date!)
           } else if (drag.mode === 'resize-left') {
-            const resized = resizeTaskSchedule(orig, 'start', fmtDt(addDays(drag.origStart, days)), isMinute)
+            const resized = resizeTaskSchedule(orig, 'start', fmtDt(addDays(drag.origStart, days)), subdayDrag)
             newStart = new Date(resized.start_date!)
           }
 
@@ -1589,7 +1590,7 @@ export default function GanttChart({
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [drag, tasks, deps, getSvgX, colW, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
+  }, [drag, tasks, deps, getSvgX, colW, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
 
   // ── Global mouseup ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -1665,12 +1666,12 @@ export default function GanttChart({
               })
             } else if (depType === 3 || depType === 1) {
               const newStart = dragged?.start_date ?? draggedTask.start_date
-              if (newStart) previewById.set(draggedTask.id, resizeTaskSchedule(draggedTask, 'start', newStart, isMinute))
+              if (newStart) previewById.set(draggedTask.id, resizeTaskSchedule(draggedTask, 'start', newStart, subdayDrag))
             } else {
               const hasIncoming = incoming.length > 0
               const fixedStart = hasIncoming ? draggedTask.start_date! : (dragged?.start_date ?? draggedTask.start_date!)
               const newEnd = dragged?.end_date ?? draggedTask.end_date
-              if (newEnd) previewById.set(draggedTask.id, resizeTaskSchedule({ ...draggedTask, start_date: fixedStart }, 'end', newEnd, isMinute))
+              if (newEnd) previewById.set(draggedTask.id, resizeTaskSchedule({ ...draggedTask, start_date: fixedStart }, 'end', newEnd, subdayDrag))
             }
             dirtyList = [...previewById.values()]
           } else if (draggedTask) {
@@ -1720,7 +1721,7 @@ export default function GanttChart({
     }
     window.addEventListener('mouseup', onUp)
     return () => window.removeEventListener('mouseup', onUp)
-  }, [drag, previewMap, displayRows, tasks, deps, selectedIds, dispatch, projectId, dateToX, getSvgX, colW, splitterDrag, nameDrag, depDrag, statusDateDrag, previewStatusDate, onStatusDatePreviewChange, readOnly, viewSnapshot, isMinute])
+  }, [drag, previewMap, displayRows, tasks, deps, selectedIds, dispatch, projectId, dateToX, getSvgX, colW, splitterDrag, nameDrag, depDrag, statusDateDrag, previewStatusDate, onStatusDatePreviewChange, readOnly, viewSnapshot, isMinute, subdayDrag])
 
   // ── Commit name edit ────────────────────────────────────────────────────
   const commitName = useCallback(async () => {
@@ -2906,7 +2907,7 @@ export default function GanttChart({
         const task = tasks.find(t => t.id === (drag?.taskId ?? tooltipTask))
         if (!task) return null
         const preview = previewMap[task.id] ?? task
-        const date = (v: string | null | undefined) => v ? (isMinute ? v.slice(0, 16).replace('T', ' ') : v.slice(0, 10)) : '未设置'
+        const date = (v: string | null | undefined) => v ? (subdayDrag ? v.slice(0, 16).replace('T', ' ') : v.slice(0, 10)) : '未设置'
         const changed = Object.values(previewMap).filter(p => {
           const old = tasks.find(t => t.id === p.id)
           return old && (old.start_date !== p.start_date || old.end_date !== p.end_date)
@@ -2920,7 +2921,7 @@ export default function GanttChart({
           <div>工期：{fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? timeBasedPercent(preview, statusDateObj)}%</div>
           {task.constraint_type && <div>限制：{CONSTRAINT_TYPES.find(c => c.value === task.constraint_type)?.label ?? task.constraint_type} {date(task.constraint_date)}</div>}
           {task.deadline && <div>截止：{date(task.deadline)}</div>}
-          {drag?.dragging && <><div className="text-blue-200">{drag.mode === 'move' ? `移动 ${fmtMinDur(delta, { signed: true, dayOnly: !isMinute })}` : '调整工期'} · 影响 {changed} 个任务</div>
+          {drag?.dragging && <><div className="text-blue-200">{drag.mode === 'move' ? `移动 ${fmtMinDur(delta, { signed: true, dayOnly: !subdayDrag })}` : '调整工期'} · 影响 {changed} 个任务</div>
             {drag.mode === 'move' && task.auto_schedule !== false && !summarySet.has(task.id) && <div className="text-amber-200">松开后切换为手动排程</div>}
             <div className="text-gray-300">Esc 取消；松开后可撤销，确认前不保存</div></>}
           {!drag && <div className="text-gray-300">双击编辑 · Shift 连选 · Ctrl/⌘ 多选</div>}
@@ -3861,7 +3862,7 @@ export default function GanttChart({
             if (!ct?.start_date || !ct?.end_date) return null
 
             const cx = dateToX(new Date(ct.start_date))
-            const cw = Math.max(colW * 0.4, dateToX(new Date(ct.end_date)) - cx)
+            const cw = Math.max(subdayDrag ? 4 : colW * 0.4, dateToX(new Date(ct.end_date)) - cx)
             // 基线条位于当前任务条正下方
             const ch = diffFilter ? 10 : 7
             const cy = i * ROW_H + BAR_TOP + BAR_H + 1
@@ -3998,7 +3999,7 @@ export default function GanttChart({
             const x  = dateToX(new Date(t.start_date))
             // 最小条宽：天级用 0.4 个列宽（保证不足一天的任务可见）；
             // 分钟级走绝对像素，避免小时级任务被拉成"一天"宽。
-            const minW = isMinute ? 4 : colW * 0.4
+            const minW = subdayDrag ? 4 : colW * 0.4
             const w  = Math.max(minW, dateToX(new Date(t.end_date))-x)
             const y  = i*ROW_H + BAR_TOP
             const isDragging = !!previewMap[t.id]

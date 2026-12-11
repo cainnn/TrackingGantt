@@ -1,4 +1,5 @@
 'use client'
+import TeamDirectory from './TeamDirectory'
 import {useEffect,useState} from 'react'
 import {useAppDispatch,useAppSelector} from '@/store/hooks'
 import {setCredentials} from '@/store/slices/authSlice'
@@ -15,7 +16,7 @@ export default function Teams({onEnter}:{onEnter:()=>void}) {
   const [revision,setRevision]=useState(0),[name,setName]=useState(''),[code,setCode]=useState(''),[invitation,setInvitation]=useState(''),[role,setRole]=useState('member')
   useEffect(()=>{let current=true;teamRequest<Directory>('/api/teams').then(d=>current&&setData(d)).catch(e=>current&&setError(e.message));return()=>{current=false}},[revision,user.teamId])
   const current=data?.teams.find(t=>t.id===data.current)
-  const manage=user.role==='administrator'
+  const manage=user.role==='administrator'||user.teamRole==='manager'||user.teamRole==='owner'
   async function act(action:string,values:Record<string,string>) {
     if (busy) return
     setBusy(true);setError('')
@@ -28,15 +29,15 @@ export default function Teams({onEnter}:{onEnter:()=>void}) {
       }else{await postTeam('/api/teams',{action,...values});setRevision(n=>n+1)}
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
-  return <section className="team-management"><div className="team-picker">{data?.teams.map(t=><button disabled={busy||t.id===data.current} key={t.id} onClick={()=>act('switch',{team:t.id})}>{t.name} · {roles[t.role]}</button>)}</div>
+  return <section className="team-management"><TeamDirectory key={user.teamId+String(revision)}/><details><summary>工作区与成员设置</summary><div className="team-picker">{data?.teams.map(t=><button disabled={busy||t.id===data.current} key={t.id} onClick={()=>act('switch',{team:t.id})}>{t.name} · {roles[t.role]}</button>)}</div>
     <div className="team-forms">{user.role!=='view'&&<form onSubmit={e=>{e.preventDefault();void act('create',{name})}}><h3>创建团队</h3><input required maxLength={100} aria-label="团队名称" placeholder="团队名称" value={name} onChange={e=>setName(e.target.value)}/><button disabled={busy}>创建并进入</button></form>}
     <form onSubmit={e=>{e.preventDefault();void act('join',{code})}}><h3>加入团队</h3><input required aria-label="团队邀请码" placeholder="团队邀请码" value={code} onChange={e=>setCode(e.target.value)}/><button disabled={busy}>加入</button></form></div>
     {error&&<p role="alert">{error}</p>}
     {current&&<h3>{current.name} · 成员</h3>}
-    {manage&&<div className="resource-tools"><select aria-label="邀请角色" value={role} onChange={e=>setRole(e.target.value)}><option value="member">成员</option><option value="viewer">只读成员</option></select><button disabled={busy} onClick={()=>act('invite',{role})}>生成邀请码</button>{invitation&&<label>7 天内有效，可使用一次 <input readOnly value={invitation} onFocus={e=>e.target.select()}/></label>}</div>}
+    {user.role==='administrator'&&<div className="resource-tools"><select aria-label="邀请角色" value={role} onChange={e=>setRole(e.target.value)}><option value="member">成员</option><option value="viewer">只读成员</option></select><button disabled={busy} onClick={()=>act('invite',{role})}>生成邀请码</button>{invitation&&<label>7 天内有效，可使用一次 <input readOnly value={invitation} onFocus={e=>e.target.select()}/></label>}</div>}
     <table className="workspace-table"><thead><tr><th>成员</th><th>角色</th><th>操作</th></tr></thead><tbody>{data?.members.map(m=>{
-      const editable=manage&&m.id!==user.id
+      const editable=manage&&m.id!==user.id&&m.role!=='owner'
       return <tr key={m.id}><td>{m.username}</td><td>{editable?<select aria-label={m.username+'的团队角色'} disabled={busy} value={m.role} onChange={e=>act('role',{user:m.id,role:e.target.value})}>{(m.role==='owner'?['owner','manager','member','viewer'] as const:['manager','member','viewer'] as const).map(k=><option value={k} key={k}>{roles[k]}</option>)}</select>:roles[m.role]}</td>
         <td>{editable&&<button disabled={busy} onClick={()=>confirm('将该成员移出当前团队并撤销项目访问权限？')&&act('remove',{user:m.id})}>移出团队</button>}</td></tr>})}</tbody></table>
-  </section>
+  </details></section>
 }

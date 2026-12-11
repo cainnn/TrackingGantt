@@ -1,0 +1,123 @@
+// Use a loopback app connected to the dedicated workspace test database.
+const assert=require('node:assert/strict')
+const {randomUUID}=require('node:crypto')
+const {Pool}=require('pg')
+const url=new URL(process.env.TEAM_TEST_URL||'http://127.0.0.1:3179')
+assert.equal(url.hostname,'127.0.0.1')
+const db=new Pool({host:'127.0.0.1',port:55441,user:'workspace_test',database:'gantt_workspace_test'})
+const key=randomUUID().slice(0,8),password=randomUUID(),name='invite_'+key,email=name+'@example.invalid'
+let checked=0,team,original,rootId,browser
+async function api(token,path,method='GET',data,status=200){
+  const res=await fetch(new URL('/api'+path,url),{method,signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:data?JSON.stringify(data):undefined})
+  const result=await res.json()
+  assert.equal(res.status,status,path+' '+(result.error||''));checked++
+  return result.value
+}
+async function run(){
+  const admin=await api(null,'/auth/login','POST',{login:'admin',password:process.env.WORKSPACE_TEST_PASSWORD||'admin123'})
+  original=admin.user.teamId;rootId=admin.user.id
+  const workspace=await api(admin.token,'/teams','POST',{action:'create',name:'Team QA '+key})
+  const token=workspace.token;team=workspace.user.teamId
+  const dir=(data,status)=>api(token,'/team-directory','POST',data,status)
+  const get=()=>api(token,'/team-directory')
+  await dir({action:'seats',limit:2})
+  const project=(await api(token,'/projects','POST',{name:'Team QA '+key,start_date:'2026-12-08',end_date:'2026-12-11',status_date:'2026-12-08',time_granularity:'day',use_template:false},201)).id
+  await dir({action:'invite',emails:email+',extra@example.invalid'},409)
+  assert.equal((await get()).seats.reserved,0)
+  const first=(await dir({action:'invite',emails:email.toUpperCase(),role:'member',project,access:'view'})).links[0]
+  const initial=await get(); assert.equal(initial.seats.reserved,1)
+  const renewed=(await dir({action:'renew',invite:initial.invites[0].id,project})).links[0]
+  const accept=(link,action,extra={},status)=>api(null,'/team-invitations/accept','POST',{token:link.path.split('#')[1],action,...extra},status)
+  await accept(first,'preview',{},410)
+  assert.equal((await accept(renewed,'preview')).email,email)
+  const member=await accept(renewed,'accept',{password,username:name})
+  await accept(renewed,'accept',{password,username:name},410)
+  assert.deepEqual((await get()).seats,{active:2,reserved:0,seat_limit:2})
+  assert.equal((await api(member.token,'/projects/'+project)).project_access,'view')
+  await api(member.token,'/workspace/activity','POST',{project,kind:'message',note:'read only'},403)
+  await api(member.token,'/tasks/'+project,'POST',{name:'read only'},403)
+  await api(member.token,'/team-directory','POST',{action:'seats',limit:100},403)
+  await api(member.token,'/team-mail','GET',undefined,403)
+  const existing=(await dir({action:'invite',emails:email,project})).links[0]
+  assert.equal((await accept(existing,'preview')).existing,true)
+  await accept(existing,'accept',{password:randomUUID()},403)
+  await accept(existing,'accept',{password})
+  await dir({action:'grant',members:[member.user.id],access:'edit',project})
+  assert.equal((await api(member.token,'/projects/'+project)).project_access,'edit')
+  await api(member.token,'/workspace/activity','POST',{project,kind:'message',note:'@'+name+' 联调'})
+  const mail={action:'save',sender:'sender@example.invalid',username:'sender',host:'smtp.example.invalid',port:465,tls:'implicit',public_url:url.origin,password:randomUUID()}
+  await api(token,'/team-mail','POST',mail)
+  const mailConfig=await api(token,'/team-mail')
+  assert.ok(!JSON.stringify(mailConfig).includes(mail.password));assert.ok(!('secret' in mailConfig))
+  const stored=(await db.query('SELECT secret FROM team_mail_settings WHERE team_id=$1',[team])).rows[0].secret
+  assert.notEqual(stored,mail.password)
+  await api(token,'/team-mail','POST',{...mail,host:'another.example.invalid',password:''},400)
+  await api(token,'/team-mail','POST',{...mail,password:''})
+  await dir({action:'resource',name:'周末设备',kind:'labor',rate:2,capacity:4,workdays:[6,0]})
+  const resource=(await get()).resources[0]
+  const task=randomUUID(),work='/projects/'+project+'/workspace'
+  await api(token,'/tasks/'+project,'POST',{id:task,name:'小时拖动',task_code:'1',start_date:'2026-12-08T00:00:00',end_date:'2026-12-09T00:00:00',duration:1440,auto_schedule:false},201)
+  const patch={action:'people',taskId:task,people:[{userId:member.user.id,hours:3}],virtual:[{id:resource.id,quantity:4}],resourceRevision:0,revision:0}
+  const saved=await api(token,work,'PATCH',patch);assert.deepEqual(saved.taskMeta[task].virtualNames,['周末设备'])
+  await api(token,work,'PATCH',{...patch,people:[],revision:saved.revision},409)
+  assert.equal((await api(token,work)).taskMeta[task].people[0].userId,member.user.id)
+  const resourceData=await api(token,'/workspace/resources?project='+project)
+  assert.equal(resourceData.assignments[0].quantity,4);assert.deepEqual(resourceData.resources[0].workdays,[6,0])
+  console.log(checked+' API requests passed before browser verification')
+  if(process.argv.includes('--browser')){
+    const puppeteer=require('puppeteer');browser=await puppeteer.launch({headless:true,args:['--no-sandbox']})
+    const page=await browser.newPage();page.on('dialog',async dialog=>{console.log('Browser dialog:',dialog.message().slice(0,150));await dialog.accept()});await page.setViewport({width:1550,height:940})
+    await page.setCookie({name:'token',value:token,url:url.origin})
+    await page.goto(new URL('/dashboard?view=teams',url))
+    await page.waitForFunction(()=>document.body.textContent.includes('发件邮箱设置'))
+    await page.goto(new URL('/projects/'+project,url))
+    await page.waitForSelector('[aria-label="放大时间轴"]')
+    assert.equal(await page.$eval('.timeline-zoom',el=>el.nextElementSibling.textContent),'显示全部')
+    for(let i=0;i<8;i++){const plus=await page.$('[aria-label="放大时间轴"]');if(await plus.evaluate(e=>e.disabled))break;await plus.click()}
+    await page.waitForFunction(()=>document.querySelector('.timeline-scale')?.textContent==='小时')
+    const bar='[data-task-bar="'+task+'"]'
+    await page.waitForSelector(bar)
+    await page.evaluate(sel=>{
+      const viewport=document.querySelector('[data-timeline-scroll]'),rect=document.querySelector(sel).getBoundingClientRect()
+      viewport.scrollLeft+=rect.left-viewport.getBoundingClientRect().left-25
+    },bar)
+    const beforeDrag=await page.$eval(bar,e=>Number(e.querySelector('rect[fill=transparent]').getAttribute('x')))
+    const point=await page.$eval(bar+' rect[fill=transparent]',e=>{const r=e.getBoundingClientRect();return {x:r.x+90,y:r.y+r.height/2}})
+    await page.mouse.move(point.x,point.y);await page.mouse.down();await page.mouse.move(point.x+60,point.y,{steps:8});await page.mouse.up()
+    await page.waitForFunction(()=>document.body.textContent.includes('撤销')||!!document.querySelector('[title*=撤销]:not(:disabled)'))
+    const moved=await page.$eval(bar,e=>Number(e.querySelector('rect[fill=transparent]').getAttribute('x')))
+    assert.equal(moved-beforeDrag,60,'one hour at 1440 pixels/day')
+    console.log('Chrome verified an hour of movement; saving the draft')
+    await page.click('[data-action="save-plan"]')
+    const confirm=await page.waitForFunction(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='确认并保存'))
+    await confirm.asElement().click()
+    await page.waitForFunction(async({project,task})=>{
+      const result=await fetch('/api/tasks/'+project+'/'+task).then(r=>r.json())
+      return result.value?.task?.start_date?.includes('T01:00')
+    },{timeout:15000,polling:300},{project,task})
+    await page.click('[aria-label="缩小时间轴"]')
+    const recipient=await browser.newPage()
+    await recipient.goto(new URL(first.path,url).href)
+    await recipient.waitForFunction(()=>document.body.textContent.includes('已失效'))
+    const fresh=(await dir({action:'invite',emails:email,project})).links[0]
+    await recipient.goto('about:blank')
+    await recipient.goto(new URL(fresh.path,url).href)
+    await recipient.waitForSelector('input[name=password]')
+    await recipient.type('input[name=password]',password)
+    await recipient.click('form button')
+    await recipient.waitForFunction(project=>location.pathname==='/projects/'+project,{},project)
+
+  }
+  console.log(checked+' API requests passed, seat, access, credentials and resource assertions passed'+(browser?', Chrome flows passed':''))
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
+  if(browser)await browser.close()
+  if(team){
+    await db.query('UPDATE users SET last_team_id=$2 WHERE id=$1 AND last_team_id=$3',[rootId,original,team])
+    await db.query('DELETE FROM projects WHERE team_id=$1',[team])
+    await db.query('DELETE FROM team_resources WHERE team_id=$1',[team])
+    await db.query('DELETE FROM teams WHERE id=$1',[team])
+    await db.query('DELETE FROM users WHERE username=$1 AND email=$2',[name,email])
+  }
+  await db.end()
+})

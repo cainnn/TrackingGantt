@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useState} from 'react'
 import type {ResourceDirectory} from '../teamWorkspace'
 import {postTeam,teamRequest} from './teamRequest'
-export function useResourceDirectory(project:string,enabled:boolean) {
+export function useResourceDirectory(project:string,enabled:boolean,workspaceRevision?:number) {
   const [data,setData]=useState<ResourceDirectory|null>(null)
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0)
   const reload=useCallback(()=>setRefresh(n=>n+1),[])
@@ -12,7 +12,7 @@ export function useResourceDirectory(project:string,enabled:boolean) {
     if (enabled) teamRequest<ResourceDirectory>('/api/workspace/resources?project='+project)
       .then(value=>{if(current)setData(value)}).catch(e=>{if(current)setError(e.message)})
     return ()=>{current=false}
-  },[project,enabled,refresh])
+  },[project,enabled,refresh,workspaceRevision])
   async function save(values:Record<string,unknown>) {
     if (!data||busy) return false
     setBusy(true);setError('')

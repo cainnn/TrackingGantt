@@ -74,7 +74,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [baselineRevision, setBaselineRevision] = useState(0)
   const { tasks, dependencies, selectedIds, viewSnapshot } = useAppSelector(s => s.tasks)
   // 浏览历史版本时强制只读，防止误操作
-  const isViewOnly = user?.role === 'view' || !!viewSnapshot
+  const isViewOnly = currentProject?.project_access === 'view' || user?.role === 'view' || !!viewSnapshot
   // 浏览历史版本时，状态日期跟随被浏览版本（影响延期检测、当前线、进度计算）
   const effectiveStatusDate = useMemo(() => {
     if (!viewSnapshot) return toDateTimeStr(currentProject?.status_date ?? null)
@@ -455,7 +455,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       )}
 
       <div className="relative flex-1 min-h-0 overflow-hidden flex">
-      {workspaceView !== 'gantt' && <ProjectViews columns={visibleCols} onColumnsChange={handleVisibleColsChange} key={workspaceView} view={workspaceView} projectId={projectId}
+      {workspaceView !== 'gantt' && <ProjectViews onMembershipChange={workspace.reload} columns={visibleCols} onColumnsChange={handleVisibleColsChange} key={workspaceView} view={workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
@@ -518,8 +518,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onLocate={id => { dispatch(setSelectedIds([id])); setSearchQuery(''); setDateFilter(null); setFocusSignal(n => n + 1) }} />}
       {allocation&&!isViewOnly&&['gantt','board','list','workload'].includes(workspaceView)&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
         members={workspace.members} meta={workspace.data.taskMeta[allocation.task.id]} busy={workspace.saving||workspace.loading} error={workspace.error}
-        canAdd={user.role==='administrator'} onReload={workspace.reload} onClose={()=>setAllocation(null)}
-        onSave={people=>workspace.save({action:'people',taskId:allocation.task.id,people})}/>}
+        canAdd={user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'} onReload={workspace.reload} onClose={()=>setAllocation(null)}
+        onSave={(people,virtual,resourceRevision)=>workspace.save({action:'people',taskId:allocation.task.id,people,virtual,resourceRevision})}/>}
     </WorkspaceShell>
   )
 }

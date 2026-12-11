@@ -173,7 +173,7 @@ export default function DashboardPage() {
     <WorkspaceShell section={activeTab} username={user.username} administrator={isAdministrator}
       teamName={user.teamName} onSectionChange={navigate} onLogout={handleLogout}
       onCreate={!isAdministrator ? undefined : () => { navigate('projects'); setCreating(true) }}>
-      <header className="dashboard-header"><div><div className="project-breadcrumb">我的工作区</div><h1>{isTeamSection(activeTab)?TEAM_SECTIONS[activeTab]:activeTab==='teams'?'团队与成员':activeTab === 'users' ? '超级管理中心' : activeTab === 'portfolios' ? '项目组合' : '所有项目'}</h1></div><span className="dashboard-account">{user.username} · {isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : '项目成员'}</span></header>
+      <header className="dashboard-header"><div><div className="project-breadcrumb">我的工作区</div><h1>{isTeamSection(activeTab)?TEAM_SECTIONS[activeTab]:activeTab==='teams'?'账户设置':activeTab === 'users' ? '超级管理中心' : activeTab === 'portfolios' ? '项目组合' : '所有项目'}</h1></div><span className="dashboard-account">{user.username} · {isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : '项目成员'}</span></header>
       <div className="dashboard-content">
         {activeTab==='teams'?<Teams onEnter={()=>{clearSelect();navigate('mine')}}/>:
          activeTab==='message'?<Discussions key={user.teamId} projects={projects} userId={user.id} readOnly={isViewOnly}/>:activeTab==='time'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:

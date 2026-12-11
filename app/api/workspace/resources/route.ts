@@ -6,10 +6,10 @@ export function GET(req: NextRequest) {
   return teamApi(req, async (db,user) => {
     const project = id(req.nextUrl.searchParams.get('project'))
     await projectScope(db,user,project)
-    const catalog = await db.query(`SELECT r.id,r.name,r.kind,r.rate::float8,r.capacity::float8 FROM team_resources r
+    const catalog = await db.query(`SELECT r.id,r.name,r.workdays,r.kind,r.rate::float8,r.capacity::float8 FROM team_resources r
       WHERE r.team_id=$2 AND NOT EXISTS(SELECT 1 FROM project_resources x WHERE x.resource_id=r.id AND x.project_id=$1)
       ORDER BY r.name,r.id`,[project,user.teamId])
-    const resources = await db.query(`SELECT r.id,r.name,x.kind,x.rate::float8,x.capacity::float8 FROM project_resources x
+    const resources = await db.query(`SELECT r.id,r.name,r.workdays,x.kind,x.rate::float8,x.capacity::float8 FROM project_resources x
       JOIN team_resources r ON r.id=x.resource_id WHERE x.project_id=$1 ORDER BY r.name`,[project])
     const assignments = await db.query(`SELECT a.resource_id,a.task_id,a.quantity::float8 FROM virtual_assignments a
       JOIN tasks t ON t.id=a.task_id AND NOT t.is_deleted WHERE a.project_id=$1`,[project])

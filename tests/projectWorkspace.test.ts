@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { boardStage, calendarTasks, dayNumber, taskDays, workingDays, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
-import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
+import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, taskDragStep, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
 import { validatePortfolio } from '../lib/portfolio'
 import { computeTimeBasedPercent } from '../lib/projectProgress'
 import type { Task } from '../types'
@@ -41,4 +41,18 @@ test('allocating two project members distributes their own hours without chargin
   assert.equal(rows.some(r=>r.name==='原责任人'),false)
   assert.equal(matchesWorkspaceFilters(t,{...emptyFilters(),assignee:'乙'},meta,null),true)
   assert.deepEqual(workload([t],{shared:{people:[]}},[],start,1).map(r=>r.name),['未分配'])
+})
+
+test('hour scale allows hourly dragging in day projects and finer dragging in minute projects',()=>{
+  assert.equal(taskDragStep(56,false),1440)
+  assert.equal(taskDragStep(240,false),60)
+  assert.equal(taskDragStep(1440,false),60)
+  assert.equal(taskDragStep(720,true),15)
+})
+test('virtual resource capacity and assigned hours use its working calendar',()=>{
+  const name='设备', start=dayNumber('2026-11-06')!
+  const item=task('a',{assignee:name,start_date:'2026-11-06',end_date:'2026-11-09'})
+  const cells=workload([item],{a:{effortHours:6}},[{name,hoursPerDay:4,workdays:[0,6]}],start,3)[0].cells
+  assert.deepEqual(cells.map(c=>c.capacity),[0,4,4])
+  assert.deepEqual(cells.map(c=>c.hours),[0,3,3])
 })

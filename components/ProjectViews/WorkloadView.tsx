@@ -26,7 +26,7 @@ export default function WorkloadView({ tasks, meta, resources, statusDate, onTas
         const t=a.task_id?byTask.get(a.task_id):null
         if(t){assigned.push({...t,assignee:name});estimates[t.id]={effortHours:a.quantity}}
       }
-      return {...workload(assigned,estimates,[{name,hoursPerDay:capacity}],start,days)[0],id,virtual:true}
+      return {...workload(assigned,estimates,[{name,hoursPerDay:capacity,workdays:group[0].workdays}],start,days)[0],id,virtual:true}
     })
   },[allocations,tasks,start,days])
   const allRows=[...rows.map(row=>({...row,id:row.name,virtual:false})),...virtualRows].filter(row=>row.name.toLowerCase().includes(query.toLowerCase())&&(!over||row.cells.some(c=>c.hours>c.capacity)))

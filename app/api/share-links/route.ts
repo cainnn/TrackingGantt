@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
   const project = await getAccessibleProject(projectId, auth.value)
   if (project.rows.length === 0) return NextResponse.json(failure('Project not found', 404), { status: 404 })
 
+  if (project.rows[0].project_access==='view') return NextResponse.json(failure('此项目仅授予查看权限',403),{status:403})
   const code = createShareCode()
   const expiresAt = shareExpiry()
   const client = await pool.connect()
