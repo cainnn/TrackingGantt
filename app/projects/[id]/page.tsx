@@ -1,5 +1,6 @@
 'use client'
 
+import { isHourlyProject } from '../../../lib/projectPrecision'
 import { allocationColumns, readQuickColumns } from '@/lib/taskColumnLayout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -97,7 +98,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const viewWorkspace = useMemo(() => viewSnapshot ? emptyWorkspace() : workspace.data, [viewSnapshot, workspace.data])
   const taskPredicate = useCallback((task: Task) => matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate), [filters, viewWorkspace.taskMeta, progressStatusDate])
   // 项目精度（创建时固定）
-  const isMinute = currentProject?.time_granularity === 'minute'
+  const isMinute = isHourlyProject(currentProject?.time_granularity)
   // ── Gantt UI state ─────────────────────────────────────────────────────
   const [colW,              setColW]              = useState(28)
   const [searchQuery,       setSearchQuery]       = useState('')
@@ -131,7 +132,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const traceGraph = useMemo(() => traceOpen ? buildDependencyGraph(viewSnapshot?.tasks ?? tasks, viewSnapshot?.dependencies ?? dependencies) : null,
     [traceOpen, viewSnapshot, tasks, dependencies])
   const tracePath = useMemo(() => traceGraph && traceFocus && traceMode !== 'direct'
-    ? traceDependencyPath(traceGraph, traceFocus, traceMode, traceTolerance * (isMinute ? 1 : 1440), traceTarget) : null,
+    ? traceDependencyPath(traceGraph, traceFocus, traceMode, traceTolerance * (isMinute ? 60 : 1440), traceTarget) : null,
   [traceGraph, traceFocus, traceMode, traceTolerance, isMinute, traceTarget])
   const traceHighlight = useMemo(() => tracePath ? { ...tracePath, focusId: traceFocus, onlyPath: traceOnly } : null, [tracePath, traceFocus, traceOnly])
   useEffect(() => { setTraceMode('direct'); setTraceTarget(''); setTraceOnly(false) }, [viewSnapshot?.versionId])
@@ -288,7 +289,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           customFields: saved.customFields ?? [], planBaseline: saved.planBaseline ?? null }
         dispatch(setCurrentProject({ ...pr.value, status_date: baseline.statusDate, planning_status: baseline.planningStatus,
           custom_fields: baseline.customFields, plan_baseline: baseline.planBaseline }))
-        setColW(pr.value.time_granularity === 'minute' ? 1440 : 28)
+        setColW(isHourlyProject(pr.value.time_granularity) ? 1440 : 28)
         dispatch(setTasks({ tasks: baseline.tasks, dependencies: baseline.dependencies }))
         dispatch(setProjectLines(baseline.lines))
         setLoadedBaseline({ ...baseline, projectId })

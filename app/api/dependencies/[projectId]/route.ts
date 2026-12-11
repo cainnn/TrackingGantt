@@ -1,3 +1,4 @@
+import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { hasProjectAccess } from '@/lib/projectAccess'
 import { isUuid } from '@/lib/projectAccessPolicy'
 import { addLifecycle } from '@/lib/taskLifecycle'
@@ -80,6 +81,11 @@ export async function POST(req: NextRequest, { params }: Params) {
           await client.query('COMMIT')
           return NextResponse.json(success({ dependency: saved, updatedTask: null, updatedTasks: [] }), { status: 201, headers })
         }
+      }
+      const precisionError = invalidScheduleField({ lag })
+      if (precisionError) {
+        await client.query('ROLLBACK')
+        return NextResponse.json(failure(precisionError, 400), { status: 400 })
       }
       const endpoints = await client.query(
         'SELECT id FROM tasks WHERE project_id = $1 AND id IN ($2, $3) AND is_deleted = false',
@@ -205,6 +211,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
       return NextResponse.json(failure('Not found', 404), { status: 404 })
     }
 
+    const precisionError = invalidScheduleField({ lag }, old)
+    if (precisionError) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure(precisionError, 400), { status: 400 })
+    }
     const r = await client.query(
       `UPDATE dependencies
        SET type = COALESCE($1, type),
@@ -329,7 +340,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
         original_start_date: toDateStr(t.original_start_date), original_end_date: toDateStr(t.original_end_date),
       }))
       const plan = planDependencyRemoval(tasks, [...depRows.rows, old] as Dependency[], [id], {
-        isMinute: projectRows.rows[0]?.time_granularity === 'minute',
+        isMinute: isHourlyProject(projectRows.rows[0]?.time_granularity),
       })
       for (const task of plan.updatedTasks) {
         await client.query(`UPDATE tasks SET start_date = $1, end_date = $2, duration = $3,

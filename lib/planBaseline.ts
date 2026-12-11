@@ -78,6 +78,6 @@ export function compareBaselineTasks(tasks: Task[], baseline: PlanBaseline): Bas
 
 export function formatBaselineDuration(minutes: number | null | undefined, isMinute: boolean, signed = false): string {
   if (minutes == null || !Number.isFinite(minutes)) return '—'
-  const value = isMinute ? minutes : Number((minutes / 1440).toFixed(3))
-  return `${signed && value > 0 ? '+' : ''}${value}${isMinute ? '分钟' : '天'}`
+  const value = isMinute ? Number((minutes / 60).toFixed(3)) : Number((minutes / 1440).toFixed(3))
+  return `${signed && value > 0 ? '+' : ''}${value}${isMinute ? '小时' : '天'}`
 }

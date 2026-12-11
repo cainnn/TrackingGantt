@@ -1,3 +1,4 @@
+import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
@@ -393,6 +394,16 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   // ── 数据完整性校验：阻止会导致渲染崩溃的数据 ──
   const validationErrors = validateImportTasks(importTasks, importDeps)
+  const statusError = invalidScheduleField({ status_date }, owned.rows[0])
+  if (statusError) validationErrors.push(`状态日期：${statusError}`)
+  for (const task of importTasks) {
+    const error = invalidScheduleField({ ...task })
+    if (error) validationErrors.push(`任务「${task.name}」：${error}`)
+  }
+  for (const dep of importDeps) {
+    const error = invalidScheduleField({ lag: dep.lag })
+    if (error) validationErrors.push(`依赖 ${dep.from_task_code} → ${dep.to_task_code}：${error}`)
+  }
   if (validationErrors.length > 0) {
     return NextResponse.json(
       failure('导入数据校验失败：\n' + validationErrors.join('\n'), 400),
@@ -468,7 +479,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const updatedProj = await client.query('SELECT status_date, time_granularity, planning_status, custom_fields FROM projects WHERE id = $1', [projectId])
     const updatedStatusDate = updatedProj.rows[0]?.status_date
       ? toDateStr(updatedProj.rows[0].status_date) : null
-    const isMinuteProject = updatedProj.rows[0]?.time_granularity === 'minute'
+    const isMinuteProject = isHourlyProject(updatedProj.rows[0]?.time_granularity)
 
     // Fetch project lines
     const plRes = await client.query(

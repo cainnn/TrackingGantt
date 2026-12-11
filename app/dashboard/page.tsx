@@ -47,7 +47,7 @@ export default function DashboardPage() {
   const visibleProjects = projects.filter(p => p.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : sort === 'progress' ? (b.progress ?? 0) - (a.progress ?? 0) : b.created_at.localeCompare(a.created_at))
   const [creating, setCreating] = useState(false)
   const [newProjectName, setNewProjectName] = useState('')
-  const [newGranularity, setNewGranularity] = useState<'day' | 'minute'>('day')
+  const [newGranularity, setNewGranularity] = useState<'day' | 'hour'>('day')
   const [useTemplate, setUseTemplate] = useState(false)
   const [copyFrom, setCopyFrom] = useState('')
   const [loading, setLoading] = useState(true)
@@ -122,8 +122,8 @@ export default function DashboardPage() {
       const now = new Date()
       const pad = (n: number) => String(n).padStart(2, '0')
       const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-      // 分钟级项目默认从今天早上 09:00 开始；天级仍为日期串
-      const startDefault = newGranularity === 'minute' ? `${today}T09:00:00` : today
+      // 小时级项目默认从今天早上 09:00 开始；天级仍为日期串
+      const startDefault = newGranularity === 'hour' ? `${today}T09:00:00` : today
       const payload: Record<string, string | boolean> = {
         name: newProjectName,
         start_date: startDefault,
@@ -240,17 +240,17 @@ export default function DashboardPage() {
                   <input
                     type="radio"
                     name="granularity"
-                    value="minute"
-                    checked={newGranularity === 'minute'}
-                    onChange={() => setNewGranularity('minute')}
+                    value="hour"
+                    checked={newGranularity === 'hour'}
+                    onChange={() => setNewGranularity('hour')}
                     className="accent-blue-500"
                   />
-                  <span>分钟级（YYYY-MM-DD HH:mm，15min 吸附）</span>
+                  <span>小时级（整点排期，按 1 小时吸附）</span>
                 </label>
               </div>
             )}
             {!copyFrom && (
-              <p className="text-xs text-gray-400">创建后不可更改。短期项目建议分钟级；长期排期建议天级。</p>
+              <p className="text-xs text-gray-400">创建后不可更改。短期项目建议小时级；长期排期建议天级。</p>
             )}
             {!copyFrom && (
               <div className="flex items-center gap-3">
@@ -276,7 +276,7 @@ export default function DashboardPage() {
                     className="accent-blue-500"
                   />
                   <span>
-                    默认模板（10 个任务，{newGranularity === 'minute' ? '每个 1 小时' : '每个 1 天'}，FS 链式依赖）
+                    默认模板（10 个任务，{newGranularity === 'hour' ? '每个 1 小时' : '每个 1 天'}，FS 链式依赖）
                   </span>
                 </label>
               </div>

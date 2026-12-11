@@ -169,7 +169,7 @@ internal static partial class Program
             StatusDate = statusDate,
             ProjectLines = lines.Count == 0 ? null : lines,
             CustomFields = customFields.Select(f => f.Field).ToList(),
-            TimeGranularity = metadata?.TimeGranularity,
+            TimeGranularity = metadata?.TimeGranularity == "minute" ? "hour" : metadata?.TimeGranularity,
         };
         if (metadata != null) {
             result.ProjectLines = metadata.ProjectLines;
@@ -306,7 +306,7 @@ internal static partial class Program
         project.Set(Prj.MinutesPerWeek, 10080);
         project.Set(Prj.DefaultStartTime, new DateTime(1, 1, 1));
         project.Set(Prj.DefaultFinishTime, new DateTime(1, 1, 1));
-        project.Set(Prj.DurationFormat, payload.TimeGranularity == "minute" ? TimeUnitType.Minute : TimeUnitType.Day);
+        project.Set(Prj.DurationFormat, payload.TimeGranularity is "hour" or "minute" ? TimeUnitType.Hour : TimeUnitType.Day);
         project.Set(Prj.CurrencySymbol, "");
         project.Set(Prj.Name, payload.Name ?? "Project");
         if (!string.IsNullOrEmpty(payload.StartDate)) project.Set(Prj.StartDate, ParseDateTime(payload.StartDate)!.Value);
@@ -323,7 +323,7 @@ internal static partial class Program
 
         if (byCode.Count != payload.Tasks.Count) throw new InvalidOperationException("任务编码重复或父级结构无效，无法完整导出 Project");
         var mappings = WriteCustomFields(project, payload, byCode);
-        WriteMetadata(project, new FileMetadata { Fields = mappings, TimeGranularity = payload.TimeGranularity,
+        WriteMetadata(project, new FileMetadata { Fields = mappings, TimeGranularity = payload.TimeGranularity == "minute" ? "hour" : payload.TimeGranularity,
             TaskFields = payload.Tasks.Where(t => t.CustomFieldBinding.HasValue).ToDictionary(t => t.TaskCode, t => t.CustomFieldBinding!.Value),
             ProjectLines = payload.ProjectLines,
             InactiveDependencies = payload.Dependencies.Where(d => !d.Active).Select(d => new DepOut { FromTaskCode = d.FromTaskCode, ToTaskCode = d.ToTaskCode, Type = d.Type, Lag = d.Lag, Active = false }).ToList() });
@@ -380,7 +380,8 @@ internal static partial class Program
         if (t.Duration.HasValue)
         {
             var unit = node.ParentProject.Get(Prj.DurationFormat);
-            var dur = node.ParentProject.GetDuration(unit == TimeUnitType.Day ? t.Duration.Value / 1440 : t.Duration.Value, unit);
+            var minutesPerUnit = unit == TimeUnitType.Day ? 1440d : 60d;
+            var dur = node.ParentProject.GetDuration(t.Duration.Value / minutesPerUnit, unit);
             node.Set(Tsk.Duration, dur);
         }
 

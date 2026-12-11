@@ -1,3 +1,4 @@
+import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { hasProjectAccess } from '@/lib/projectAccess'
 import { BOARD_STAGES, TASK_PRIORITIES, type TaskMeta } from '@/lib/projectWorkspace'
 import { isUuid } from '@/lib/projectAccessPolicy'
@@ -227,6 +228,11 @@ export async function POST(req: NextRequest, { params }: Params) {
           continue
         }
       }
+      const precisionError = invalidScheduleField(task)
+      if (precisionError) {
+        await client.query('ROLLBACK')
+        return NextResponse.json(failure(precisionError, 400), { status: 400 })
+      }
       let code: string
       if (typeof task_code === 'string' && task_code.trim()) {
         const requestedCode = task_code.trim()
@@ -391,7 +397,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       'SELECT status_date, time_granularity, custom_fields FROM projects WHERE id = $1',
       [projectId],
     )
-    const projIsMinute = projRes.rows[0]?.time_granularity === 'minute'
+    const projIsMinute = isHourlyProject(projRes.rows[0]?.time_granularity)
     const customFields: TaskCustomField[] = projRes.rows[0]?.custom_fields ?? []
     const projStatusDate: string | null = projRes.rows[0]?.status_date
       ? toDateStr(projRes.rows[0].status_date as string)
@@ -403,6 +409,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const inputIds = taskInputs.map(t => t.id as string)
     const existingRows = await client.query('SELECT * FROM tasks WHERE project_id = $1', [projectId])
     const oldMap = new Map<string, Record<string, any>>(existingRows.rows.map(t => [t.id, t]))
+    const precisionError = taskInputs.map(t => invalidScheduleField(t, oldMap.get(t.id))).find(Boolean)
+    if (precisionError) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure(precisionError, 400), { status: 400 })
+    }
     const missingIds = inputIds.filter(id => !oldMap.has(id))
     if (missingIds.length) {
       await client.query('ROLLBACK')
@@ -894,7 +905,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     // here would duplicate the replacement dependencies posted later in the save.
     const confirmed = req.headers.get('x-gantt-confirmed-save') === '1'
     const deletion = planTaskDeletion(liveTasks, confirmed ? [] : depRows.rows as Dependency[], ids, {
-      includeDescendants: !Array.isArray(body.ids), isMinute: projectRows.rows[0]?.time_granularity === 'minute', operationId: randomUUID(),
+      includeDescendants: !Array.isArray(body.ids), isMinute: isHourlyProject(projectRows.rows[0]?.time_granularity), operationId: randomUUID(),
     })
     const allIdArr = [...deletion.deletedIds]
     if (!allIdArr.length) {

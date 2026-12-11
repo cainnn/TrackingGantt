@@ -1,3 +1,4 @@
+import { isHourlyProject } from '../../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
@@ -48,6 +49,6 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   return NextResponse.json(success({
     task: taskRes.rows[0],
-    lifecycle: resolveLifecycleReasons(lifecycleRes.rows, versions.rows, proj.rows[0].time_granularity === 'minute'),
+    lifecycle: resolveLifecycleReasons(lifecycleRes.rows, versions.rows, isHourlyProject(proj.rows[0].time_granularity)),
   }))
 }

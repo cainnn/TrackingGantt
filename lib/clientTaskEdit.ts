@@ -1,5 +1,5 @@
 import type { Dependency, Task } from '@/types'
-import { MIN_PER_DAY, MIN_PER_HOUR, SNAP_INTERVAL, addMinutesStr, diffMinutesStr, toDateTimeStr } from './clientTime'
+import { MIN_PER_DAY, MIN_PER_HOUR, SNAP_INTERVAL, alignHour, addMinutesStr, diffMinutesStr, toDateTimeStr } from './clientTime'
 
 /** Automatic anchoring must preserve tasks that already started on an earlier day. */
 export function hasPastStartDate(startDate: string | null | undefined, today: string | Date = new Date()): boolean {
@@ -22,7 +22,7 @@ export function scheduleDurationMinutes(startDate: string | null, endDate: strin
 }
 
 export function defaultTaskSchedule(startDate: string | null, isMinute: boolean, isMilestone = false): Pick<Task, 'start_date' | 'end_date' | 'duration'> {
-  const start = normalizeScheduleDate(startDate, isMinute)
+  const start = isMinute ? alignHour(startDate) : normalizeScheduleDate(startDate, false)
   const duration = isMilestone ? 0 : isMinute ? MIN_PER_HOUR : MIN_PER_DAY
   return { start_date: start, end_date: addMinutesStr(start, duration), duration }
 }
@@ -31,6 +31,7 @@ export function defaultTaskSchedule(startDate: string | null, isMinute: boolean,
 export function resizeTaskSchedule(task: Task, edge: 'start' | 'end', value: string, isMinute: boolean): Task {
   let start = normalizeScheduleDate(edge === 'start' ? value : task.start_date, isMinute)
   let end = normalizeScheduleDate(edge === 'end' ? value : task.end_date, isMinute)
+  if (isMinute) { start = alignHour(start); end = alignHour(end, 'end') }
   const span = scheduleDurationMinutes(start, end, isMinute)
   if (span == null) return task
   const minimum = task.is_milestone ? 0 : isMinute ? SNAP_INTERVAL : MIN_PER_DAY
@@ -44,7 +45,7 @@ export function resizeTaskSchedule(task: Task, edge: 'start' | 'end', value: str
 
 export function durationInputValue(duration: number | null, isMinute: boolean): string {
   if (duration == null) return ''
-  return String(isMinute ? duration : Math.round(duration / MIN_PER_DAY))
+  return String(isMinute ? duration / MIN_PER_HOUR : Math.round(duration / MIN_PER_DAY))
 }
 
 /** Only active FS/SS predecessors control the start. Unlinked automatic tasks
@@ -73,23 +74,29 @@ export function buildTaskScheduleEdit(
 
   if (field === 'duration') {
     const input = Number(value)
-    if (!Number.isFinite(input) || Math.round(input) <= 0) return {}
-    const duration = Math.round(input) * (isMinute ? 1 : MIN_PER_DAY)
+    if (!Number.isFinite(input) || !Number.isInteger(input) || input <= 0) return {}
+    const duration = input * (isMinute ? MIN_PER_HOUR : MIN_PER_DAY)
     if (!Number.isSafeInteger(duration)) return {}
-    const anchor = normalizeDate(anchoredToEnd ? task.end_date : task.start_date)
+    const previous = anchoredToEnd ? task.end_date : task.start_date
+    const anchor = isMinute ? alignHour(previous, anchoredToEnd ? 'end' : 'start') : normalizeDate(previous)
     if (!anchor) return {}
     const date = addMinutesStr(anchor, anchoredToEnd ? -duration : duration)
     if (!date) return {}
-    return anchoredToEnd ? { duration, start_date: date } : { duration, end_date: date }
+    const aligned = anchor !== normalizeDate(previous) ? { [anchoredToEnd ? 'end_date' : 'start_date']: anchor } : {}
+    return { ...aligned, ...(anchoredToEnd ? { duration, start_date: date } : { duration, end_date: date }) }
   }
 
   if (field === 'start_date' && !canEditTaskStart(task, deps)) return {}
   if (field === 'end_date' && !canEditTaskEnd(task, deps)) return {}
   const date = normalizeDate(value)
-  if (!date) return {}
+  if (!date || (isMinute && date !== alignHour(date))) return {}
   if (task.is_milestone) return { start_date: date, end_date: date, duration: 0 }
-  const start = field === 'start_date' ? date : normalizeDate(task.start_date)
-  const end = field === 'end_date' ? date : normalizeDate(task.end_date)
+  const otherField = field === 'start_date' ? 'end_date' : 'start_date'
+  const previous = normalizeDate(task[otherField])
+  const other = isMinute ? alignHour(previous, otherField === 'end_date' ? 'end' : 'start') : previous
+  const aligned = other !== previous ? { [otherField]: other } : {}
+  const start = field === 'start_date' ? date : other
+  const end = field === 'end_date' ? date : other
   const duration = scheduleDurationMinutes(start, end, isMinute) ?? task.duration
-  return { [field]: date, duration: duration != null && duration > 0 ? duration : task.duration }
+  return { ...aligned, [field]: date, duration: duration != null && duration > 0 ? duration : task.duration }
 }

@@ -1,3 +1,4 @@
+import { isHourlyProject } from '../../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const proj = await getAccessibleProject(projectId, auth.value)
   if (!proj.rows.length)
     return NextResponse.json(failure('Not found', 404), { status: 404 })
-  const isMinuteProject = proj.rows[0]?.time_granularity === 'minute'
+  const isMinuteProject = isHourlyProject(proj.rows[0]?.time_granularity)
 
   const v1Id = req.nextUrl.searchParams.get('v1')
   const v2Id = req.nextUrl.searchParams.get('v2')

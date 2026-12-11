@@ -1,5 +1,6 @@
 'use client'
 
+import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { planScheduleCollapse } from '@/lib/scheduleCollapse'
 import DependencyLagDialog from './DependencyLagDialog'
@@ -128,7 +129,7 @@ export const DEFAULT_TASK_NAME_WIDTH = COL_NAME
 const INIT_LEFT_W = taskGridWidth(DEFAULT_VISIBLE_COLS)
 
 // ─── Date helpers ──────────────────────────────────────────────────────────
-// 分钟级时间轴：addDays/diffDays 现在内部走分钟精度；调用方传"天"（可小数）。
+// 小时级时间轴：addDays/diffDays 现在内部走分钟精度；调用方传"天"（可小数）。
 const sod      = (d: Date) => { const r=new Date(d); r.setHours(0,0,0,0); return r }
 const addMins  = (d: Date, n: number) => { const r=new Date(d); r.setMinutes(r.getMinutes()+n); return r }
 const diffMins = (a: Date, b: Date) => Math.round((b.getTime()-a.getTime())/60_000)
@@ -136,14 +137,14 @@ const addDays  = (d: Date, n: number) => addMins(d, Math.round(n * 1440))
 const diffDays = (a: Date, b: Date) => diffMins(a, b) / 1440
 const formatCompareDelta = (minutes: number, isMinute: boolean) => {
   if (minutes === 0) return ''
-  const shown = isMinute ? Math.round(minutes) : Math.round(minutes / 1440)
+  const shown = isMinute ? Number((minutes / 60).toFixed(3)) : Math.round(minutes / 1440)
   if (shown === 0) return ''
-  return `${shown > 0 ? '+' : ''}${shown}${isMinute ? 'm' : 'd'}`
+  return `${shown > 0 ? '+' : ''}${shown}${isMinute ? 'h' : 'd'}`
 }
 const fmtDate  = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 const fmtDt    = (d: Date) => `${fmtDate(d)}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:00`
 const fmtWeek  = (d: Date) => d.toLocaleDateString('zh-CN', { year:'numeric', month:'2-digit', day:'2-digit' })
-const SNAP_MIN = 15
+const SNAP_MIN = 60
 const fmtStatusLineLabel = (value: string | null, isMinute: boolean) => {
   if (!value) return ''
   const d = new Date(value)
@@ -152,7 +153,7 @@ const fmtStatusLineLabel = (value: string | null, isMinute: boolean) => {
 }
 
 /** 把分钟数格式化为人类可读：
- *   - 分钟级项目：'1天3小时' / '5小时15分钟' / '45分钟' / '0分钟'
+ *   - 小时级项目：'1天3小时' / '5小时15分钟' / '45分钟' / '0分钟'
  *   - 天级项目（dayOnly=true）：'1天' / '0天'（按 1440 分钟四舍五入到整天）
  */
 function fmtMinDur(mins: number, opts?: { signed?: boolean; dayOnly?: boolean }): string {
@@ -162,7 +163,7 @@ function fmtMinDur(mins: number, opts?: { signed?: boolean; dayOnly?: boolean })
     const days = Math.round(abs / 1440)
     return `${sign}${days}天`
   }
-  if (abs === 0) return opts?.signed ? '0分钟' : '0分钟'
+  if (abs === 0) return '0小时'
   const d = Math.floor(abs / 1440)
   const h = Math.floor((abs % 1440) / 60)
   const m = abs % 60
@@ -175,7 +176,7 @@ function fmtMinDur(mins: number, opts?: { signed?: boolean; dayOnly?: boolean })
 
 function timeBasedPercent(task: Task, statusDate: Date | null): number {
   if (!statusDate || !task.start_date || !task.end_date) return task.percent_done ?? 0
-  // 分钟级：直接按时间戳比较，不再 sod() 截断到日。
+  // 小时级：直接按时间戳比较，不再 sod() 截断到日。
   const start = new Date(task.start_date)
   const end   = new Date(task.end_date)
   if (statusDate >= end)   return 100
@@ -227,7 +228,7 @@ interface Props {
   assignmentMeta?:Record<string,TaskMeta>
   onAllocate?:(target:AllocationTarget)=>void
   projectId: string
-  isMinute?: boolean  // 项目精度：true=分钟级，false=天级
+  isMinute?: boolean  // 项目精度：true=小时级，false=天级
   statusDate?: string | null
   colW?: number
   taskPredicate?: (task: Task) => boolean
@@ -765,7 +766,7 @@ export default function GanttChart({
     return { origin:o, totalDays:diffDays(o, addDays(sod(mx),21)) }
   }, [tasks, currentProject?.start_date, currentProject?.end_date, isMinute, statusDate, showComparison, diffFilter, comparisonMap])
 
-  // 像素/分钟：colW 是像素/天，1440 分钟/天。分钟级精度由此派生。
+  // 像素/分钟：colW 是像素/天，1440 分钟/天。小时级精度由此派生。
   const pxPerMin = colW / 1440
   const dateToX = useCallback((d: Date) => {
     if (isMinute) return diffMins(origin, d) * pxPerMin
@@ -796,10 +797,10 @@ export default function GanttChart({
     return dateToX(new Date(Math.round((minTs + maxTs) / 2)))
   }, [tasks, dateToX])
   const depLagToInput = useCallback((lag: number | null | undefined) => (
-    isMinute ? (lag ?? 0) : Number(((lag ?? 0) / 1440).toFixed(6))
+    isMinute ? (lag ?? 0) / 60 : Number(((lag ?? 0) / 1440).toFixed(6))
   ), [isMinute])
   const depLagFromInput = useCallback((lag: number) => (
-    isMinute ? lag : Math.round(lag * 1440)
+    Math.round(lag * (isMinute ? 60 : 1440))
   ), [isMinute])
 
   // ── 更新任务日期范围缓存 + 缩放居中 ────────────────────────────────────
@@ -1051,7 +1052,7 @@ export default function GanttChart({
   })), [dependencyGeometry, selectedDep, depDrag?.depId, viewport.left, viewport.width, rowWindow.start, rowWindow.end])
 
   // The time axis keeps its full width; only ticks near the horizontal viewport
-  // are created. This also bounds the 15-minute grid on long minute-level plans.
+  // are created. This also bounds the hourly grid on long plans.
   const tickIndices = (size: number, count: number) => rangeIndices(viewportRange(count, size, viewport.left, viewport.width, 2))
   const dayTicks = tickIndices(colW, totalDays)
   const visibleMonths = (() => {
@@ -1199,8 +1200,8 @@ export default function GanttChart({
   const handleStatusDateKey = useCallback((e: React.KeyboardEvent) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || !effectiveChartStatusDate) return
     e.preventDefault(); e.stopPropagation()
-    const minutes = (isMinute ? (e.shiftKey ? 60 : SNAP_MIN) : (e.shiftKey ? 7 : 1) * 1440) * (e.key === 'ArrowRight' ? 1 : -1)
-    const date = addMinutesStr(effectiveChartStatusDate, minutes)
+    const minutes = (isMinute ? (e.shiftKey ? 1440 : SNAP_MIN) : (e.shiftKey ? 7 : 1) * 1440) * (e.key === 'ArrowRight' ? 1 : -1)
+    const date = addMinutesStr(isMinute ? alignHour(effectiveChartStatusDate) : effectiveChartStatusDate, minutes)
     if (!date) return
     if (readOnly || viewSnapshot) { setPreviewStatusDate(date); onStatusDatePreviewChange?.(date) }
     else { dispatch(labelDraftStep('移动状态日期线')); dispatch(setStatusDate({ projectId, statusDate: date })) }
@@ -1442,7 +1443,7 @@ export default function GanttChart({
           setDrag(prev => prev ? { ...prev, dragging: true } : null)
         }
 
-        // 只有在真正拖动时才更新日期（分钟级精度，吸附到 15 分钟）
+        // 只有在真正拖动时才更新日期（小时级精度，吸附到整点）
         if (drag.dragging || Math.abs(dx) > 4) {
           setHoverPoint({ x: e.clientX, y: e.clientY })
           const minsRaw = Math.round(dx * 1440 / colW)
@@ -1535,6 +1536,10 @@ export default function GanttChart({
             newStart = new Date(resized.start_date!)
           }
 
+          if (subdayDrag) {
+            newStart = new Date(alignHour(fmtDt(newStart))!)
+            newEnd = orig.is_milestone ? newStart : new Date(alignHour(fmtDt(newEnd), 'end')!)
+          }
           let map: Record<string, Task> = {
             [orig.id]: {
               ...orig,
@@ -1828,7 +1833,7 @@ export default function GanttChart({
     if (!value) return null
     const d = value instanceof Date ? value : new Date(String(value))
     if (isNaN(d.getTime())) return null
-    return isMinute ? fmtDt(d) : `${fmtDate(sod(d))}T00:00:00`
+    return isMinute ? alignHour(fmtDt(d)) : `${fmtDate(sod(d))}T00:00:00`
   }, [isMinute])
 
   const autoAnchorForTask = useCallback((task: Task, allTasks: Task[] = tasks): string => {
@@ -3233,8 +3238,8 @@ export default function GanttChart({
                        }}>
                     {cellEdit?.taskId === t.id && cellEdit.field === 'duration'
                       ? <input autoFocus type="number" min={1} step={1}
-                               aria-label={isMinute ? '工期（分钟）' : '工期（天）'}
-                               title={isMinute ? '工期（分钟）' : '工期（天）'}
+                               aria-label={isMinute ? '工期（小时）' : '工期（天）'}
+                               title={isMinute ? '工期（小时）' : '工期（天）'}
                                className="w-full border border-blue-400 rounded px-1 text-[11px] outline-none text-right"
                                value={cellEdit.value}
                                onChange={e => setCellEdit(p => p ? { ...p, value: e.target.value } : null)}
@@ -3357,7 +3362,7 @@ export default function GanttChart({
                         onBlur={e => {
                           if (cancelEditorRef.current) { setActiveEditor(null); return }
                           const v = depLagFromInput(Number(e.target.value) || 0)
-                          if (v !== (incomingDeps[0].lag ?? 0)) handleDepLagChange(incomingDeps[0].id, v)
+                          if (v % 60 === 0 && v !== (incomingDeps[0].lag ?? 0)) handleDepLagChange(incomingDeps[0].id, v)
                           setActiveEditor(null)
                         }}
                         onKeyDown={e => {
@@ -3688,7 +3693,7 @@ export default function GanttChart({
               </>
             ) : (
               <>
-                {/* ── 分钟级 + 默认：顶 = 日期(周X)，二 = 小时（每天 24 格）── */}
+                {/* ── 小时级 + 默认：顶 = 日期(周X)，二 = 小时（每天 24 格）── */}
                 {dayTicks.map(d => {
                   const WEEKDAY_CN = ['日', '一', '二', '三', '四', '五', '六']
                   const date = addDays(origin, d)
@@ -4034,7 +4039,7 @@ export default function GanttChart({
             const customColor=assignmentMeta?.[t.id]?.color
             const x  = dateToX(new Date(t.start_date))
             // 最小条宽：天级用 0.4 个列宽（保证不足一天的任务可见）；
-            // 分钟级走绝对像素，避免小时级任务被拉成"一天"宽。
+            // 小时级走绝对像素，避免小时级任务被拉成"一天"宽。
             const minW = subdayDrag ? 4 : colW * 0.4
             const w  = Math.max(minW, dateToX(new Date(t.end_date))-x)
             const y  = i*ROW_H + BAR_TOP

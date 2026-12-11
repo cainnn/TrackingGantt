@@ -75,14 +75,14 @@ function formatLag(lag: number, isMinute: boolean): string {
   if (lag === 0) return ''
   const sign = lag > 0 ? '+' : '-'
   const abs = Math.abs(lag)
-  if (!isMinute) return `${sign}${Math.round(abs / 1440)}d`
+  if (!isMinute && abs % 1440 === 0) return `${sign}${abs / 1440}d`
   if (abs % 1440 === 0) return `${sign}${abs / 1440}d`
   if (abs % 60 === 0) return `${sign}${abs / 60}h`
   return `${sign}${abs}m`
 }
 
 function formatLagCell(lag: number, isMinute: boolean): number {
-  return isMinute ? lag : Math.round(lag / 1440)
+  return isMinute ? lag / 60 : lag / 1440
 }
 
 function formatPredecessors(taskId: string, deps: Dependency[], codeMap: Map<string, string>, isMinute: boolean): string {
@@ -182,7 +182,7 @@ function buildRowData(
     start_date: fmtCellDt(t.start_date),
     end_date: fmtCellDt(t.end_date),
     // 内部统一存分钟，Excel 默认用天；仅分钟级项目保留分钟。
-    duration: (t.duration ?? 0) / (isMinute ? 1 : MIN_PER_DAY),
+    duration: (t.duration ?? 0) / (isMinute ? 60 : MIN_PER_DAY),
     milestone: t.is_milestone ? '是' : '否',
     auto_schedule: t.auto_schedule !== false ? '是' : '否',
     predecessors: formatPredecessors(t.id, deps, codeMap, isMinute),
@@ -259,7 +259,7 @@ function populateSheet(
 ) {
   const customColumns = customFieldExportColumns(customFields)
   ws.columns = [...COLUMNS.map(column => column.key === 'duration'
-    ? { ...column, header: isMinute ? '工期(分钟)' : '工期(天)' }
+    ? { ...column, header: isMinute ? '工期(小时)' : '工期(天)' }
     : { ...column }), ...customColumns.map(({ header, key, width }) => ({ header, key, width, style: { numFmt: '@' } }))] as ExcelJS.Column[]
   styleHeaderRow(ws)
 

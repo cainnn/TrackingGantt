@@ -1,3 +1,4 @@
+import { invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
@@ -55,6 +56,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
     if (!existing.rows.length) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('Project not found', 404), { status: 404 })
+    }
+    const precisionError = invalidScheduleField({ start_date, end_date, status_date }, existing.rows[0])
+    if (precisionError) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure(precisionError, 400), { status: 400 })
     }
     const fields = Object.hasOwn(body, 'custom_fields') ? normalizeCustomFields(body.custom_fields, existing.rows[0].custom_fields ?? []) : null
     let baseline: PlanBaseline | null = existing.rows[0].plan_baseline ?? null

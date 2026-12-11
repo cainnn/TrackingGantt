@@ -117,7 +117,7 @@ test('calendar-day baseline variance does not gain or lose an hour across DST', 
   const after = { ...before, start_date: '2026-03-09T00:00:00', end_date: '2026-03-10T00:00:00' }
   assert.deepEqual(taskScheduleVariance(after, before), { start: 2880, finish: 2880, duration: 0 })
   assert.equal(formatBaselineDuration(2880, false, true), '+2天')
-  assert.equal(formatBaselineDuration(-15, true, true), '-15分钟')
+  assert.equal(formatBaselineDuration(-15, true, true), '-0.25小时')
   assert.equal(formatBaselineDuration(720, false), '0.5天')
   assert.equal(formatBaselineDuration(0, false), '0天')
   assert.equal(formatBaselineDuration(null, true), '—')

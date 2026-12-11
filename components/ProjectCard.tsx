@@ -1,5 +1,6 @@
 'use client'
 
+import { isHourlyProject } from '../lib/projectPrecision'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useAppDispatch } from '@/store/hooks'
@@ -129,9 +130,9 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
                 <h3 className="font-semibold text-gray-900 hover:text-blue-600">
                   {project.name}
                 </h3>
-                {project.time_granularity === 'minute' && (
+                {isHourlyProject(project.time_granularity) && (
                   <span className="flex-none text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-200">
-                    分钟级
+                    小时级
                   </span>
                 )}
               </Link>
@@ -150,7 +151,7 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
             <div className="flex items-center gap-1">
               <span className="text-gray-500">开始：</span>
               {(() => {
-                const isMinute = project.time_granularity === 'minute'
+                const isMinute = isHourlyProject(project.time_granularity)
                 const sliceLen = isMinute ? 16 : 10
                 const ctlVal = (project.start_date ?? '').slice(0, sliceLen)
                 const dispVal = isMinute ? ctlVal.replace('T', ' ') : ctlVal
@@ -161,7 +162,7 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
               <div className="flex items-center gap-1">
                 <span className="text-gray-500">预计完成：</span>
                 <span className="text-gray-700 text-xs font-medium">
-                  {project.time_granularity === 'minute'
+                  {isHourlyProject(project.time_granularity)
                     ? project.estimated_end_date.slice(0, 16).replace('T', ' ')
                     : project.estimated_end_date.slice(0, 10)}
                 </span>
@@ -169,7 +170,7 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
             )}
             {project.status_date && (
               <p className="text-blue-600">
-                {project.time_granularity === 'minute' ? '状态时间' : '状态日期'}：{project.time_granularity === 'minute'
+                {isHourlyProject(project.time_granularity) ? '状态时间' : '状态日期'}：{isHourlyProject(project.time_granularity)
                   ? project.status_date.slice(0, 16).replace('T', ' ')
                   : project.status_date.slice(0, 10)}
               </p>

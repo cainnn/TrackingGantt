@@ -1,5 +1,6 @@
 'use client'
 
+import { isHourlyProject } from '../../lib/projectPrecision'
 import PlanBaselinePanel from './PlanBaselinePanel'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
@@ -67,7 +68,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
   const { versions } = useAppSelector(s => s.versions)
   const { tasks, dependencies, comparison, diffFilter, selectedIds } = useAppSelector(s => s.tasks)
   const currentProject = useAppSelector(s => s.project.currentProject)
-  const isMinute = currentProject?.time_granularity === 'minute'
+  const isMinute = isHourlyProject(currentProject?.time_granularity)
   const formatStatusDate = useCallback((value?: string | null) => {
     if (!value) return ''
     const s = String(value)

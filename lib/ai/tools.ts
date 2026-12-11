@@ -49,7 +49,7 @@ export const AI_TOOLS = [
           name:             { type: 'string', description: 'Task name' },
           start_date:       { type: 'string', description: 'Start datetime: YYYY-MM-DDTHH:mm or YYYY-MM-DD (defaults 00:00)' },
           end_date:         { type: 'string', description: 'End datetime: YYYY-MM-DDTHH:mm or YYYY-MM-DD' },
-          duration:         { type: 'number', description: 'Duration in minutes (1 hour=60, 1 day=1440)' },
+          duration:         { type: 'number', description: 'Duration in multiples of 60 minutes (1 hour=60, 1 day=1440)' },
           assignee:         { type: 'string', description: 'Person responsible' },
           parent_task_code: { type: 'string', description: 'Parent task code to nest under' },
           is_milestone:     { type: 'boolean', description: 'Whether this is a milestone (duration=0)' },
@@ -105,7 +105,7 @@ export const AI_TOOLS = [
           from_task_code: { type: 'string', description: 'Predecessor task code' },
           to_task_code:   { type: 'string', description: 'Successor task code' },
           type:           { type: 'number', enum: [0, 1, 2, 3], description: '0=SS, 1=SF, 2=FS(default), 3=FF' },
-          lag:            { type: 'number', description: 'Lag in the current project unit: minutes for minute-level projects, days for day-level projects (default 0)' },
+          lag:            { type: 'number', description: 'Lag in the current project unit: whole hours for hourly projects, days for day-level projects (default 0)' },
         },
         required: ['from_task_code', 'to_task_code'],
       },
@@ -227,7 +227,7 @@ export function buildSystemPrompt(
       { allTasks: tasks, deps: dependencies, planBaseline, isMinute }).reason
     const durDisplay = t.duration == null
       ? ''
-      : (dayOnly ? `${Math.round(t.duration / 1440)}天` : `${t.duration}分钟`)
+      : (dayOnly ? `${Math.round(t.duration / 1440)}天` : `${Number((t.duration / 60).toFixed(3))}小时`)
     return [
       t.task_code, t.name,
       t.created_at?.split('T')[0] ?? '',
@@ -290,7 +290,7 @@ Today: ${today}
 Status date: ${fmtStatusDateForPrompt(statusDate)}
 ${progress != null ? `Overall progress: ${progress}%` : ''}
 
-Project granularity: ${isMinute ? '分钟级（minute）—— 时长用分钟/小时/天混合输出' : '天级（day）—— 所有时长统一按整天输出，不要出现分钟、小时'}
+Project granularity: ${isMinute ? '小时级（hour）—— 排期使用整点，工期和依赖间隔以整数小时或天表示' : '天级（day）—— 所有时长统一按整天输出，不要出现分钟、小时'}
 Tasks (code | name | created | start | end | duration | assignee | %done_ref | parent_code | milestone | baseline_start | baseline_end | baseline_duration | start_delta | finish_delta | duration_delta | delay_flag | delay_reason):
 - **created** 是任务创建时间，用于判断本期新增任务及审计上下文。
 - **baseline_start / baseline_end / baseline_duration** 来自用户显式设置的固定基线；start_delta / finish_delta / duration_delta 均为当前值减固定基线值。保存新版本不改变基线。
@@ -299,7 +299,7 @@ Tasks (code | name | created | start | end | duration | assignee | %done_ref | p
 - **%done_ref** 是按状态日期自动计算出来的参考进度，只能作为背景信息；不要把它作为周报/计划变更分析的主要依据。
 - **delay_flag** 格式：${dayOnly
   ? '"延期+N天" / "提前-N天"；这是判定延期/提前的权威依据，总结时必须列出天数。本项目是天级项目，禁止使用分钟、小时单位。'
-  : '"延期+N天" / "提前-N天" / "延期+N小时" / "延期+N分钟"，根据实际时长精度输出；为空表示无变化。这是判定延期/提前的权威依据，总结时必须列出。'}
+  : '"延期+N天" / "提前-N天" / "延期+N小时"，根据实际时长精度输出；为空表示无变化。这是判定延期/提前的权威依据，总结时必须列出。'}
 - **delay_reason** 是基线分析线索；上游也发生偏差不等于已证明因果。结合依赖、时差和操作记录核实，未确定原因时明确说明。
 ${taskRows.length > 0 ? taskRows.join('\n') : '(empty)'}
 ${tasks.length > 200 ? `... and ${tasks.length - 200} more tasks` : ''}

@@ -57,7 +57,7 @@ test('AI schedule context uses the fixed baseline and includes start, finish and
   const changed = { ...a, duration: 90, baseline_end_date: '2020-01-01' }
   const prompt = buildSystemPrompt('测试', [changed], [], [], '2030-01-01T09:30:00', 0, [], true, [], '2030-01-01', fixed)
   assert.match(prompt, /baseline_start \| baseline_end \| baseline_duration \| start_delta \| finish_delta \| duration_delta/)
-  assert.match(prompt, /60分钟 \| 0分钟 \| 0分钟 \| \+30分钟 \| 无偏差/)
+  assert.match(prompt, /1小时 \| 0小时 \| 0小时 \| \+0\.5小时 \| 无偏差/)
   assert.doesNotMatch(prompt, /2020-01-01/)
   const noBaseline = buildSystemPrompt('测试', [changed], [], [], null, 0, ['a'])
   assert.match(noBaseline, /尚未设置；必须明确无法判断基线偏差/)

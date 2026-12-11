@@ -17,7 +17,7 @@ export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, m
 export const TIMELINE_ZOOM = [3, 7, 14, 28, 56, 240, 720, 1440] as const
 export function clampTimelineZoom(width: number): number { return Math.max(3, Math.min(1440, Number.isFinite(width) ? width : 28)) }
 export function taskDragStep(width:number, minuteProject:boolean) {
-  if(minuteProject) return 15
+  if(minuteProject) return 60
   return width>=240 ? 60 : 1440
 }
 export function timelineScale(width: number): string { return width >= 240 ? '小时' : width >= 14 ? '天' : width >= 7 ? '周' : '月' }

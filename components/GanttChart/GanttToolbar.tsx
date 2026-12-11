@@ -387,7 +387,7 @@ export default function GanttToolbar({
     for (const t of tasks) taskInfoMap.set(t.id, { code: t.task_code, name: t.name })
     const lookup = (id: string) => taskInfoMap.get(id) ?? { code: '?', name: '(未知任务)' }
     const fmtLag = (lag: number | null | undefined) => (
-      isMinute ? `${lag ?? 0}m` : `${Math.round((lag ?? 0) / 1440)}d`
+      isMinute ? `${(lag ?? 0) / 60}h` : `${Math.round((lag ?? 0) / 1440)}d`
     )
 
     const items: DepChangeItem[] = []
@@ -688,7 +688,7 @@ export default function GanttToolbar({
         start_date: exportDate(plan.start),
         end_date: exportDate(plan.end),
         status_date: exportDate(plan.date),
-        time_granularity: isMinute ? 'minute' : 'day',
+        time_granularity: isMinute ? 'hour' : 'day',
         custom_fields: plan.fields ?? [],
         project_lines: plan.lines,
         tasks: plan.tasks
@@ -1845,7 +1845,7 @@ export default function GanttToolbar({
                     includeTime={isMinute}
                     min={statusDateRange.min}
                     max={statusDateRange.max}
-                    minuteStep={isMinute ? 1 : 15}
+
                   />
                 )
               })()}
@@ -1974,7 +1974,7 @@ export default function GanttToolbar({
               includeTime={isMinute}
               min={statusDateRange.min}
               max={statusDateRange.max}
-              minuteStep={isMinute ? 1 : 15}
+
             />}
           </>
         )}

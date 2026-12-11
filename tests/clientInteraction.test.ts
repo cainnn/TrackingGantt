@@ -32,10 +32,10 @@ test('range paste rejects derived fields, invalid date spans, summaries and out 
   assert.throws(() => applyGridPaste(tasks, [], ['2'], ['end'], { taskId: '2', col: 'end' }, '2026-02-31', false), /日期无效/)
   assert.throws(() => applyGridPaste(tasks, [], ['2'], ['name'], { taskId: '2', col: 'name' }, 'a\tb', false), /超出/)
 })
-test('minute paste preserves minutes while day paste stores full-day durations', () => {
+test('hourly paste converts hours to stored minutes while day paste stores full-day durations', () => {
   for (const isMinute of [true, false]) {
     const result = applyGridPaste([task('1')], [], ['1'], ['duration'], { taskId: '1', col: 'duration' }, '45', isMinute)
-    assert.equal(result.tasks[0].duration, isMinute ? 45 : 64800)
+    assert.equal(result.tasks[0].duration, isMinute ? 2700 : 64800)
   }
 })
 test('bulk move includes descendants once, pins moved leaves and preserves other manual tasks', () => {
@@ -59,7 +59,7 @@ test('bulk automatic scheduling preserves past dates even when the status or par
     assert.deepEqual(updated, { ...original, auto_schedule: true })
     const noChange = buildBulkEdit([updated], [], ['2'], { autoSchedule: true }, isMinute, '2026-11-15T00:00:00', '2026-11-08')
     assert.deepEqual(noChange, [])
-    const moved = buildBulkEdit([original], [], ['2'], { autoSchedule: true, shiftMinutes: isMinute ? 15 : 1440 }, isMinute, '2026-11-15T00:00:00', '2026-11-08')[0]
+    const moved = buildBulkEdit([original], [], ['2'], { autoSchedule: true, shiftMinutes: isMinute ? 60 : 1440 }, isMinute, '2026-11-15T00:00:00', '2026-11-08')[0]
     assert.notEqual(moved.start_date, original.start_date)
     assert.equal(moved.auto_schedule, false)
   }

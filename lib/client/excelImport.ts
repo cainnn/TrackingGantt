@@ -92,33 +92,34 @@ function parseDateCell(v: unknown): string | null {
 // 表头单位优先于项目粒度；旧版“工期(分钟)”继续按分钟读取，无单位默认天。
 function parseDurationCell(row: Record<string, unknown>): number | null {
   const minuteValue = row['工期(分钟)'] ?? row['工期（分钟）']
-  const raw = minuteValue ?? row['工期(天)'] ?? row['工期（天）'] ?? row['工期']
+  const hourValue = row['工期(小时)'] ?? row['工期（小时）']
+  const raw = hourValue ?? minuteValue ?? row['工期(天)'] ?? row['工期（天）'] ?? row['工期']
   if (raw == null || String(raw).trim() === '') return null
   const value = Number(raw)
   if (!Number.isFinite(value)) return 0
-  return Math.round(value * (minuteValue != null ? 1 : MIN_PER_DAY))
+  return Math.round(value * (hourValue != null ? 60 : minuteValue != null ? 1 : MIN_PER_DAY))
 }
 
 // Parse predecessor strings like "3FS+2d,5SS-1d" or "!T-003FS+2d,T-005SS-1d"
 // Leading "!" marks the dependency as disabled (active=false)
 const PRED_RE = /(!?)([A-Za-z]*-?\d+)(SS|SF|FS|FF)?([+-]\d+(?:m|h|d)?)?/g
 
-function parseLagValue(v: unknown, isMinute: boolean): number {
+function parseLagValue(v: unknown, lagUnit: number): number {
   const s = String(v ?? '').trim()
   if (!s) return 0
   const m = s.match(/^([+-]?\d+)(m|h|d)?$/i)
   if (!m) {
     const n = Number(s)
-    return Number.isFinite(n) ? Math.round(n * (isMinute ? 1 : 1440)) : 0
+    return Number.isFinite(n) ? Math.round(n * lagUnit) : 0
   }
   const n = Number(m[1])
-  const unit = (m[2] ?? (isMinute ? 'm' : 'd')).toLowerCase()
+  const unit = (m[2] ?? (lagUnit === 60 ? 'h' : lagUnit === 1 ? 'm' : 'd')).toLowerCase()
   if (unit === 'd') return n * 1440
   if (unit === 'h') return n * 60
   return n
 }
 
-function parsePredecessors(s: string, toTaskCode: string, isMinute: boolean): ImportDep[] {
+function parsePredecessors(s: string, toTaskCode: string, lagUnit: number): ImportDep[] {
   if (!s || !s.trim()) return []
   const deps: ImportDep[] = []
   let m: RegExpExecArray | null
@@ -127,7 +128,7 @@ function parsePredecessors(s: string, toTaskCode: string, isMinute: boolean): Im
     const active = m[1] !== '!'
     const fromCode = m[2]
     const type = m[3] ? DEP_TYPE_MAP[m[3]] ?? 2 : 2
-    const lag = m[4] ? parseLagValue(m[4], isMinute) : 0
+    const lag = m[4] ? parseLagValue(m[4], lagUnit) : 0
     deps.push({ from_task_code: fromCode, to_task_code: toTaskCode, type, lag, active })
   }
   return deps
@@ -355,8 +356,10 @@ export async function parseExcelFile(file: File, options: { isMinute?: boolean; 
     bindings.set(code, JSON.parse(sorted.map(([, value]) => value).join('')))
   }
   // 未指定项目粒度时，延迟列沿用文件的分钟标注，否则默认天。
-  const isMinute = options.isMinute ?? rows.some(row =>
-    row['工期(分钟)'] != null || row['工期（分钟）'] != null)
+  const lagUnit = headers.some(h => ['工期(分钟)', '工期（分钟）'].includes(h)) ? 1
+    : headers.some(h => ['工期(小时)', '工期（小时）'].includes(h)) ? 60
+    : headers.some(h => ['工期(天)', '工期（天）'].includes(h)) ? MIN_PER_DAY
+    : options.isMinute ? 60 : MIN_PER_DAY
 
   const tasks: ImportTask[] = []
   const dependencies: ImportDep[] = []
@@ -409,13 +412,13 @@ export async function parseExcelFile(file: File, options: { isMinute?: boolean; 
 
     const predStr = String(row['前置依赖'] ?? '').trim()
     if (predStr) {
-      const parsed = parsePredecessors(predStr, taskCode, isMinute)
+      const parsed = parsePredecessors(predStr, taskCode, lagUnit)
       // If a separate "延迟" column exists, use it to override lag for all deps
       const lagOverride = row['延迟']
       if (lagOverride != null && String(lagOverride).trim() !== '') {
         const lagVal = Number(lagOverride)
         if (!isNaN(lagVal)) {
-          parsed.forEach(d => { d.lag = Math.round(lagVal * (isMinute ? 1 : 1440)) })
+          parsed.forEach(d => { d.lag = Math.round(lagVal * lagUnit) })
         }
       }
       dependencies.push(...parsed)

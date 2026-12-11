@@ -1,5 +1,6 @@
 'use client'
 
+import { isHourlyProject } from '../../lib/projectPrecision'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Task } from '@/types'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
@@ -9,7 +10,7 @@ import { buildTaskRepair } from '@/lib/clientTaskRepair'
 import { toDateTimeStr } from '@/lib/clientTime'
 import { getNowYmdHm, getTodayYmd } from '@/lib/statusDatePolicy'
 
-const repairAnchor = (isMinute: boolean) => isMinute ? `${getNowYmdHm()}:00` : `${getTodayYmd()}T00:00:00`
+const repairAnchor = (isMinute: boolean) => isMinute ? `${getNowYmdHm().slice(0, 13)}:00:00` : `${getTodayYmd()}T00:00:00`
 const PAGE_SIZE = 100
 
 export default function TaskRepairPanel({ tasks, onClose }: { tasks: Task[]; onClose: () => void }) {
@@ -17,7 +18,7 @@ export default function TaskRepairPanel({ tasks, onClose }: { tasks: Task[]; onC
   const dependencies = useAppSelector(state => state.tasks.dependencies)
   const project = useAppSelector(state => state.project.currentProject)
   const history = useAppSelector(state => state.draft)
-  const isMinute = project?.time_granularity === 'minute'
+  const isMinute = isHourlyProject(project?.time_granularity)
   const [date, setDate] = useState(() => repairAnchor(isMinute))
   const [page, setPage] = useState(0)
   const [notice, setNotice] = useState('')

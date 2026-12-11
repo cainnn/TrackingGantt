@@ -99,17 +99,16 @@ test('day edits use calendar dates across daylight saving changes', () => {
   }
 })
 
-test('minute-level edits preserve the time and keep minute input units', () => {
+test('hourly edits use whole hours and align legacy endpoints only when rescheduling', () => {
   const original = task({ start_date: '2026-06-01T09:15:00', end_date: '2026-06-01T10:45:00', duration: 90 })
-  assert.equal(durationInputValue(original.duration, true), '90')
-  assert.deepEqual(buildTaskScheduleEdit(original, [], 'duration', '45', true), {
-    duration: 45, end_date: '2026-06-01T10:00:00',
+  assert.equal(durationInputValue(original.duration, true), '1.5')
+  assert.deepEqual(buildTaskScheduleEdit(original, [], 'duration', '0.5', true), {})
+  assert.deepEqual(buildTaskScheduleEdit(original, [], 'end_date', '2026-06-01T12:15', true), {})
+  assert.deepEqual(buildTaskScheduleEdit(original, [], 'duration', '2', true), {
+    start_date: '2026-06-01T09:00:00', duration: 120, end_date: '2026-06-01T11:00:00',
   })
-  assert.deepEqual(buildTaskScheduleEdit(original, [dependency(3)], 'duration', '45', true), {
-    duration: 45, start_date: '2026-06-01T10:00:00',
-  })
-  assert.deepEqual(buildTaskScheduleEdit(original, [], 'end_date', '2026-06-01T11:00', true), {
-    end_date: '2026-06-01T11:00:00', duration: 105,
+  assert.deepEqual(buildTaskScheduleEdit(original, [dependency(3)], 'duration', '1', true), {
+    end_date: '2026-06-01T11:00:00', duration: 60, start_date: '2026-06-01T10:00:00',
   })
 })
 
@@ -141,37 +140,37 @@ test('new day tasks and restored milestones have one full day stored in minutes'
   assert.deepEqual(defaultTaskSchedule(milestone.start_date, false), normal)
 })
 
-test('new minute tasks and restored milestones preserve their time with a one-hour default', () => {
+test('new hourly tasks and restored milestones align their start with a one-hour default', () => {
   const normal = defaultTaskSchedule('2026-06-01T09:15:00', true)
   assert.deepEqual(normal, {
-    start_date: '2026-06-01T09:15:00', end_date: '2026-06-01T10:15:00', duration: 60,
+    start_date: '2026-06-01T09:00:00', end_date: '2026-06-01T10:00:00', duration: 60,
   })
   const milestone = defaultTaskSchedule(normal.start_date, true, true)
   assert.equal(milestone.duration, 0)
-  assert.equal(milestone.end_date, '2026-06-01T09:15:00')
+  assert.equal(milestone.end_date, '2026-06-01T09:00:00')
   assert.deepEqual(defaultTaskSchedule(milestone.start_date, true), normal)
 })
 
-test('resizing a minute task to 45 minutes stays consistent through save', () => {
+test('resizing an old minute task to one hour stays consistent through save', () => {
   const original = task({ start_date: '2026-06-01T09:15:00', end_date: '2026-06-01T10:45:00', duration: 90 })
   const resized = resizeTaskSchedule(original, 'end', '2026-06-01T10:00:00', true)
   assert.equal(resized.end_date, '2026-06-01T10:00:00')
-  assert.equal(resized.duration, 45)
-  assert.equal(buildSaveDiff([original], [], [resized], []).tasksToUpdate[0].duration, 45)
+  assert.equal(resized.duration, 60)
+  assert.equal(buildSaveDiff([original], [], [resized], []).tasksToUpdate[0].duration, 60)
   const leftResize = resizeTaskSchedule(original, 'start', '2026-06-01T10:00:00', true)
   assert.equal(leftResize.start_date, '2026-06-01T10:00:00')
-  assert.equal(leftResize.end_date, original.end_date)
-  assert.equal(leftResize.duration, 45)
+  assert.equal(leftResize.end_date, '2026-06-01T11:00:00')
+  assert.equal(leftResize.duration, 60)
 })
 
 test('resizing across the opposite edge clamps both date and duration to project precision', () => {
   const minuteTask = task({ start_date: '2026-06-01T09:15:00', end_date: '2026-06-01T10:45:00', duration: 90 })
   const right = resizeTaskSchedule(minuteTask, 'end', '2026-06-01T08:00:00', true)
-  assert.equal(right.end_date, '2026-06-01T09:30:00')
-  assert.equal(right.duration, 15)
+  assert.equal(right.end_date, '2026-06-01T10:00:00')
+  assert.equal(right.duration, 60)
   const left = resizeTaskSchedule(minuteTask, 'start', '2026-06-01T11:00:00', true)
-  assert.equal(left.start_date, '2026-06-01T10:30:00')
-  assert.equal(left.duration, 15)
+  assert.equal(left.start_date, '2026-06-01T10:00:00')
+  assert.equal(left.duration, 60)
   const day = resizeTaskSchedule(task(), 'end', '2026-05-30', false)
   assert.equal(day.end_date, '2026-06-02T00:00:00')
   assert.equal(day.duration, 1440)
@@ -193,7 +192,7 @@ test('unlinked automatic starts are editable by mouse, keyboard and schedule bui
   })
   const minute = task({ auto_schedule: true, start_date: '2026-06-01T09:15:00', end_date: '2026-06-01T10:45:00', duration: 90 })
   assert.deepEqual(buildTaskScheduleEdit(minute, [], 'start_date', '2026-06-01T09:00', true), {
-    start_date: '2026-06-01T09:00:00', duration: 105,
+    start_date: '2026-06-01T09:00:00', end_date: '2026-06-01T11:00:00', duration: 120,
   })
 })
 test('start editability respects all active predecessors, independent of order, and excludes summary dates', () => {
@@ -219,7 +218,7 @@ test('editing an unlinked milestone start moves its finish and preserves zero du
 
 test('automatic FS/SS finish edits preserve the start, recalculate duration and cascade successors in both precisions', () => {
   for (const isMinute of [false, true]) for (const type of [0, 2]) {
-    const at = (day: number) => `2026-06-0${day}T${isMinute ? '09:15' : '00:00'}:00`
+    const at = (day: number) => `2026-06-0${day}T${isMinute ? '09:00' : '00:00'}:00`
     const predecessor = task({ id: 'predecessor', start_date: at(1), end_date: at(2), duration: 1440 })
     const original = task({ auto_schedule: true, start_date: at(type === 0 ? 1 : 2), end_date: at(4), duration: (type === 0 ? 3 : 2) * 1440 })
     const successor = task({ id: 'successor', auto_schedule: true, start_date: at(4), end_date: at(5), duration: 1440 })

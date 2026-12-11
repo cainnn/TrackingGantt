@@ -1,4 +1,5 @@
 'use client'
+import { isHourlyProject } from '../projectPrecision'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { addTasks, markDirty, setSelectedIds } from '@/store/slices/tasksSlice'
 import { newRootTask } from '../newRootTask'
@@ -8,7 +9,7 @@ export type TaskTarget = { stage?: BoardStage; priority?: TaskPriority; assignee
 export function useCreateProjectTask(projectId: string, statusDate: string | null) {
   const dispatch = useAppDispatch()
   const tasks = useAppSelector(s => s.tasks.tasks)
-  const minute = useAppSelector(s => s.project.currentProject?.time_granularity === 'minute')
+  const minute = useAppSelector(s => isHourlyProject(s.project.currentProject?.time_granularity))
   return (name: string, target: TaskTarget = {}) => {
     const anchor = target.date ? target.date + (minute ? 'T09:00:00' : 'T00:00:00') : statusDate
     const task = newRootTask(projectId, tasks, anchor, minute, name.trim())

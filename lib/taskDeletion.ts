@@ -13,7 +13,7 @@ export interface DeletionOptions {
 }
 
 export function deletionAnchor(isMinute = false): string {
-  return isMinute ? `${getNowYmdHm()}:00` : `${getTodayYmd()}T00:00:00`
+  return isMinute ? `${getNowYmdHm().slice(0, 13)}:00:00` : `${getTodayYmd()}T00:00:00`
 }
 
 /** Remove activities as zero-duration nodes, retaining the outer dependency events and summed lags. */

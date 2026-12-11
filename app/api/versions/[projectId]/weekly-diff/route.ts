@@ -1,3 +1,4 @@
+import { isHourlyProject } from '../../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
@@ -146,7 +147,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const base = baseRes.rows[0]
   if (!base) return NextResponse.json(failure('没有可对比的前一次状态日期版本', 404), { status: 404 })
 
-  const isMinute = projectRes.rows[0].time_granularity === 'minute'
+  const isMinute = isHourlyProject(projectRes.rows[0].time_granularity)
   const oldTasks: SnapshotTask[] = Array.isArray(base.snapshot?.tasks) ? base.snapshot.tasks : []
   const newTasks: SnapshotTask[] = Array.isArray(current.snapshot?.tasks) ? current.snapshot.tasks : []
   const oldDeps: SnapshotDep[] = Array.isArray(base.snapshot?.dependencies) ? base.snapshot.dependencies : []

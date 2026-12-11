@@ -1,3 +1,4 @@
+import { projectGranularity, invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
     end_date?: string
     status_date?: string
     copy_from?: string
-    time_granularity?: 'day' | 'minute'
+    time_granularity?: 'day' | 'hour' | 'minute'
     use_template?: boolean
   }
 
@@ -113,10 +114,9 @@ export async function POST(req: NextRequest) {
   }
 
   // 粒度：显式传入 > 复制源继承 > 默认天级
-  const granularity: 'day' | 'minute' =
-    time_granularity === 'minute' || time_granularity === 'day'
-      ? time_granularity
-      : ((srcProject?.time_granularity as 'day' | 'minute' | undefined) ?? 'day')
+  const granularity = projectGranularity(time_granularity ?? srcProject?.time_granularity)
+  const precisionError = invalidScheduleField({ start_date, end_date, status_date })
+  if (precisionError) return NextResponse.json(failure(precisionError, 400), { status: 400 })
 
   const result = await pool.query(
     'INSERT INTO projects (user_id, name, start_date, end_date, status_date, time_granularity, custom_fields, team_id) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb,$8) RETURNING *',
@@ -212,11 +212,12 @@ export async function POST(req: NextRequest) {
         : (projectStart ? new Date(projectStart as string) : new Date())
       if (isNaN(startDt.getTime())) startDt = new Date()
       // 天级：把起点对齐到 00:00
+      startDt.setMinutes(0, 0, 0)
       if (granularity === 'day') {
         startDt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate(), 0, 0, 0)
       }
-      const stepMin = granularity === 'minute' ? 60 : 1440  // 每任务间隔 + 时长
-      const durUnit = granularity === 'minute' ? 'minute' : 'day'
+      const stepMin = granularity === 'hour' ? 60 : 1440  // 每任务间隔 + 时长
+      const durUnit = granularity === 'hour' ? 'minute' : 'day'
       const pad = (n: number) => String(n).padStart(2, '0')
       const fmt = (d: Date) =>
         `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}` +

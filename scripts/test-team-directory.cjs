@@ -265,14 +265,14 @@ async function run(){
     assert.equal(await viewer.$(panel+' input'),null)
     await viewerContext.close()
 
-    const minuteProject=(await api(token,'/projects','POST',{name:'状态日期小时刻度 '+key,time_granularity:'minute',start_date:'2026-12-08T09:00',status_date:'2026-12-08T13:15',use_template:false},201)).id
-    await api(token,'/tasks/'+minuteProject,'POST',{id:randomUUID(),name:'分钟计划',task_code:'1',start_date:'2026-12-08T09:00',end_date:'2026-12-08T17:00',duration:480,auto_schedule:false},201)
+    const minuteProject=(await api(token,'/projects','POST',{name:'状态日期小时刻度 '+key,time_granularity:'hour',start_date:'2026-12-08T09:00',status_date:'2026-12-08T13:00',use_template:false},201)).id
+    await api(token,'/tasks/'+minuteProject,'POST',{id:randomUUID(),name:'小时计划',task_code:'1',start_date:'2026-12-08T09:00',end_date:'2026-12-08T17:00',duration:480,auto_schedule:false},201)
     const minutePage=await browser.newPage()
     await minutePage.goto(new URL('/projects/'+minuteProject,url))
     await minutePage.waitForSelector(line)
     assert.equal(await minutePage.$eval(marker+' text',el=>el.textContent),'状态日期')
-    assert.equal(await minutePage.$eval(line,el=>el.getAttribute('aria-valuetext')),'2026-12-08 13:15')
-    assert.equal(await minutePage.$eval('[data-project-progress]',el=>el.textContent),'53%')
+    assert.equal(await minutePage.$eval(line,el=>el.getAttribute('aria-valuetext')),'2026-12-08 13:00')
+    assert.equal(await minutePage.$eval('[data-project-progress]',el=>el.textContent),'50%')
     await db.query('UPDATE projects SET status_date=NULL WHERE id=$1',[minuteProject])
     await minutePage.reload()
     await minutePage.waitForSelector('[data-task-row]')

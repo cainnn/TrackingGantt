@@ -8,11 +8,11 @@ import { parseDateInput } from '@/lib/clientDateInput'
  * - 显示：固定 24 小时 'YYYY-MM-DD[ HH:mm:00]'，不被浏览器 locale 改写。
  * - 键入：本地保留文本，Enter 或离开输入框后才解析并提交。
  * - 选择：日期部分用原生 <input type=date>（calendar），
- *   时间部分用自定义 24h 下拉（00-23 时、00/15/30/45 分），
+ *   时间部分用自定义 24h 下拉（00–23 时，整点），
  *   彻底回避原生 datetime-local 在英语 locale 下变 12h AM/PM。
  */
 export default function YmdDateInput({
-  value, max, min, onChange, includeTime = false, size = 'normal', minuteStep = 15,
+  value, max, min, onChange, includeTime = false, size = 'normal',
 }: {
   value: string
   max?: string
@@ -20,7 +20,6 @@ export default function YmdDateInput({
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   includeTime?: boolean
   size?: 'normal' | 'compact'
-  minuteStep?: number
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const dateInputRef = useRef<HTMLInputElement>(null)
@@ -30,7 +29,6 @@ export default function YmdDateInput({
   const iso = (value || '').slice(0, 16)
   const datePart = iso.slice(0, 10)
   const hourPart = iso.slice(11, 13) || '00'
-  const minPart  = iso.slice(14, 16) || '00'
   const minDt = min ? min.slice(0, 16) : ''
   const maxDt = max ? max.slice(0, 16) : ''
   const defaultDatePart = datePart || minDt.slice(0, 10)
@@ -38,7 +36,7 @@ export default function YmdDateInput({
   // 分钟精度：只显示 'YYYY-MM-DD HH:mm'，不带秒
   const ctlVal = (value || '').slice(0, includeTime ? 16 : 10)
   const dispVal = includeTime ? ctlVal.replace('T', ' ') : ctlVal
-  const placeholder = includeTime ? 'YYYY-MM-DD HH:mm' : 'YYYY-MM-DD'
+  const placeholder = includeTime ? 'YYYY-MM-DD HH:00' : 'YYYY-MM-DD'
   const compact = size === 'compact'
   const width = includeTime
     ? (compact ? 'w-[140px]' : 'w-[160px]')
@@ -50,20 +48,15 @@ export default function YmdDateInput({
   const [invalid, setInvalid] = useState(false)
   useEffect(() => { setDraft(dispVal); setInvalid(false) }, [dispVal])
 
-  const clampValue = (newVal: string) => {
-    if (!includeTime || !newVal) return newVal
-    const v = newVal.slice(0, 16)
-    if (minDt && v < minDt) return minDt
-    if (maxDt && v > maxDt) return maxDt
-    return v
-  }
-
-  const emit = (newVal: string) => {
-    const next = clampValue(newVal)
+  const emit = (next: string) => {
+    if (next && ((minDt && next < minDt) || (maxDt && next > maxDt))) {
+      setInvalid(true); return
+    }
     setDraft(next.replace('T', ' ')); setInvalid(false)
     if (next !== ctlVal) onChange({ target: { value: next } } as React.ChangeEvent<HTMLInputElement>)
   }
   const commit = () => {
+    if (draft === dispVal) return
     if (!draft.trim()) { emit(''); return }
     const parsed = parseDateInput(draft, includeTime, Number(datePart.slice(0, 4)) || new Date().getFullYear(), value)
     if (parsed == null || (minDt && parsed < minDt.slice(0, includeTime ? 16 : 10)) || (maxDt && parsed > maxDt.slice(0, includeTime ? 16 : 10))) {
@@ -98,38 +91,23 @@ export default function YmdDateInput({
   const onDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const d = e.target.value
     if (!d) { emit(''); return }
-    if (includeTime) emit(`${d}T${hourPart}:${minPart}`)
+    if (includeTime) emit(`${d}T${hourPart}:00`)
     else emit(d)
   }
   const onHourChange = (h: string) => {
     if (!datePart) {
       const t = new Date()
       const today = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`
-      emit(`${defaultDatePart || today}T${h}:${minPart}`)
+      emit(`${defaultDatePart || today}T${h}:00`)
     } else {
-      emit(`${datePart}T${h}:${minPart}`)
+      emit(`${datePart}T${h}:00`)
     }
   }
-  const onMinChange = (m: string) => {
-    if (!datePart) {
-      const t = new Date()
-      const today = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`
-      emit(`${defaultDatePart || today}T${hourPart}:${m}`)
-    } else {
-      emit(`${datePart}T${hourPart}:${m}`)
-    }
-  }
-
   const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
-  const normalizedMinuteStep = Number.isFinite(minuteStep) && minuteStep > 0 ? Math.max(1, Math.floor(minuteStep)) : 15
-  const MINUTES = Array.from(
-    { length: Math.ceil(60 / normalizedMinuteStep) },
-    (_, i) => String(Math.min(i * normalizedMinuteStep, 59)).padStart(2, '0'),
-  )
   const visibleHours = includeTime
     ? HOURS.filter(h => {
         const activeDate = defaultDatePart
-        const start = `${activeDate}T${h}:59`
+        const start = `${activeDate}T${h}:00`
         const end = `${activeDate}T${h}:00`
         if (!activeDate) return true
         if (minDt && start < minDt) return false
@@ -137,16 +115,6 @@ export default function YmdDateInput({
         return true
       })
     : HOURS
-  const visibleMinutes = includeTime
-    ? MINUTES.filter(m => {
-        const activeDate = defaultDatePart
-        if (!activeDate) return true
-        const v = `${activeDate}T${hourPart}:${m}`
-        if (minDt && v < minDt) return false
-        if (maxDt && v > maxDt) return false
-        return true
-      })
-    : MINUTES
 
   return (
     <div ref={wrapRef} className="relative inline-flex items-center" onBlur={event => {
@@ -157,7 +125,7 @@ export default function YmdDateInput({
         value={draft}
         placeholder={placeholder}
         aria-invalid={invalid}
-        title={invalid ? '日期无效，请输入 20260814、260814、0814 或年-月-日' : '支持 20260814、260814、0814，Enter 或离开输入框后确认'}
+        title={invalid && includeTime ? '请输入范围内的整点，如 09:00' : invalid ? '日期无效，请输入 20260814、260814、0814 或年-月-日' : '支持 20260814、260814、0814，Enter 或离开输入框后确认'}
         autoComplete="off"
         onChange={event => { setDraft(event.target.value); setInvalid(false) }}
         onKeyDown={event => {
@@ -188,7 +156,7 @@ export default function YmdDateInput({
           tabIndex={-1}
         />
       )}
-      {/* 分钟级：自定义 24h 弹层 */}
+      {/* 小时级：自定义 24h 弹层 */}
       {includeTime && open && (
         <div className="absolute top-full left-0 mt-1 z-50 bg-white border border-gray-200 rounded-lg shadow-lg p-3 flex items-center gap-2"
              style={{ minWidth: '320px' }}>
@@ -210,14 +178,7 @@ export default function YmdDateInput({
             <span className="text-[10px] text-gray-500">时</span>
             <select value={hourPart} onChange={e => onHourChange(e.target.value)}
                     className="border border-gray-300 rounded px-2 py-1 text-[12px] bg-white focus:outline-none focus:border-blue-400">
-              {(visibleHours.length ? visibleHours : HOURS).map(h => <option key={h} value={h}>{h}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-[10px] text-gray-500">分</span>
-            <select value={minPart} onChange={e => onMinChange(e.target.value)}
-                    className="border border-gray-300 rounded px-2 py-1 text-[12px] bg-white focus:outline-none focus:border-blue-400">
-              {(visibleMinutes.length ? visibleMinutes : MINUTES).map(m => <option key={m} value={m}>{m}</option>)}
+              {visibleHours.map(h => <option key={h} value={h}>{h}:00</option>)}
             </select>
           </div>
           <button

@@ -22,8 +22,8 @@ export default function DependencyLagDialog({ lag, link, readOnly, onSave, onRem
   const field = useRef<HTMLInputElement>(null)
   const title = useId()
   const [value, setValue] = useState(() => hours(lag))
-  const minutes = Math.sign(Number(value)) * Math.round(Math.abs(Number(value)) * 60)
-  const valid = value.trim() !== '' && Number.isSafeInteger(minutes) && Math.abs(minutes) <= 2147483647
+  const minutes = Number(value) * 60
+  const valid = value.trim() !== '' && Number.isInteger(Number(value)) && Number.isSafeInteger(minutes) && Math.abs(minutes) <= 2147483647
 
   useEffect(() => {
     const node = dialog.current!
@@ -41,13 +41,13 @@ export default function DependencyLagDialog({ lag, link, readOnly, onSave, onRem
       <p className="dependency-lag-link">{link}</p>
       <div className="dependency-lag-row"><label htmlFor={title+'-hours'}>自动调度间隔（小时）</label>
         <div className="dependency-lag-stepper">
-          <button type="button" disabled={readOnly || !valid || minutes - 60 < -2147483647} aria-label="减少一小时" onClick={() => setValue(hours(minutes - 60))}>−</button>
-          <input ref={field} id={title+'-hours'} type="number" step="any" value={value} readOnly={readOnly}
+          <button type="button" disabled={readOnly || !Number.isFinite(minutes) || minutes - 60 < -2147483647} aria-label="减少一小时" onClick={() => setValue(String(Math.ceil(Number(value)) - 1))}>−</button>
+          <input ref={field} id={title+'-hours'} type="number" step="1" value={value} readOnly={readOnly}
             aria-describedby={title+'-hint'} aria-invalid={!valid} onChange={e => setValue(e.target.value)}/>
-          <button type="button" disabled={readOnly || !valid || minutes + 60 > 2147483647} aria-label="增加一小时" onClick={() => setValue(hours(minutes + 60))}>＋</button>
+          <button type="button" disabled={readOnly || !Number.isFinite(minutes) || minutes + 60 > 2147483647} aria-label="增加一小时" onClick={() => setValue(String(Math.floor(Number(value)) + 1))}>＋</button>
         </div>
       </div>
-      <p className="dependency-lag-hint" id={title+'-hint'}>{valid ? '正数表示滞后，负数表示提前。小数小时按分钟保存。' : '请输入有效小时数。'}</p>
+      <p className="dependency-lag-hint" id={title+'-hint'}>{valid ? '正数表示滞后，负数表示提前。' : '请填写整数小时。'}</p>
       <footer>{readOnly ? <button type="button" className="dependency-lag-save" onClick={onClose}>关闭</button> : <>
         <button type="button" className="dependency-lag-delete" onClick={onRemove}>删除依赖关系</button>
         <button type="submit" className="dependency-lag-save" disabled={!valid}>保存</button></>}</footer>

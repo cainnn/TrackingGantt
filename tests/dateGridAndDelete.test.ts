@@ -18,7 +18,7 @@ test('year-first typed and Excel dates normalize without depending on browser lo
   for (const value of ['2026-11-04', '2026/11/4', '2026年11月4日', '20261104', "'2026/11/04", '26-11-4', '２６/１１/４']) {
     assert.equal(parseDateInput(value, false, 2026), '2026-11-04', value)
   }
-  assert.equal(parseDateInput('2026/11/4 9:05:20', true), '2026-11-04T09:05')
+  assert.equal(parseDateInput('2026/11/4 9:05:20', true), null)
   assert.equal(parseDateInput('20260808'), '2026-08-08')
   assert.equal(formatDateDisplay('2026-11-04T09:05:00'), '26-11-04')
   assert.equal(formatDateDisplay('2026-11-04T09:05:00', true), '26-11-04 09:05')
@@ -40,7 +40,7 @@ test('compact date input is a calendar date rather than a distant Excel serial',
   assert.equal(parseDateInput('20260814', false, 2026), '2026-08-14')
   assert.equal(parseDateInput('260814', false, 2026), '2026-08-14')
   assert.equal(parseDateInput('0814', false, 1999), `${year}-08-14`)
-  for (const value of ['20260814 09:35', '260814 09:35']) assert.equal(parseDateInput(value, true, 2026), '2026-08-14T09:35')
+  for (const value of ['20260814 09:00', '260814 09:00']) assert.equal(parseDateInput(value, true, 2026), '2026-08-14T09:00')
   for (const value of ['20260230', '260230', '0230', '1332', '999999', '260814 25:00']) assert.equal(parseDateInput(value, false, 2026), null, value)
   const result = applyGridPaste([task('a'), task('b')], [], ['a', 'b'], ['start', 'end'], { taskId: 'a', col: 'start' }, '260814\t260816\n0814\t0816', false)
   assert.deepEqual(result.tasks.map(t => t.start_date), ['2026-08-14T00:00:00', `${year}-08-14T00:00:00`])
@@ -73,11 +73,11 @@ test('unchanged date paste keeps automatic scheduling and invalid batches cannot
   assert.deepEqual(tasks, before)
 })
 
-test('minute date paste keeps time-of-day and exact stored minute duration', () => {
-  const result = applyGridPaste([task('a')], [], ['a'], ['start', 'end'], { taskId: 'a', col: 'start' }, '26/11/4 09:15\t2026-11-04 10:45', true)
-  assert.equal(result.tasks[0].duration, 90)
-  assert.equal(result.tasks[0].start_date, '2026-11-04T09:15:00')
-  assert.equal(result.tasks[0].end_date, '2026-11-04T10:45:00')
+test('hourly date paste keeps time-of-day and exact stored minute duration', () => {
+  const result = applyGridPaste([task('a')], [], ['a'], ['start', 'end'], { taskId: 'a', col: 'start' }, '26/11/4 09:00\t2026-11-04 11:00', true)
+  assert.equal(result.tasks[0].duration, 120)
+  assert.equal(result.tasks[0].start_date, '2026-11-04T09:00:00')
+  assert.equal(result.tasks[0].end_date, '2026-11-04T11:00:00')
 })
 
 test('rectangular selection uses visible order, fills single values and accepts differently sized clipboard data', () => {
@@ -109,16 +109,16 @@ test('copied cell ranges remain Excel-compatible with quoted names, tabs and mul
   ])
 })
 
-test('selected minute/time regions preserve each task date and accept duration units', () => {
+test('selected hourly regions preserve each task date and accept duration units', () => {
   const tasks = [{ ...task('a'), start_date: '2026-11-01T08:00:00', end_date: '2026-11-01T09:00:00', duration: 60 },
     { ...task('b'), start_date: '2026-11-02T08:00:00', end_date: '2026-11-02T09:00:00', duration: 60 }]
-  const result = applyGridPaste(tasks, [], ['a', 'b'], ['start', 'end'], { taskId: 'a', col: 'start' }, '09:15\t10:45', true, { taskId: 'b', col: 'end' })
+  const result = applyGridPaste(tasks, [], ['a', 'b'], ['start', 'end'], { taskId: 'a', col: 'start' }, '09:00\t11:00', true, { taskId: 'b', col: 'end' })
   assert.deepEqual(result.tasks.map(t => [t.start_date, t.end_date, t.duration]), [
-    ['2026-11-01T09:15:00', '2026-11-01T10:45:00', 90], ['2026-11-02T09:15:00', '2026-11-02T10:45:00', 90],
+    ['2026-11-01T09:00:00', '2026-11-01T11:00:00', 120], ['2026-11-02T09:00:00', '2026-11-02T11:00:00', 120],
   ])
-  const durations = applyGridPaste(tasks, [], ['a', 'b'], ['duration'], { taskId: 'a', col: 'duration' }, '1.5小时\n45分钟', true, { taskId: 'b', col: 'duration' })
-  assert.deepEqual(durations.tasks.map(t => t.duration), [90, 45])
-  assert.equal(parseDateInput('9:30', true, 2026, '2026-11-04'), '2026-11-04T09:30')
+  const durations = applyGridPaste(tasks, [], ['a', 'b'], ['duration'], { taskId: 'a', col: 'duration' }, '2小时\n60分钟', true, { taskId: 'b', col: 'duration' })
+  assert.deepEqual(durations.tasks.map(t => t.duration), [120, 60])
+  assert.equal(parseDateInput('9:30', true, 2026, '2026-11-04'), null)
   assert.equal(parseDateInput('25:30', true, 2026, '2026-11-04'), null)
 })
 
@@ -136,11 +136,11 @@ test('fill down takes the visible top row even for reverse selection and preserv
   assert.deepEqual(tasks, before)
 })
 
-test('fill down preserves canonical full-year minute dates and can clear nullable cells', () => {
-  const tasks = [{ ...task('a'), auto_schedule: false, start_date: '1999-12-31T09:15:00', end_date: '1999-12-31T10:45:00', duration: 90 },
+test('fill down preserves canonical full-year hourly dates and can clear nullable cells', () => {
+  const tasks = [{ ...task('a'), auto_schedule: false, start_date: '1999-12-31T09:00:00', end_date: '1999-12-31T11:00:00', duration: 120 },
     { ...task('b'), auto_schedule: false, deadline: '2026-12-01', assignee: '待清除' }]
   const result = applyGridFillDown(tasks, [], ['a', 'b'], ['start', 'end'], { taskId: 'a', col: 'start' }, { taskId: 'b', col: 'end' }, true)
-  assert.deepEqual([result.tasks[1].start_date, result.tasks[1].end_date, result.tasks[1].duration], ['1999-12-31T09:15:00', '1999-12-31T10:45:00', 90])
+  assert.deepEqual([result.tasks[1].start_date, result.tasks[1].end_date, result.tasks[1].duration], ['1999-12-31T09:00:00', '1999-12-31T11:00:00', 120])
   const cleared = applyGridFillDown(tasks, [], ['a', 'b'], ['assignee', 'ddate'], { taskId: 'a', col: 'assignee' }, { taskId: 'b', col: 'ddate' }, false)
   assert.equal(cleared.tasks[1].assignee, null)
   assert.equal(cleared.tasks[1].deadline, null)
@@ -149,7 +149,7 @@ test('fill down preserves canonical full-year minute dates and can clear nullabl
 test('filtered fill skips ancestor context rows and hidden siblings, including reverse selections', () => {
   for (const isMinute of [false, true]) {
     const source = { ...task('a', 'p1'), auto_schedule: false, assignee: '张三',
-      start_date: '2026-11-05T09:15:00', end_date: isMinute ? '2026-11-05T10:45:00' : '2026-11-08T09:15:00', duration: isMinute ? 90 : 4320 }
+      start_date: '2026-11-05T09:00:00', end_date: isMinute ? '2026-11-05T11:00:00' : '2026-11-08T09:00:00', duration: isMinute ? 120 : 4320 }
     const tasks = [task('p1'), source, task('hidden1', 'p1'), task('p2'), task('b', 'p2'), task('hidden2', 'p2')]
     const before = structuredClone(tasks)
     const result = applyGridFillDown(tasks, [], ['p1', 'a', 'p2', 'b'], ['assignee', 'duration'],

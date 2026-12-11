@@ -1,4 +1,5 @@
 'use client'
+import { isHourlyProject } from '../../lib/projectPrecision'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import type { Task } from '@/types'
 import { boardStage, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
@@ -61,7 +62,7 @@ export default function TaskList({projectId,tasks,statusDate,workspace,historica
   const selectedKeys = attributes.resolve(layout.columns)
   const columns = selectedKeys.flatMap(key=>available.find(c=>c.key===key)??[])
   const active = selected.length===1 ? tasks.find(t=>t.id===selected[0]) : undefined
-  const day = (s:string|null)=>s ? s.slice(0,project?.time_granularity==='minute'?16:10).replace('T',' ').replaceAll('-','/') : ''
+  const day = (s:string|null)=>s ? s.slice(0,isHourlyProject(project?.time_granularity)?16:10).replace('T',' ').replaceAll('-','/') : ''
   function configure(changes:Partial<Layout>) {
     const next = {...layout,...changes}
     setLayout(next)

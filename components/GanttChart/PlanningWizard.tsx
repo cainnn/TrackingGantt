@@ -1,5 +1,6 @@
 'use client'
 
+import { isHourlyProject } from '../../lib/projectPrecision'
 import { useEffect, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { resolveScheduleConflict, type PendingScheduleEdit } from '@/store/draftHistory'
@@ -7,7 +8,7 @@ import { toDateTimeStr } from '@/lib/clientTime'
 
 export default function PlanningWizard() {
   const pending = useAppSelector(s => s.draft.pendingScheduleEdit)
-  const isMinute = useAppSelector(s => s.project.currentProject?.time_granularity === 'minute')
+  const isMinute = useAppSelector(s => isHourlyProject(s.project.currentProject?.time_granularity))
   const dispatch = useAppDispatch()
   return pending ? <ConflictDialog pending={pending} isMinute={isMinute} onResolve={choice => dispatch(resolveScheduleConflict(choice))} /> : null
 }
@@ -60,7 +61,7 @@ function ConflictDialog({ pending, isMinute, onResolve }: {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
         {pending.conflicts.map(issue => <article key={issue.id} data-planning-conflict={issue.kind} className="rounded-lg border border-gray-200 p-3 text-sm">
           <div className="mb-1 text-xs font-medium text-amber-800">{issue.severity === 'error' ? '保存前需解决' : '提醒'}{issue.differenceMinutes != null && issue.differenceMinutes > 0
-            ? ` · 相差 ${isMinute ? issue.differenceMinutes : Number((issue.differenceMinutes / 1440).toFixed(2))} ${isMinute ? '分钟' : '天'}` : ''}</div>
+            ? ` · 相差 ${isMinute ? Number((issue.differenceMinutes / 60).toFixed(3)) : Number((issue.differenceMinutes / 1440).toFixed(2))} ${isMinute ? '小时' : '天'}` : ''}</div>
           <h3 className="font-semibold text-gray-900">{issue.message}</h3>
           <p className="mt-2 break-words text-gray-700">{issue.cause}</p>
           <p className="mt-1 break-words text-xs leading-5 text-gray-500">{issue.detail}</p>

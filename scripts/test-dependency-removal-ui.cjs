@@ -47,8 +47,8 @@ async function main() {
   browser=await puppeteer.launch({headless:true,args:['--no-sandbox']});page=await browser.newPage();await page.setViewport({width:1900,height:1100});await page.emulateTimezone('Asia/Shanghai');
   page.setDefaultTimeout(20000);page.setDefaultNavigationTimeout(90000);
   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{if(/失败|冲突/.test(d.message()))errors.push(d.message());await d.accept();});
-  for(const precision of ['day','minute']) {
-    const minute=precision==='minute',unit=minute?60:1440;
+  for(const precision of ['day','hour']) {
+    const minute=precision==='hour',unit=minute?60:1440;
     const at=n=>new Date(Date.UTC(2030,0,1,minute?9:0)+n*unit*60000).toISOString().slice(0,19);
     const display=n=>minute?at(n).slice(11,16):at(n).slice(2,10);
     const project=await api('/projects','POST',{name:`删除关系验收-${precision}-${randomUUID().slice(0,8)}`,time_granularity:precision,planning_status:'draft',status_date:at(0),use_template:false});projects.push(project.id);
@@ -75,7 +75,8 @@ async function main() {
     await page.keyboard.press('Escape');await page.waitForSelector(dialog,{hidden:true});
     await openLag();assert.equal(await page.$eval(interval,e=>e.value),'0');
     await enterHours('');assert.ok(await page.$eval(dialog+' [type=submit]',e=>e.disabled));
-    await enterHours('1.5');await page.keyboard.press('Enter');await frame();
+    await enterHours('1.5');assert.ok(await page.$eval(dialog+' [type=submit]',e=>e.disabled));
+    await enterHours('1');await page.keyboard.press('Enter');await frame();
     await button('撤销');await openLag();assert.equal(await page.$eval(interval,e=>e.value),'0');
     await page.keyboard.press('Escape');await button('重做');await save();await open(project);
     async function checkSavedHours(lag){
@@ -87,7 +88,7 @@ async function main() {
       }
       assert.equal(plan.tasks.find(t=>t.id===ids.m).start_date.slice(0,16),at(3).slice(0,16));
     }
-    await checkSavedHours(90);
+    await checkSavedHours(60);
     if (!minute) {
       const username='lag_view_'+randomUUID().slice(0,8), password=randomUUID();
       const user=await api('/users','POST',{username, email:username+'@example.invalid', password, role:'view'});
@@ -110,13 +111,13 @@ async function main() {
         await viewer.keyboard.press('Escape');
       } finally { await context.close(); await api('/users','DELETE',{userId:user.id}); }
     }
-    await openLag();assert.equal(await page.$eval(interval,e=>e.value),'1.5');
+    await openLag();assert.equal(await page.$eval(interval,e=>e.value),'1');
     await page.click(dialog+' [aria-label="减少一小时"]');await page.click(dialog+' [aria-label="减少一小时"]');
-    assert.equal(await page.$eval(interval,e=>e.value),'-0.5');
-    await page.click(dialog+' [type=submit]');await save();await open(project);await checkSavedHours(-30);
+    assert.equal(await page.$eval(interval,e=>e.value),'-1');
+    await page.click(dialog+' [type=submit]');await save();await open(project);await checkSavedHours(-60);
     await openLag();await enterHours('0');await page.click(dialog+' [type=submit]');await save();await open(project);
     const before=await readPlan(project.id);
-    console.log('PASS',precision,'fractional lead/lag, summary chains, input validation, undo/redo, cancellation, persistence');
+    console.log('PASS',precision,'whole-hour lead/lag, summary chains, input validation, undo/redo, cancellation, persistence');
 
     async function collapsed(offset=2){for(const [key,n] of [['d',offset],['p',offset],['e',offset+1],['q',offset+1],['f',offset+2],['m',3],['n',4]]) assert.ok((await txt(cell(ids[key],'start'))).includes(display(n)),`${key}: ${await txt(cell(ids[key],'start'))} expected ${display(n)}`);}
     async function undo(){await button('撤销');assert.ok((await txt(cell(ids.d,'start'))).includes(display(3)));assert.deepEqual(await readPlan(project.id),before);}
@@ -144,7 +145,7 @@ async function main() {
     const value=await page.$$eval(`${modal} label`,labels=>[...labels].find(l=>l.textContent.trim().startsWith('开始')).parentElement.querySelector('input').value);
     assert.equal(value.slice(0,10),removalStart.slice(0,10));await modalButton('保存');await page.waitForSelector(modal,{hidden:true});await save();saved=await readPlan(project.id);
     const d=saved.tasks.find(t=>t.id===ids.d);assert.equal(d.start_date.slice(0,10),removalStart.slice(0,10));assert.equal(d.duration,unit);
-    if(minute)assert.ok(Math.abs(Date.parse(d.start_date.slice(0,16)+'Z')-Date.parse(removalStart+'Z'))<=60000);
+    if(minute)assert.ok(Math.abs(Date.parse(d.start_date.slice(0,16)+'Z')-Date.parse(removalStart.slice(0,13)+':00Z'))<=60000);
     for(const [key,offset] of [['p',0],['e',1],['q',1],['f',2]])assert.equal(saved.tasks.find(t=>t.id===ids[key]).start_date.slice(0,16),new Date(Date.parse(d.start_date.slice(0,19)+'Z')+offset*unit*60000).toISOString().slice(0,16));
     await open(project);assert.deepEqual(await readPlan(project.id),saved);assert.ok((await txt(cell(ids.d,'start'))).includes(d.start_date.slice(2,10)));
     console.log('PASS',precision,'last-link anchor, form synchronization, unchanged duration and persisted summary cascade');

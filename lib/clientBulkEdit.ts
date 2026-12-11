@@ -1,5 +1,5 @@
 import type { Task, Dependency } from '../types'
-import { addMinutesStr } from './clientTime'
+import { addMinutesStr, alignHour, diffMinutesStr } from './clientTime'
 import { runFullCascade } from './clientScheduling'
 import { hasPastStartDate } from './clientTaskEdit'
 
@@ -23,7 +23,7 @@ export function buildBulkEdit(tasks: Task[], deps: Dependency[], ids: string[], 
   const selected = selectedTreeIds(tasks, ids)
   const summaries = new Set(tasks.filter(t => !t.is_deleted).map(t => t.parent_id))
   const shift = edit.shiftMinutes ?? 0
-  if (!Number.isFinite(shift) || !Number.isInteger(shift) || (!isMinute && shift % 1440)) throw new Error('请输入有效的整数工期')
+  if (!Number.isFinite(shift) || !Number.isInteger(shift) || shift % (isMinute ? 60 : 1440)) throw new Error('请输入有效的整数工期')
   const updates = new Map<string, Task>()
   for (const t of tasks) {
     if (!selected.has(t.id) || t.is_deleted) continue
@@ -32,8 +32,9 @@ export function buildBulkEdit(tasks: Task[], deps: Dependency[], ids: string[], 
     if (!summaries.has(t.id)) {
       if (edit.autoSchedule !== undefined) updated.auto_schedule = edit.autoSchedule
       if (shift && t.start_date && t.end_date) {
-        updated.start_date = addMinutesStr(t.start_date, shift)
-        updated.end_date = addMinutesStr(t.end_date, shift)
+        updated.start_date = addMinutesStr(isMinute ? alignHour(t.start_date) : t.start_date, shift)
+        updated.end_date = t.is_milestone ? updated.start_date : addMinutesStr(isMinute ? alignHour(t.end_date, 'end') : t.end_date, shift)
+        updated.duration = diffMinutesStr(updated.start_date, updated.end_date)
         // Manual movement must survive the next automatic scheduling pass.
         updated.auto_schedule = false
       } else if (edit.autoSchedule && t.start_date && t.end_date

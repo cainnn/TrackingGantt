@@ -3,6 +3,7 @@
  *
  * 所有后端 route 共用此模块，避免逻辑分叉。
  */
+import { isHourlyProject } from './projectPrecision'
 import { subdayDependencyTasks } from './dependencyPrecision'
 import type { PoolClient } from 'pg'
 
@@ -450,7 +451,7 @@ export async function snapTasksToDayLevel(
     'SELECT time_granularity FROM projects WHERE id = $1',
     [projectId],
   )
-  if (granRes.rows[0]?.time_granularity === 'minute') return []
+  if (isHourlyProject(granRes.rows[0]?.time_granularity)) return []
 
   const res = await client.query(
     `SELECT id, start_date, end_date, duration, COALESCE(is_milestone, false) AS is_milestone FROM tasks

@@ -1,5 +1,6 @@
 'use client'
 
+import { isHourlyProject } from '../../lib/projectPrecision'
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import {
@@ -134,7 +135,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
   const { versions } = useAppSelector(s => s.versions)
   const currentProject = useAppSelector(s => s.project.currentProject)
   const unsavedChanges = useAppSelector(hasDraftChanges)
-  const isMinute = currentProject?.time_granularity === 'minute'
+  const isMinute = isHourlyProject(currentProject?.time_granularity)
   const attributeCatalog = React.useMemo(() => buildTaskAttributeCatalog(tasks, currentProject?.custom_fields), [tasks, currentProject?.custom_fields])
 
   const [messages, setMessages] = useState<ChatMsg[]>([])
@@ -252,7 +253,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
               from_task_id: fromId,
               to_task_id: toId,
               type: args.type ?? 2,
-              lag: Math.round((args.lag ?? 0) * (isMinute ? 1 : 1440)),
+              lag: Math.round((args.lag ?? 0) * (isMinute ? 60 : 1440)),
               active: true,
             }
             dispatch(addDependency(newDep))
@@ -564,7 +565,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
           statusDate: currentProject?.status_date ?? null,
           progress: computeProjectProgressPercent(tasks, currentProject?.status_date),
           planBaseline: currentProject?.plan_baseline ?? null,
-          isMinute: currentProject?.time_granularity === 'minute',
+          isMinute: isHourlyProject(currentProject?.time_granularity),
           customFields: currentProject?.custom_fields ?? [],
           currentDate: today,
           queryOnly: attributeQuestion,
@@ -614,7 +615,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
             dependencies,
             versionChanges,
             planBaseline: currentProject?.plan_baseline ?? null,
-            isMinute: currentProject?.time_granularity === 'minute',
+            isMinute: isHourlyProject(currentProject?.time_granularity),
             customFields: currentProject?.custom_fields ?? [],
             currentDate: fmtLocalDate(new Date()),
             statusDate: currentProject?.status_date ?? null,

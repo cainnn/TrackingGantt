@@ -5,7 +5,7 @@
 
 export const MIN_PER_HOUR = 60
 export const MIN_PER_DAY = 1440
-export const SNAP_INTERVAL = 15
+export const SNAP_INTERVAL = MIN_PER_HOUR
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -65,6 +65,14 @@ export function snapDateTime(s: string | null | undefined, step: number = SNAP_I
   return fromDate(new Date(Math.round(d.getTime() / stepMs) * stepMs))
 }
 
+/** Align a local scheduling endpoint. Rounding an end up preserves the occupied interval. */
+export function alignHour(value: string | null | undefined, edge: 'start' | 'end' = 'start'): string | null {
+  const date = toDateTimeStr(value)
+  if (!date) return null
+  const hour = date.slice(0, 13) + ':00:00'
+  return edge === 'end' && date !== hour ? addMinutesStr(hour, MIN_PER_HOUR) : hour
+}
+
 export function startOfDay(s: string | null | undefined): string | null {
   const d = parseLocal(s)
   if (!d) return null
@@ -98,7 +106,7 @@ export function formatMinDuration(mins: number, opts?: { signed?: boolean; dayOn
     const days = Math.round(abs / 1440)
     return `${sign}${days}天`
   }
-  if (abs === 0) return '0分钟'
+  if (abs === 0) return '0小时'
   const d = Math.floor(abs / 1440)
   const h = Math.floor((abs % 1440) / 60)
   const m = abs % 60

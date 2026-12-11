@@ -151,9 +151,9 @@ async function main() {
 
   const projQuery = projectFilter
     ? `SELECT id, name, time_granularity FROM projects
-       WHERE id = $1 AND COALESCE(time_granularity, 'day') <> 'minute'`
+       WHERE id = $1 AND COALESCE(time_granularity, 'day') = 'day'`
     : `SELECT id, name, time_granularity FROM projects
-       WHERE COALESCE(time_granularity, 'day') <> 'minute'
+       WHERE COALESCE(time_granularity, 'day') = 'day'
        ORDER BY created_at`
   const projRes = await pool.query(projQuery, projectFilter ? [projectFilter] : [])
   if (projRes.rows.length === 0) {

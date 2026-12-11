@@ -48,7 +48,7 @@ async function main() {
         FROM tasks t
         JOIN projects p ON p.id = t.project_id
        WHERE t.is_deleted = false
-         AND COALESCE(p.time_granularity, 'day') <> 'minute'
+         AND COALESCE(p.time_granularity, 'day') = 'day'
          AND COALESCE(t.is_milestone, false) = false
          AND t.start_date IS NOT NULL
          AND t.end_date IS NOT NULL

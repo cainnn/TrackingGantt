@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS projects (
   start_date DATE,
   end_date DATE,
   status_date TIMESTAMP,
-  time_granularity VARCHAR(10) DEFAULT 'day',  -- 'day' | 'minute'，创建时固定
+  time_granularity VARCHAR(10) NOT NULL DEFAULT 'day' CHECK (time_granularity IN ('day','hour')),
   planning_status VARCHAR(10) NOT NULL DEFAULT 'draft' CHECK (planning_status IN ('draft', 'stable')),
   custom_fields JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

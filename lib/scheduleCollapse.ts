@@ -41,7 +41,7 @@ export function planScheduleCollapse(
     if (!degree.get(id)) ready.push(id)
   }
   const blocked = new Set([...degree].filter(([, count]) => count > 0).map(([id]) => id))
-  const anchor = toDateTimeStr(options.anchorDate ?? (options.isMinute ? `${getNowYmdHm()}:00` : `${getTodayYmd()}T00:00:00`))
+  const anchor = toDateTimeStr(options.anchorDate ?? (options.isMinute ? `${getNowYmdHm().slice(0, 13)}:00:00` : `${getTodayYmd()}T00:00:00`))
   if (!anchor) throw new Error('无效的排程对齐日期')
   const repairDependencies = 'repairDependencies' in reason
   const startingTasks = new Set('changedDependency' in reason

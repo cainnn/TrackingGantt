@@ -18,9 +18,9 @@ function durationFromClipboard(value: string, isMinute: boolean): string | null 
   const match = value.normalize('NFKC').match(/^(\d+(?:\.\d+)?)\s*(天|日|d|days?|小时|h|hours?|分钟|分|m|mins?|minutes?)?$/i)
   if (!match) return null
   const unit = (match[2] ?? '').toLowerCase()
-  const factor = /^(天|日|d|days?)$/.test(unit) ? 1440 : /^(小时|h|hours?)$/.test(unit) ? 60 : unit ? 1 : isMinute ? 1 : 1440
+  const factor = /^(天|日|d|days?)$/.test(unit) ? 1440 : /^(小时|h|hours?)$/.test(unit) ? 60 : unit ? 1 : isMinute ? 60 : 1440
   const duration = Number(match[1]) * factor
-  const input = duration / (isMinute ? 1 : 1440)
+  const input = duration / (isMinute ? 60 : 1440)
   return Number.isSafeInteger(duration) && Number.isSafeInteger(input) && input > 0 ? String(input) : null
 }
 
@@ -73,7 +73,7 @@ export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: str
   const values = columns.slice(rect.left, rect.right + 1).map(col => {
     if (col === 'name') return source.name
     if (col === 'assignee') return source.assignee ?? ''
-    if (col === 'duration') return source.duration == null ? '' : String(source.duration / (isMinute ? 1 : 1440))
+    if (col === 'duration') return source.duration == null ? '' : String(source.duration / (isMinute ? 60 : 1440))
     if (col === 'start' || col === 'end') return (col === 'start' ? source.start_date : source.end_date)?.slice(0, isMinute ? 16 : 10) ?? ''
     if (col === 'cdate' || col === 'ddate') return (col === 'cdate' ? source.constraint_date : source.deadline)?.slice(0, isMinute ? 16 : 10) ?? ''
     if (col === 'taskType') return source.auto_schedule === false ? '手动' : '自动'
@@ -81,7 +81,7 @@ export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: str
     if (col === 'inactive') return source.inactive ? '是' : '否'
     if (col === 'lag') {
       const dep = deps.find(dep => dep.to_task_id === source.id)
-      if (dep) return String((dep.lag ?? 0) / (isMinute ? 1 : 1440))
+      if (dep) return String((dep.lag ?? 0) / (isMinute ? 60 : 1440))
     }
     throw new Error('选区包含只读或不支持填充的列，请只选择可编辑单元格')
   })
@@ -129,7 +129,7 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
       else if (['duration', 'start', 'end'].includes(col)) {
         const field = col === 'start' ? 'start_date' : col === 'end' ? 'end_date' : 'duration'
         const parsed = field === 'duration' ? durationFromClipboard(value, isMinute) : parseDateInput(value, isMinute, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
-        if (parsed == null) fail(field === 'duration' ? `工期应为正整数${isMinute ? '分钟' : '天'}，也可填写明确单位` : '日期无效，应为年-月-日，可附带 HH:mm')
+        if (parsed == null) fail(field === 'duration' ? `工期应为正整数${isMinute ? '小时' : '天'}，也可填写明确单位` : '日期无效，应为年-月-日，可附带 HH:mm')
         const patch = buildTaskScheduleEdit(task, nextDeps, field, parsed!, isMinute)
         if (!Object.keys(patch).length) fail('日期或工期无效，请检查排程方式')
         Object.assign(task, patch)
@@ -153,7 +153,7 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
       } else if (col === 'lag') {
         const n = Number(value)
         if (!Number.isInteger(n)) fail('延迟应为整数')
-        nextDeps.find(d => d.to_task_id === task.id)!.lag = n * (isMinute ? 1 : 1440)
+        nextDeps.find(d => d.to_task_id === task.id)!.lag = n * (isMinute ? 60 : 1440)
       } else fail('此列请使用任务编辑窗口修改')
     }
     const span = scheduleDurationMinutes(task.start_date, task.end_date, isMinute)

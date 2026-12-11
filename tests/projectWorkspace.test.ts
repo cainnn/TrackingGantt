@@ -47,7 +47,7 @@ test('hour scale allows hourly dragging in day projects and finer dragging in mi
   assert.equal(taskDragStep(56,false),1440)
   assert.equal(taskDragStep(240,false),60)
   assert.equal(taskDragStep(1440,false),60)
-  assert.equal(taskDragStep(720,true),15)
+  assert.equal(taskDragStep(720,true),60)
 })
 test('virtual resource capacity and assigned hours use its working calendar',()=>{
   const name='设备', start=dayNumber('2026-11-06')!

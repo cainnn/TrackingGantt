@@ -63,7 +63,7 @@ export default function DependencyTracePanel({ graph, focusId, mode, path, targe
   }, [focusId])
   const navigate = (index: number) => { setHistory(h => ({ ...h, index })); onLocate(history.ids[index]) }
   const date = (value: string | null) => value?.replace('T', ' ').slice(0, isMinute ? 16 : 10) || '—'
-  const duration = (value: number | null) => value == null ? '—' : isMinute ? `${value} 分钟` : `${Number((value / 1440).toFixed(3))} 天`
+  const duration = (value: number | null) => value == null ? '—' : isMinute ? `${Number((value / 60).toFixed(3))} 小时` : `${Number((value / 1440).toFixed(3))} 天`
   const table = (links: TraceLink[], backwards: boolean) => <section className="min-w-0 rounded-lg border border-gray-200 bg-white">
     <h3 className="border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700">{backwards ? '前置任务' : '后续任务'} <span className="font-normal text-gray-500">({links.length})</span></h3>
     <div className="max-h-56 overflow-auto">
@@ -108,7 +108,7 @@ export default function DependencyTracePanel({ graph, focusId, mode, path, targe
         <input type="number" aria-label="驱动时差上限" min={0} step={isMinute ? 1 : 0.25} value={tolerance} onChange={e => {
           const value = e.currentTarget.valueAsNumber
           if (Number.isFinite(value) && value >= 0) onToleranceChange(value)
-        }} className="h-8 w-16 rounded border border-gray-300 bg-white px-2" />{isMinute ? '分钟' : '天'}</label>}
+        }} className="h-8 w-16 rounded border border-gray-300 bg-white px-2" />{isMinute ? '小时' : '天'}</label>}
       {mode === 'connecting' && <><span className="text-xs text-gray-500">→</span><TaskSearch graph={graph} label="查找连接终点" exclude={focusId} onPick={onTargetChange} />
         {target && <span className="max-w-56 truncate text-xs text-blue-700" title={target.name}>终点：#{graph.numbers.get(target.id)} {target.name}</span>}</>}
       {mode !== 'direct' && <><label className="flex items-center gap-1 text-xs text-gray-700"><input type="checkbox" checked={onlyPath} onChange={e => onOnlyPathChange(e.target.checked)} />仅显示路径</label>

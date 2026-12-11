@@ -1,5 +1,6 @@
 'use client'
 
+import { isHourlyProject } from '../../lib/projectPrecision'
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { updateTasks, addDependency, updateDependency, removeDependency } from '@/store/slices/tasksSlice'
@@ -52,15 +53,15 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   const outgoingDeps = deps.filter(d => d.from_task_id === taskId)
   const isSummary = allTasks.some(t => !t.is_deleted && t.parent_id === taskId)
   const currentProject = useAppSelector(s => s.project.currentProject)
-  // 项目精度：天级 vs 分钟级（创建时固定）
-  const isMinute = currentProject?.time_granularity === 'minute'
+  // 项目精度：天级 vs 小时级（创建时固定）
+  const isMinute = isHourlyProject(currentProject?.time_granularity)
   const dtSlice = isMinute ? 16 : 10      // input value 取前 N 位
-  const durMul = isMinute ? 1 : 1440      // 用户输入 → 存储分钟数的乘数
-  const lagMul = isMinute ? 1 : 1440      // 用户输入 → 存储分钟数的乘数
-  const lagLabel = isMinute ? '分钟' : '天'
-  const durLabel = isMinute ? '工期（分钟）' : '工期（天）'
-  const durStep = isMinute ? 15 : 1
-  const durHint = isMinute ? '1 小时 = 60，1 天 = 1440' : ''
+  const durMul = isMinute ? 60 : 1440      // 用户输入 → 存储分钟数的乘数
+  const lagMul = isMinute ? 60 : 1440      // 用户输入 → 存储分钟数的乘数
+  const lagLabel = isMinute ? '小时' : '天'
+  const durLabel = isMinute ? '工期（小时）' : '工期（天）'
+  const durStep = 1
+  const durHint = isMinute ? '以整小时填写' : ''
 
   type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'note' | 'history' | 'custom'
   const [tab, setTab] = useState<TabKey>(attributesOnly?'custom':initialTab)
@@ -131,7 +132,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     if (prevTaskId.current === taskId && name !== '') return
     prevTaskId.current = taskId
     setName(task.name)
-    // 控件值：分钟级取前 16 位（含时间），天级取前 10 位（仅日期）
+    // 控件值：小时级取前 16 位（含时间），天级取前 10 位（仅日期）
     setStartDate((task.start_date ?? '').slice(0, dtSlice))
     setEndDate((task.end_date ?? '').slice(0, dtSlice))
     setIsMilestone(task.is_milestone)
@@ -140,7 +141,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     setCustomFields(taskCustomFields(task, currentProject?.custom_fields))
     setPendingCustomFields(undefined)
     // 工期：DB 总是分钟；天级 UI 展示为天数
-    setDurationIn(task.duration != null ? String(Math.round((task.duration / durMul) * 100) / 100) : '')
+    setDurationIn(task.duration != null ? String(task.duration / durMul) : '')
     setConstraintType(task.constraint_type ?? 'asap')
     setConstraintDate((task.constraint_date ?? '').slice(0, dtSlice))
     setDeadline((task.deadline ?? '').slice(0, dtSlice))
@@ -152,7 +153,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     const lags: Record<string, number> = {}
     const acts: Record<string, boolean> = {}
     for (const d of deps.filter(dd => dd.to_task_id === taskId || dd.from_task_id === taskId)) {
-      lags[d.id] = isMinute ? (d.lag ?? 0) : Number(((d.lag ?? 0) / 1440).toFixed(6))
+      lags[d.id] = isMinute ? (d.lag ?? 0) / 60 : Number(((d.lag ?? 0) / 1440).toFixed(6))
       acts[d.id] = d.active ?? true
     }
     setLagEdits(lags)
@@ -167,7 +168,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     if (!d || isNaN(d.getTime())) return null
     const pad = (n: number) => String(n).padStart(2, '0')
     return isMinute
-      ? `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+      ? `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`
       : `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
   }, [isMinute])
   const autoAnchorForTask = useCallback((target: Task, taskList: Task[] = allTasks): string => {
@@ -249,7 +250,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
       if (me) {
         setStartDate((me.start_date ?? '').slice(0, dtSlice))
         setEndDate((me.end_date ?? '').slice(0, dtSlice))
-        setDurationIn(me.duration != null ? String(Math.round((me.duration / durMul) * 100) / 100) : '')
+        setDurationIn(me.duration != null ? String(me.duration / durMul) : '')
       }
     }
   }, [dispatch, allTasks, deps, taskId, dtSlice, durMul, buildAutoScheduleTask, isMinute])
@@ -297,7 +298,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
       if (me) {
         setStartDate((me.start_date ?? '').slice(0, dtSlice))
         setEndDate((me.end_date ?? '').slice(0, dtSlice))
-        setDurationIn(me.duration != null ? String(Math.round((me.duration / durMul) * 100) / 100) : '')
+        setDurationIn(me.duration != null ? String(me.duration / durMul) : '')
       }
     }
   }, [dispatch, allTasks, deps, isMinute, taskId, dtSlice, durMul])
@@ -408,12 +409,12 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     if (span != null && span >= 0) setDurationIn(String(span / durMul))
   }
 
-  // duration 输入单位：天级=天，分钟级=分钟；内部统一换算为分钟保存。
+  // duration 输入单位：天级=天，小时级=分钟；内部统一换算为分钟保存。
   const handleDurationChange = (val: string) => {
     setDurationIn(val)
     setFormError('')
     const n = Number(val)
-    if (val.trim() !== '' && Number.isSafeInteger(n * durMul) && n >= 0 && (isMinute || Number.isInteger(n))) {
+    if (val.trim() !== '' && Number.isSafeInteger(n * durMul) && n >= 0 && Number.isInteger(n)) {
       const totalMins = n * durMul
       if (endReadonly && endDate) {
         const s = addMinutesStr(normalizeScheduleDate(endDate, isMinute), -totalMins)?.slice(0, dtSlice)
@@ -446,8 +447,16 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
       onClose()
       return
     }
-    if (!isMilestone && durationIn.trim() !== '' && (!Number.isSafeInteger(Number(durationIn) * durMul) || Number(durationIn) < 0 || (!isMinute && !Number.isInteger(Number(durationIn))))) {
-      setFormError(isMinute ? '工期必须是非负整数分钟' : '工期必须是非负整数天')
+    if (!isMilestone && durationIn.trim() !== '' && Number(durationIn) !== (task.duration ?? 0) / durMul &&
+        (!Number.isSafeInteger(Number(durationIn)) || Number(durationIn) < 0)) {
+      setFormError(isMinute ? '工期必须是非负整数小时' : '工期必须是非负整数天')
+      return
+    }
+    if ([...incomingDeps, ...outgoingDeps].some(dep => {
+      const value = lagEdits[dep.id]
+      return value != null && Math.round(value * lagMul) !== dep.lag && !Number.isInteger(value * lagMul / 60)
+    })) {
+      setFormError('依赖间隔须为整数小时')
       return
     }
     const dateFromInput = (input: string, original: string | null) =>
@@ -486,7 +495,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     let depsChanged = false
     let nextDeps = deps
     for (const dep of allEditableDeps) {
-      const currentLagInput = isMinute ? (dep.lag ?? 0) : Number(((dep.lag ?? 0) / 1440).toFixed(6))
+      const currentLagInput = isMinute ? (dep.lag ?? 0) / 60 : Number(((dep.lag ?? 0) / 1440).toFixed(6))
       const newLag = Math.round((lagEdits[dep.id] ?? currentLagInput) * lagMul)
       const newActive = activeEdits[dep.id] ?? dep.active ?? true
       const lagChanged = newLag !== (dep.lag ?? 0)
@@ -611,7 +620,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                       </div>
                       <div className="px-2 py-1 flex items-center gap-1" onClick={e => e.stopPropagation()}>
                         <input type="number"
-                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
+                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) / 60 : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
                           onChange={e => setLagEdits(prev => ({ ...prev, [dep.id]: Number(e.target.value) || 0 }))}
                           className="w-12 border border-gray-300 rounded px-1 py-0.5 text-xs text-center focus:outline-none focus:border-blue-400" />
                         <span className="text-[11px] text-gray-400">{lagLabel}</span>
@@ -680,7 +689,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                       </div>
                       <div className="px-2 py-1 flex items-center gap-1" onClick={e => e.stopPropagation()}>
                         <input type="number"
-                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
+                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) / 60 : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
                           onChange={e => setLagEdits(prev => ({ ...prev, [dep.id]: Number(e.target.value) || 0 }))}
                           className="w-12 border border-gray-300 rounded px-1 py-0.5 text-xs text-center focus:outline-none focus:border-blue-400" />
                         <span className="text-[11px] text-gray-400">{lagLabel}</span>
@@ -763,7 +772,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                 </label>
                 <input type="number" min={0} step={durStep} value={durationIn} disabled={isMilestone}
                        onChange={e => handleDurationChange(e.target.value)}
-                       placeholder={isMinute ? '分钟数' : '天数'}
+                       placeholder={isMinute ? '小时数' : '天数'}
                        className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400" />
               </div>
               <div>

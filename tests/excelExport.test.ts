@@ -81,7 +81,7 @@ test('exports days by default on main and assignee sheets and imports without ch
   assert.deepEqual(tasks.map(t => t.duration), [4320, 2880, 0])
 })
 
-test('labels minute projects explicitly and keeps subsequent day exports in days', async () => {
+test('exports hourly projects with exact legacy durations and keeps subsequent day exports in days', async () => {
   const { exportToExcel, saved } = loadExporter()
   const tasks = [task('1', 75), task('2', 30), task('3', 0)]
   const deps: Dependency[] = [{
@@ -92,9 +92,9 @@ test('labels minute projects explicitly and keeps subsequent day exports in days
   const wb = XLSX.read(await blob.arrayBuffer())
   for (const name of ['任务', '张三']) {
     const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[name])
-    assert.deepEqual(rows.map(row => row['工期(分钟)']), [75, 30, 0])
+    assert.deepEqual(rows.map(row => row['工期(小时)']), [1.25, 0.5, 0])
     assert.equal(rows[0]['工期(天)'], undefined)
-    assert.equal(rows[1]['延迟'], 15)
+    assert.equal(rows[1]['延迟'], 0.25)
   }
   const parsed = await parseExcelFile(new File([blob], 'minutes.xlsx'), { isMinute: true })
   assert.deepEqual(parsed.tasks.map(t => t.duration), [75, 30, 0])

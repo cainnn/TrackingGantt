@@ -24,7 +24,7 @@ export default function ProjectOverview({ tasks, statusDate, isMinute, onLocate 
   const pageRows = filtered.slice(currentPage * 50, (currentPage + 1) * 50)
   const date = (value: string | null) => value ? value.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'
   return <section className="project-overview" aria-label="项目概览">
-    <div className="overview-heading"><div><h2>项目进展</h2><p>{statusDate ? `截至 ${date(statusDate)}，按状态${isMinute ? '时间' : '日期'}计算` : '尚未设置状态日期，使用已记录的任务进度'}</p></div><span className="overview-badge">{isMinute ? '分钟级' : '天级'}计划</span></div>
+    <div className="overview-heading"><div><h2>项目进展</h2><p>{statusDate ? `截至 ${date(statusDate)}，按状态${isMinute ? '时间' : '日期'}计算` : '尚未设置状态日期，使用已记录的任务进度'}</p></div><span className="overview-badge">{isMinute ? '小时级' : '天级'}计划</span></div>
     <div className="overview-metrics">
       <div><span>项目进度</span><strong>{summary.progress}<small>%</small></strong><div className="workspace-progress-track"><i style={{ width: `${summary.progress}%` }} /></div></div>
       <div><span>叶子任务</span><strong>{summary.rows.length}</strong><small>不重复统计摘要任务</small></div>

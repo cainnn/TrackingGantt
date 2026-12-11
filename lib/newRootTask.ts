@@ -6,7 +6,8 @@ export function newRootTask(projectId: string, tasks: Task[], statusDate: string
   const fmtD = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
   const statusDateStr = toDateTimeStr(statusDate)
   const startD = statusDateStr ? new Date(statusDateStr) : new Date()
-  if (!isMinute) startD.setHours(0, 0, 0, 0)
+  if (isMinute) startD.setMinutes(0, 0, 0)
+  else startD.setHours(0, 0, 0, 0)
   const endD = new Date(startD)
   if (isMinute) endD.setMinutes(endD.getMinutes() + 60)
   else endD.setDate(endD.getDate() + 1)

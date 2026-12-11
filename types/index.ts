@@ -9,7 +9,7 @@ export interface User {
   created_at: string
 }
 
-export type TimeGranularity = 'day' | 'minute'
+export type TimeGranularity = 'day' | 'hour'
 export type PlanningStatus = 'draft' | 'stable'
 
 export interface PlanBaseline {
@@ -44,7 +44,7 @@ export interface Project {
   start_date: string | null
   end_date: string | null
   status_date: string | null
-  time_granularity?: TimeGranularity  // 'day' 或 'minute'，创建时固定
+  time_granularity?: TimeGranularity  // 'day' 或 'hour'，创建时固定
   planning_status?: PlanningStatus
   custom_fields?: TaskCustomField[]
   plan_baseline?: PlanBaseline | null

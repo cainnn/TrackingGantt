@@ -1,3 +1,4 @@
+import { isHourlyProject } from '../../../../lib/projectPrecision'
 import { hasProjectAccess } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       'SELECT time_granularity, planning_status, custom_fields, plan_baseline FROM projects WHERE id = $1',
       [projectId],
     )
-    const isMinuteProject = projectRes.rows[0]?.time_granularity === 'minute'
+    const isMinuteProject = isHourlyProject(projectRes.rows[0]?.time_granularity)
 
     const lastRes = await client.query(
       `SELECT id, version_number, name, description, status_date, snapshot, changes, created_by, created_at FROM project_versions
