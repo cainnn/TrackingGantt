@@ -423,3 +423,61 @@ button.workspace-team { text-align:left; cursor:pointer; }
 .task-color-form input {width:120px;height:28px;border:1px solid #ccd2d8;border-radius:4px;padding:2px 4px}
 .task-color-form button {width:auto}
 .task-color-form button[type=submit] {background:#1964bd;color:white}
+
+/* The project workspace keeps navigation and commands outside the scrolling plan. */
+.project-shell .project-workspace-header { min-height:50px; padding:10px 18px 4px; gap:16px; }
+.project-shell .project-title-row { gap:12px; }
+.project-shell .project-title-row h1 { font-size:18px; color:#1e2225; }
+.project-folder-link { flex:none; color:#00685e; }
+.project-role { flex:none; border:1px solid #aab6bc; border-radius:4px; padding:2px 7px; color:#53656d; font-size:12px; }
+.project-shell .project-view-nav { min-height:38px; gap:22px; padding-inline:18px; }
+.project-shell .project-view-nav > button { padding:7px 0; font-size:14px; font-weight:550; color:#69747a; }
+.project-shell .project-view-nav > button[aria-current=page] { color:#1765bc; }
+.project-shell .project-view-date button { display:flex; align-items:center; gap:6px; padding:4px; }
+.project-shell .project-view-date i { border-radius:1px; width:3px; height:14px; background:#ce4b55; }
+.project-shell [data-toolbar-row] { gap:3px; padding:4px 12px; }
+.project-shell [data-toolbar-row=tasks] { min-height:40px; }
+.project-shell [data-toolbar-row=tasks] > button,.project-shell [data-toolbar-row=tasks] > div > button,
+.project-shell [aria-label="任务层级"] button { border-color:transparent; background:transparent; color:#344148; border-radius:4px; }
+.project-shell [data-toolbar-row=tasks] button:disabled { opacity:.42; }
+.project-shell [data-toolbar-row=tasks] button:hover:enabled { background:#eaf2fa; }
+.project-shell [data-toolbar-row=progress] { background:#fafbfc; padding-block:3px; }
+.gantt-toolbar-spacer { flex:1; }
+.chart-more-tools,.chart-field-button { padding:5px 7px; white-space:nowrap; font-size:13px; }
+.chart-extra-tools { display:flex; flex-wrap:wrap; align-items:center; border-top:1px solid #e5eaee; }
+.project-shell .timeline-zoom { background:transparent; border:0; }
+.project-shell [data-gantt-grid] [data-col=name] { color:#252c31; }
+.task-action-cell { width:38px; flex:none; display:grid; place-items:center; color:#76828a; }
+.task-branch-toggle { flex:none; display:inline-grid; place-content:center; width:14px; height:14px; margin:0 7px 0 3px; border:1px solid #56656c; border-radius:3px; font-size:13px; line-height:1; }
+.project-shell .task-column-add { align-self:stretch; }
+@media(min-width:851px) {
+  .project-shell:not(.is-collapsed) .workspace-sidebar { width:244px; padding:18px 12px 12px; background:white; box-shadow:3px 0 12px #2439420b; }
+  .project-shell:not(.is-collapsed) .workspace-team { padding-bottom:14px; }
+  .project-shell .workspace-navigation { gap:2px; }
+  .project-shell .workspace-navigation > * { min-height:34px; padding-block:7px; }
+  .project-shell .workspace-navigation .directory-control { padding:0; }
+}
+@media(max-width:850px) {
+  .project-shell .project-role { display:none; }
+  .project-shell .project-workspace-header { padding-inline:12px; gap:6px; }
+  .project-shell .project-view-nav { gap:11px; padding-inline:12px; }
+  .project-shell .project-view-date { display:flex; }
+  .project-shell .gantt-toolbar-spacer { display:none; }
+}
+@media(max-width:600px) {
+  .project-shell .project-heading-progress { display:none; }
+  .project-shell .project-title-row { gap:6px; }
+  .project-shell .project-title-row h1 { font-size:15px; }
+  .project-shell .project-view-nav { flex-wrap:nowrap; overflow-x:auto; }
+  .project-shell .project-view-nav > * { flex:none; }
+  .project-shell [data-toolbar-row] { padding-inline:6px; }
+}
+.task-row-shortcuts { display:flex; width:0; flex:none; overflow:hidden; visibility:hidden; }
+[data-task-row]:hover .task-row-shortcuts,[data-task-row]:focus-within .task-row-shortcuts { width:auto; visibility:visible; }
+.task-row-shortcuts button { padding:2px; border-radius:3px; color:#647078; }
+.task-row-shortcuts button:hover { background:#dfeaf4; color:#165da5; }
+.task-row-shortcuts svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linejoin:round; }
+.project-shell .timeline-zoom input[type=range] { width:78px; }
+.project-shell [data-toolbar-row=tasks] .chart-more-tools { font-size:12px; padding-inline:5px; }
+.project-shell [data-task-row] input[type=checkbox]:not(:checked) { opacity:0; }
+.project-shell [data-task-row]:hover input[type=checkbox],.project-shell [data-task-row]:focus-within input[type=checkbox] { opacity:1; }

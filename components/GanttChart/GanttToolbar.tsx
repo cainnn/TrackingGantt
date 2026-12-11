@@ -182,6 +182,7 @@ interface GanttToolbarProps {
   isMinute?: boolean  // 项目精度：true=分钟级，false=天级
   colW: number
   onExpandAll: () => void
+  onCascadeSort: (column: 'start' | 'end' | 'duration' | null) => void
   onCollapseAll: () => void
   onFocusTask: () => void
   onTimelineNavigate?: (kind: 'all' | 'selection' | 'status') => void
@@ -220,7 +221,7 @@ export default function GanttToolbar({
   isMinute = false,
   displayStatusDate, filterControls, onZoomChange,
   colW,
-  onExpandAll, onCollapseAll,
+  onExpandAll, onCollapseAll, onCascadeSort,
   onFocusTask,
   searchQuery, onSearchChange,
   dateFilter, today, onDateFilterChange,
@@ -280,6 +281,8 @@ export default function GanttToolbar({
   const [taskRepairOpen, setTaskRepairOpen] = useState(false)
   const [scheduleIssuesOpen, setScheduleIssuesOpen] = useState(false)
   const [baselinePanelOpen, setBaselinePanelOpen] = useState(false)
+  const [openFieldEditor, setOpenFieldEditor] = useState(false)
+  const [extraTools, setExtraTools] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [versionPanelOpen, setVersionPanelOpen] = useState(false)
   const [retroLogOpen, setRetroLogOpen] = useState(false)
@@ -304,6 +307,7 @@ export default function GanttToolbar({
       const d = await r.json()
       if (d.ok && d.value?.snapshot) {
         dispatch(setViewSnapshot({
+          statusDate: v.status_date,
           tasks: Array.isArray(d.value.snapshot.tasks) ? d.value.snapshot.tasks : [],
           dependencies: Array.isArray(d.value.snapshot.dependencies) ? d.value.snapshot.dependencies : [],
           lines: d.value.snapshot.lines,
@@ -1659,7 +1663,7 @@ export default function GanttToolbar({
             persisted: remotePlan, attempts: [...saveAttempts.current] })
         }}>核对后台更新</button>}
       </div>}
-      <div data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
+      <div data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined} className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
       <div data-toolbar-row="tasks" className="flex flex-wrap items-center gap-1.5 px-3 py-2">
 
         {readOnly && (
@@ -1701,16 +1705,27 @@ export default function GanttToolbar({
         {sep}
 
         <div role="group" aria-label="任务层级" className="inline-flex items-center gap-1.5">
-          <Ic title="全部折叠" onClick={onCollapseAll}><IcoCollapseAll /></Ic>
-          <Ic title="全部展开" onClick={onExpandAll}><IcoExpandAll /></Ic>
-          <Ic title="提升任务层级" disabled={readOnly || !hasSelection} onClick={handlePromote}><IcoPromote /></Ic>
-          <Ic title="降低任务层级" disabled={readOnly || !hasSelection} onClick={handleDemote}><IcoDemote /></Ic>
+          <LabelIc title="全部展开" label="展开全部" icon={<IcoExpandAll />} onClick={onExpandAll} />
+          <LabelIc title="全部折叠" label="收起全部" icon={<IcoCollapseAll />} onClick={onCollapseAll} />
         </div>
 
         {sep}
 
+        <ToolbarActionMenu label="级联排序" actions={[
+          {label:'按开始时间升序',onSelect:()=>onCascadeSort('start')},
+          {label:'按完成时间升序',onSelect:()=>onCascadeSort('end')},
+          {label:'按工期升序',onSelect:()=>onCascadeSort('duration')},
+          {label:'恢复任务顺序',onSelect:()=>onCascadeSort(null)},
+        ]}/>
+        <span className="gantt-toolbar-spacer" />
+        <button type="button" className="chart-field-button" disabled={selectedIds.length!==1}
+          title={selectedIds.length===1?'查看所选任务的自定义字段':'选择一个任务后查看自定义字段'} onClick={()=>{
+            if(readOnly) setAttributeViewTask((viewSnapshot?.tasks??tasks).find(t=>t.id===selectedIds[0])??null)
+            else setOpenFieldEditor(true)
+          }}>自定义字段</button>
+        {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
+
         <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
-          <span>缩放</span>
           <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
             onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
           <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
@@ -1721,8 +1736,53 @@ export default function GanttToolbar({
           <span className="timeline-scale">{timelineScale(colW)}</span>
         </div>
         <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('all')}>显示全部</button>
+        {/* Export dropdown */}
+        <div className="relative">
+          <LabelIc label="导出" icon={<IcoDownload />} onClick={() => setExportDropdown(v => !v)} />
+          {exportDropdown && (
+            <div ref={exportDropdownRef}
+                 className="absolute top-full right-0 mt-1 z-50 bg-white border border-gray-300 rounded-lg shadow-lg py-1 min-w-[140px]">
+              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
+                      onClick={handleExportExcel}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h4"/></svg>
+                导出 Excel
+              </button>
+              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
+                      onClick={handleExportJpeg}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="2" width="12" height="12" rx="1.5"/><circle cx="6" cy="10" r="1.5"/><path d="M8 5l3 4H5z"/></svg>
+                导出图片 (JPEG)
+              </button>
+              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
+                      onClick={handleExportPdf}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h2.5a1.5 1.5 0 010 3H5V5z" fill="currentColor" opacity="0.3"/><path d="M5 11h6"/></svg>
+                导出 PDF
+              </button>
+              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
+                      onClick={handleExportMpp}>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h6"/><path d="M3 1v14" strokeWidth="2"/></svg>
+                导出 MS Project (.mpp)
+              </button>
+              {!readOnly && (
+                <button className="w-full px-3 py-1.5 mt-1 border-t border-gray-100 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
+                        onClick={handleCreateShareLink}>
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="4" cy="8" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M5.8 7.1l4.4-2.2M5.8 8.9l4.4 2.2"/></svg>
+                  复制一小时分享链接
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <GanttDisplaySettings
+          indicators={indicators} onIndicatorsChange={onIndicatorsChange}
+          onExpandAll={onExpandAll} onCollapseAll={onCollapseAll} viewControls={viewControls} />
+        <button type="button" aria-expanded={extraTools} className="chart-more-tools" onClick={()=>setExtraTools(!extraTools)}>更多工具</button>
+      </div>
+      {extraTools && <div className="chart-extra-tools" data-toolbar-row="extra">
+          <Ic title="提升任务层级" disabled={readOnly || !hasSelection} onClick={handlePromote}><IcoPromote /></Ic>
+          <Ic title="降低任务层级" disabled={readOnly || !hasSelection} onClick={handleDemote}><IcoDemote /></Ic>
         <button className="border border-gray-300 rounded px-2 h-8 text-xs disabled:opacity-40" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
-        <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('status')}>回到状态日期</button>
+        <button className="border border-gray-300 rounded px-2 h-8 text-xs" disabled={!displayStatusDate} onClick={() => onTimelineNavigate?.('status')}>回到状态日期</button>
 
         {sep}
 
@@ -1770,12 +1830,7 @@ export default function GanttToolbar({
           )}
         </div>
 
-        {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
-
-        <GanttDisplaySettings
-          indicators={indicators} onIndicatorsChange={onIndicatorsChange}
-          onExpandAll={onExpandAll} onCollapseAll={onCollapseAll} viewControls={viewControls} />
-      </div>
+      </div>}
       <div data-toolbar-row="progress" className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 bg-gray-50/60 px-3 py-2">
 
         {!readOnly && (
@@ -1784,7 +1839,7 @@ export default function GanttToolbar({
 
             {/* Status date */}
             <div className="relative flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-gray-500 whitespace-nowrap">{isMinute ? '状态时间' : '状态日期'}</span>
+              <span className="text-xs text-gray-500 whitespace-nowrap">状态日期</span>
               {(() => {
                 const v = currentProject?.status_date ?? ''
                 return (
@@ -1916,7 +1971,7 @@ export default function GanttToolbar({
         {readOnly && (
           <>
             {sep}
-            <span className="text-xs text-gray-500 whitespace-nowrap">{isMinute ? '状态时间' : '状态日期'}</span>
+            <span className="text-xs text-gray-500 whitespace-nowrap">状态日期</span>
             {viewSnapshot ? <span data-history-status-date className="inline-flex h-8 items-center rounded border border-amber-200 bg-amber-50 px-2.5 text-xs text-amber-800" title="历史版本的状态日期；可在时间轴上拖动日期线进行本地预览">{formatStatusDate(displayStatusDate ?? versions.find(v => v.id === viewSnapshot.versionId)?.status_date) || '未设置'}</span> : <YmdDateInput
               value={displayStatusDate ?? currentProject?.status_date ?? ''}
               onChange={handleStatusDatePick}
@@ -2012,43 +2067,6 @@ export default function GanttToolbar({
         )}
 
         {sep}
-
-        {/* Export dropdown */}
-        <div className="relative">
-          <Ic title="导出" onClick={() => setExportDropdown(v => !v)}><IcoDownload /></Ic>
-          {exportDropdown && (
-            <div ref={exportDropdownRef}
-                 className="absolute top-full right-0 mt-1 z-50 bg-white border border-gray-300 rounded-lg shadow-lg py-1 min-w-[140px]">
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportExcel}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h4"/></svg>
-                导出 Excel
-              </button>
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportJpeg}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="2" width="12" height="12" rx="1.5"/><circle cx="6" cy="10" r="1.5"/><path d="M8 5l3 4H5z"/></svg>
-                导出图片 (JPEG)
-              </button>
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportPdf}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h2.5a1.5 1.5 0 010 3H5V5z" fill="currentColor" opacity="0.3"/><path d="M5 11h6"/></svg>
-                导出 PDF
-              </button>
-              <button className="w-full px-3 py-1.5 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                      onClick={handleExportMpp}>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="1" width="12" height="14" rx="1.5"/><path d="M5 5h6M5 8h6M5 11h6"/><path d="M3 1v14" strokeWidth="2"/></svg>
-                导出 MS Project (.mpp)
-              </button>
-              {!readOnly && (
-                <button className="w-full px-3 py-1.5 mt-1 border-t border-gray-100 text-left text-[12px] text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2 cursor-pointer"
-                        onClick={handleCreateShareLink}>
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="4" cy="8" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M5.8 7.1l4.4-2.2M5.8 8.9l4.4 2.2"/></svg>
-                  复制一小时分享链接
-                </button>
-              )}
-            </div>
-          )}
-        </div>
 
         {/* Import dropdown (Excel + MPP) */}
         {!readOnly && (
@@ -2154,11 +2172,12 @@ export default function GanttToolbar({
         onEdit={!readOnly && !history.saving ? id => { dispatch(setSelectedIds([id])); setScheduleIssuesOpen(false); setEditModalOpen(true) } : undefined}
         onUndo={!readOnly && history.past.length > 0 && !history.saving && !history.uncertain ? () => dispatch(undoDraft()) : undefined} />}
       {/* Edit Task Modal */}
-      {editModalOpen && selectedIds.length === 1 && (
+      {(editModalOpen || openFieldEditor) && selectedIds.length === 1 && (
         <EditTaskModal
           taskId={selectedIds[0]}
           projectId={projectId}
-          onClose={() => setEditModalOpen(false)}
+          initialTab={openFieldEditor ? 'custom' : 'general'}
+          onClose={() => { setEditModalOpen(false); setOpenFieldEditor(false) }}
         />
       )}
 
@@ -2194,7 +2213,7 @@ export default function GanttToolbar({
                       </span>
                     )}
                     {linesChanged && <span className="text-blue-600">项目线 {lineDiffs.length}</span>}
-                    {statusDateChanged && <span className="text-orange-600">{isMinute ? '状态时间' : '状态日期'}</span>}
+                    {statusDateChanged && <span className="text-orange-600">状态日期</span>}
                     <span className="text-gray-400 ml-auto">共 {changeDiffs.length + depDiff.total + lineDiffs.length + Number(statusDateChanged) + Number(customFieldsChanged) + Number(planBaselineChanged)} 项变更</span>
                   </>
                 )

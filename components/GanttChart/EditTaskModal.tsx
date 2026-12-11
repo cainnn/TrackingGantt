@@ -21,6 +21,7 @@ import { canEditTaskStart, canEditTaskEnd, defaultTaskSchedule, hasPastStartDate
 import { describeLifecycleChange } from '@/lib/taskLifecycleDisplay'
 
 interface Props {
+  initialTab?: 'general' | 'custom'
   taskId: string
   projectId: string
   onClose: () => void
@@ -41,7 +42,7 @@ const DEP_TYPE_CN: { value: number; label: string }[] = [
   { value: 3, label: '结束到结束' },
 ]
 
-export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
+export default function EditTaskModal({ taskId, projectId, initialTab = 'general', onClose }: Props) {
   const dispatch = useAppDispatch()
   const allTasks = useAppSelector(s => s.tasks.tasks)
   const task = allTasks.find(t => t.id === taskId)
@@ -61,7 +62,7 @@ export default function EditTaskModal({ taskId, projectId, onClose }: Props) {
   const durHint = isMinute ? '1 小时 = 60，1 天 = 1440' : ''
 
   type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'note' | 'history' | 'custom'
-  const [tab, setTab] = useState<TabKey>('general')
+  const [tab, setTab] = useState<TabKey>(initialTab)
 
   const [name,        setName]        = useState('')
   const [startDate,   setStartDate]   = useState('')

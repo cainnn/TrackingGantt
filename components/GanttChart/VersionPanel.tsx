@@ -228,6 +228,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
       const snap = data.value.snapshot
       const versionName = v.name || formatStatusDate(v.status_date) || `快照 #${v.version_number}`
       dispatch(setViewSnapshot({
+        statusDate: v.status_date,
         tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
         dependencies: Array.isArray(snap.dependencies) ? snap.dependencies : [],
         lines: snap.lines,

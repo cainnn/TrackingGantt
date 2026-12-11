@@ -14,6 +14,7 @@ interface DiffFilter {
 }
 
 interface ViewSnapshot {
+  statusDate?: string | null
   planBaseline?: PlanBaseline | null
   tasks: Task[]
   dependencies: Dependency[]

@@ -79,7 +79,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const effectiveStatusDate = useMemo(() => {
     if (!viewSnapshot) return toDateTimeStr(currentProject?.status_date ?? null)
     const v = versions.find(x => x.id === viewSnapshot.versionId)
-    return toDateTimeStr(v?.status_date ?? currentProject?.status_date ?? null)
+    return toDateTimeStr(viewSnapshot.statusDate !== undefined ? viewSnapshot.statusDate : v?.status_date ?? null)
   }, [viewSnapshot, versions, currentProject?.status_date])
   const [previewStatusDate, setPreviewStatusDate] = useState<string | null>(null)
   const [discardSignal, setDiscardSignal] = useState(0)
@@ -321,14 +321,18 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     }}>
       <header className="project-workspace-header">
         <div className="project-heading-main">
-          <div className="project-breadcrumb"><Link href="/dashboard" onClick={e => { if (!confirmLeave()) e.preventDefault() }}>我的工作区</Link> <span>/</span> 项目</div>
-          <div className="project-title-row"><h1 title={currentProject?.name}>{currentProject?.name ?? '加载中…'}</h1>
+          <div className="project-title-row">
+            <Link className="project-folder-link" href="/dashboard" aria-label="返回所有项目" title="返回所有项目" onClick={e => { if (!confirmLeave()) e.preventDefault() }}>
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+            </Link>
+            <h1 title={currentProject?.name}>{currentProject?.name ?? '加载中…'}</h1>
             {!viewSnapshot && <ProjectHealthSelect value={workspace.ready ? workspace.health : currentProject?.health_status} disabled={isViewOnly || workspace.loading || workspace.saving || !workspace.ready} onChange={async health => {
               if (await workspace.save({ action: 'health', health })) dispatch(setProjectHealth({ projectId, health }))
             }} />}
             {(viewSnapshot || isViewOnly) && <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : '只读项目'}</span>}
           </div>
         </div>
+        {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : '项目成员'}</span>}
         <div className="project-heading-progress" title="按状态日期计算，叶子任务按工期加权">
           <span>项目进度 <strong data-project-progress>{projectProgressPct}%</strong></span>
           <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
@@ -341,7 +345,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </header>
       <nav className="project-view-nav" aria-label="项目视图">
         {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
-        <span className="project-view-date"><i />{isMinute ? '状态时间' : '状态日期'} <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</span>
+        <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>
       </nav>
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
@@ -403,6 +407,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         isMinute={isMinute}
         colW={colW}
         onExpandAll={() => setExpandAllSignal(n => n + 1)}
+        onCascadeSort={column => {
+          const chart = chartCapture.current?.()
+          if (chart) {
+            setWorkspaceView('gantt')
+            setViewRestore(prev => ({state:{...chart, sortCol:column, sortDir:column?'asc':null},id:(prev?.id??0)+1}))
+          }
+        }}
         onCollapseAll={() => setCollapseAllSignal(n => n + 1)}
         onFocusTask={() => { setWorkspaceView('gantt'); setDateFilter(null); setSearchQuery(''); setFocusSignal(n => n + 1) }}
         onTimelineNavigate={kind => { setWorkspaceView('gantt'); setTimelineRequest(prev => ({ kind, id: (prev?.id ?? 0) + 1 })) }}

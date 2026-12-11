@@ -50,12 +50,13 @@ import { dependencyRoute, downstreamLookup, rangeIndices, routeIntersects, viewp
 import { useGanttViewport } from './useGanttViewport'
 
 // ─── Layout constants ──────────────────────────────────────────────────────
-const ROW_H    = 40
+const ROW_H    = 32
 const DEF_COLW = 28
-const HDR_H1   = 30
-const HDR_H2   = 22
+const HDR_H1   = 24
+const HDR_H2   = 20
 const HDR_H    = HDR_H1 + HDR_H2
-const BAR_H    = 20
+const MARKER_H = 20
+const BAR_H    = 22
 const BAR_TOP  = (ROW_H - BAR_H) / 2
 const MINUTE_TIMELINE_DAYS = 7
 
@@ -2223,10 +2224,10 @@ export default function GanttChart({
     setEditModalTaskId(taskId)
   }, [])
 
-  const handleCtxCopyTo = useCallback((targetId: string, position: 'before' | 'after') => {
+  const handleCtxCopyTo = useCallback((targetId: string, position: 'before' | 'after', duplicate = false) => {
     setCtxMenu(null)
     if (readOnly || viewSnapshot) return
-    const { tasksToAdd, tasksToUpdate, dependenciesToAdd, skippedDependencies } = buildTaskCopies(tasks,deps,clipboard.map(t=>t.id),targetId,position,{tasks:clipboard,dependencies:clipboardDeps})
+    const { tasksToAdd, tasksToUpdate, dependenciesToAdd, skippedDependencies } = buildTaskCopies(tasks, deps, duplicate ? [targetId] : clipboard.map(t=>t.id), targetId, position, duplicate ? undefined : {tasks:clipboard,dependencies:clipboardDeps})
     if (tasksToAdd.length === 0) return
     dispatch(labelDraftStep({ label: position === 'before' ? '复制任务到上方' : '复制任务到下方', directTaskIds: tasksToAdd.map(t => t.id) }))
     if (tasksToUpdate.length > 0) dispatch(updateTasks(tasksToUpdate))
@@ -2331,6 +2332,7 @@ export default function GanttChart({
   const rightW = rightRef.current?.clientWidth ?? 1200
   const totalW = Math.max(totalDays * colW, rightW + 100)
   const totalH = displayRows.length * ROW_H
+  const plotHeight = Math.max(totalH + 8, viewport.height)
 
   // ── Dynamic panel sizing ─────────────────────────────────────────────────
   const effectivePanelW = panelCollapsed ? 0 : panelW
@@ -2420,7 +2422,8 @@ export default function GanttChart({
     [visibleCols, colWidthOverrides, autoFitColWidths, isMinute])
   const RIGHT_COLS_TOTAL = RIGHT_COL_BASES.reduce((a, b) => a + b, 0)
   const rightColWidths = RIGHT_COL_BASES
-  const nameColW = autoFitColWidths ? autoFitColWidths.name : nameW
+  const actionWidth = 38
+  const nameColW = autoFitColWidths ? autoFitColWidths.name + actionWidth : nameW
   const leftNaturalW = COL_NUM + COL_CHECK + nameColW + RIGHT_COLS_TOTAL
   const leftInnerW = Math.max(leftNaturalW, effectivePanelW)
   // Map visible column keys to their computed widths
@@ -2813,7 +2816,8 @@ export default function GanttChart({
     if (!timelineRequest || !rightRef.current) return
     const { kind } = timelineRequest
     if (kind === 'status') {
-      const target = statusDate ? new Date(statusDate) : new Date()
+      if (!effectiveChartStatusDate) return
+      const target = new Date(effectiveChartStatusDate)
       syncTimelineScrollLeft(Math.max(0, dateToX(target) - rightRef.current.clientWidth / 2))
       return
     }
@@ -2911,9 +2915,8 @@ export default function GanttChart({
         </div>, document.body)}
       {gridError && <div role="alert" className="flex-none bg-red-50 text-red-700 text-xs px-3 py-2">{gridError}<button className="ml-2" onClick={() => setGridError('')}>关闭</button></div>}
       {gridNotice && <div role="status" className="flex-none bg-blue-50 text-blue-700 text-xs px-3 py-2">{gridNotice}<button className="ml-2" onClick={() => setGridNotice('')}>关闭</button></div>}
-      <div role="status" className="flex-none bg-blue-50 text-blue-700 text-xs px-3 py-1 whitespace-nowrap overflow-hidden">{selectedRect && (selectedRect.bottom > selectedRect.top || selectedRect.right > selectedRect.left)
-        ? `已选 ${selectedRect.bottom - selectedRect.top + 1} 行 × ${selectedRect.right - selectedRect.left + 1} 列，可粘贴 Excel 区域；Ctrl/⌘+D 向下填充，Esc 取消选区。`
-        : '拖选或 Shift 连选日期、时间、持续时间单元格，可批量粘贴。'}</div>
+      {selectedRect && (selectedRect.bottom > selectedRect.top || selectedRect.right > selectedRect.left) &&
+        <div role="status" className="flex-none bg-blue-50 px-3 py-1 text-xs text-blue-700">已选 {selectedRect.bottom - selectedRect.top + 1} 行 × {selectedRect.right - selectedRect.left + 1} 列，可粘贴或向下填充。</div>}
       <div className="flex flex-1 min-h-0 overflow-hidden">
 
       {(drag?.dragging || (tooltipTask && !drag && !connect && !ctxMenu)) && (() => {
@@ -2948,7 +2951,7 @@ export default function GanttChart({
         {/* Column headers */}
         <div className="flex-none flex items-end border-b border-gray-300 bg-gray-50
                         font-semibold text-gray-500 text-[11px]"
-             style={{ height: HDR_H + 4, minWidth: leftInnerW }}>
+             style={{ height: HDR_H + MARKER_H, minWidth: leftInnerW }}>
           {/* 任务编号 header */}
           <div style={{ width: COL_NUM }}
                className="h-full flex items-end pb-1 justify-center border-r border-gray-200 flex-none text-gray-400">
@@ -2962,10 +2965,10 @@ export default function GanttChart({
                    checked={displayRows.length > 0 && displayRows.every(r => selectedIds.includes(r.task.id))}
                    onChange={e => dispatch(setSelectedIds(e.target.checked ? displayRows.map(r => r.task.id) : []))} />
           </div>
-          <div style={{ width: nameColW, paddingLeft: 4, minWidth: MIN_NAME_W, position: 'relative' }}
+          <div style={{ width: nameColW - actionWidth, paddingLeft: 4, minWidth: MIN_NAME_W - actionWidth, position: 'relative' }}
                className="h-full flex items-end pb-1 border-r border-gray-200 flex-none">
             <span className="flex-1 text-center self-center">任务名称</span>
-            {onVisibleColsChange && <TaskColumnMenu columns={OPTIONAL_COL_META} selected={visibleCols} onChange={onVisibleColsChange} />}
+
             {/* Name column resize handle — wider grab zone with hover highlight */}
             <div
               className="group/resize"
@@ -2990,6 +2993,7 @@ export default function GanttChart({
           {renderColHeader('pct', '完成', colPctW)}
           {renderColHeader('inactive', '无效', colInactiveW)}
           {(['slack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).map(key => <React.Fragment key={key}>{renderColHeader(key, OPTIONAL_COL_META.find(c => c.key === key)!.label, visibleColWidths[key])}</React.Fragment>)}
+            {onVisibleColsChange && <TaskColumnMenu columns={OPTIONAL_COL_META} selected={visibleCols} onChange={onVisibleColsChange} />}
         </div>
 
         {/* Rows */}
@@ -3087,7 +3091,7 @@ export default function GanttChart({
                   </div>
 
                   {/* ── Name cell ─────────────────────────────────── */}
-                  <div style={{ width: nameColW, minWidth: MIN_NAME_W, paddingLeft: 4 + row.level * 16,
+                  <div style={{ width: nameColW - actionWidth, minWidth: MIN_NAME_W - actionWidth, paddingLeft: 4 + row.level * 16,
                          cursor: !readOnly && !isEditing && !(sortCol && sortDir) ? 'grab' : undefined }}
                        className={`flex items-center border-r border-gray-100 h-full flex-none overflow-hidden ${isEditing ? '' : cellRing('name')}`}
                        data-task-cell={t.id}
@@ -3103,15 +3107,10 @@ export default function GanttChart({
                                 onDoubleClick={e => e.stopPropagation()}
                                 onKeyDown={e => e.stopPropagation()}
                                 onClick={e => { e.stopPropagation(); toggle(t.id) }}
-                                className="w-7 h-7 mr-1 flex-none flex items-center justify-center rounded
-                                           bg-blue-50 hover:bg-blue-200 text-blue-600 hover:text-blue-800
-                                           focus-visible:outline-2 focus-visible:outline-blue-500 transition-colors">
-                          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-                               strokeLinecap="round" strokeLinejoin="round" className={row.expanded ? 'rotate-90' : ''}>
-                            <path d="m9 5 7 7-7 7" />
-                          </svg>
+                                className="task-branch-toggle">
+                          <span aria-hidden="true">{row.expanded ? '−' : '+'}</span>
                         </button>
-                      : <span className="w-7 h-7 mr-1 flex-none flex items-center justify-center text-gray-300">·</span>
+                      : <span className="w-5 mr-1 flex-none" aria-hidden="true"></span>
                     }
                     {isEditing
                       ? <input ref={nameInputRef}
@@ -3129,8 +3128,17 @@ export default function GanttChart({
                           {t.name}
                         </span>
                     }
-                    {!isEditing&&<button type="button" className="task-row-menu-trigger" aria-label={t.name+'的任务菜单'} aria-haspopup="menu"
-                      onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>openTaskMenu(e,t.id,true)}>•••</button>}
+
+                    {!readOnly && !isEditing && <span className="task-row-shortcuts">
+                      <button type="button" title="复制任务到下方" aria-label={`复制「${t.name}」到下方`} onMouseDown={e=>e.stopPropagation()}
+                        onDoubleClick={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();handleCtxCopyTo(t.id,'after',true)}}>
+                        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="11" height="11" rx="2"/><path d="M3 13V3h10"/></svg>
+                      </button>
+                      <button type="button" title="删除任务" aria-label={`删除「${t.name}」`} onMouseDown={e=>e.stopPropagation()}
+                        onDoubleClick={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();handleCtxDeleteTask(t.id)}}>
+                        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V3h6v2M5 6l1 11h8l1-11"/></svg>
+                      </button>
+                    </span>}
                   </div>
 
                   {(['slack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).filter(key => visibleColWidths[key] > 0).map(key => {
@@ -3490,6 +3498,10 @@ export default function GanttChart({
                       className="w-4 h-4 accent-blue-500 cursor-pointer" />
                   </div>
                   )}
+                  <div className="task-action-cell">
+                    {!isEditing&&<button type="button" className="task-row-menu-trigger" aria-label={t.name+'的任务菜单'} aria-haspopup="menu"
+                      onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>openTaskMenu(e,t.id,true)}>•••</button>}
+                  </div>
                 </div>
               </React.Fragment>
             )
@@ -3583,11 +3595,11 @@ export default function GanttChart({
           ref={rightHeaderRef}
           onScroll={onRightHeaderScroll}
           className="flex-none overflow-x-auto overflow-y-hidden shrink-0 border-b border-gray-300 bg-gray-50 scrollbar-hide"
-          style={{ height: HDR_H + 4, minHeight: HDR_H + 4, flexShrink: 0 }}
+          style={{ height: HDR_H + MARKER_H, minHeight: HDR_H + MARKER_H, flexShrink: 0 }}
         >
           <svg
             width={Math.max(totalW, 800)}
-            height={HDR_H + 4}
+            height={HDR_H + MARKER_H}
             style={{ display: 'block', fontFamily: 'system-ui, sans-serif' }}
             overflow="visible"
           >
@@ -3720,7 +3732,7 @@ export default function GanttChart({
                             <text x={x + slotW / 2} y={HDR_H - 6} fontSize={9}
                                   textAnchor="middle"
                                   fill={isMidnight ? '#374151' : '#6b7280'}>
-                              {hh}
+                              {String(hh).padStart(2,'0')}
                             </text>
                           )}
                         </g>
@@ -3734,7 +3746,7 @@ export default function GanttChart({
             {/* Date markers aligned under day numbers */}
             {(() => {
               const nodes: React.ReactNode[] = []
-              const LBL_Y = HDR_H
+              const LBL_Y = HDR_H + MARKER_H - 5
               // 项目起止：结束日期始终取 max(项目设定 end_date, 所有任务最晚 end_date)
               const psRaw = currentProject?.start_date ?? null
               let maxTaskEnd = ''
@@ -3751,25 +3763,24 @@ export default function GanttChart({
                 const d = s.includes('T') ? s.split('T')[0] : s
                 return new Date(d + 'T00:00:00')
               }
+              if (psRaw && peRaw) {
+                const start = dateToX(toMarkerDate(psRaw))
+                const end = dateToX(toMarkerDate(peRaw))
+                const y = HDR_H + MARKER_H/2
+                nodes.push(<path key="project-span" d={`M${start},${y-4}v8m0,-4H${end}m0,-4v8`} fill="none" stroke="#9aa1a4" strokeWidth={3} />)
+              }
               if (psRaw) {
                 const x = dateToX(toMarkerDate(psRaw))
                 nodes.push(
                   <text key="lbl-ps" x={x-3} y={LBL_Y} fontSize={10} textAnchor="end"
-                        fill="#dc2626" fontWeight={600}>{isMinute ? '开始时间' : '开始日期'}</text>
-                )
-              }
-              if (effectiveChartStatusDate) {
-                const x = dateToX(new Date(effectiveChartStatusDate))
-                nodes.push(
-                  <text key="lbl-sd" data-status-date-handle="label" onMouseDown={startStatusDateDrag} style={{ cursor: 'col-resize' }} x={x-3} y={LBL_Y} fontSize={10} textAnchor="end"
-                        fill="#ef4444" fontWeight={600}>{isMinute ? '状态时间' : '状态日期'}</text>
+                        fill="#58656c" fontWeight={500}>{isMinute ? '开始时间' : '开始日期'}</text>
                 )
               }
               if (peRaw) {
                 const x = dateToX(toMarkerDate(peRaw))
                 nodes.push(
-                  <text key="lbl-pe" x={x-3} y={LBL_Y} fontSize={10} textAnchor="end"
-                        fill="#dc2626" fontWeight={600}>{isMinute ? '结束时间' : '结束日期'}</text>
+                  <text key="lbl-pe" x={x+3} y={LBL_Y} fontSize={10} textAnchor="start"
+                        fill="#58656c" fontWeight={500}>{isMinute ? '结束时间' : '结束日期'}</text>
                 )
               }
               for (const pl of projectLines) {
@@ -3781,6 +3792,17 @@ export default function GanttChart({
                   <text key={`lbl-pl-${pl.id}`} x={x+3} y={LBL_Y} fontSize={10}
                         fill={pl.color} fontWeight={600}>{pl.name}</text>
                 )
+              }
+              if (effectiveChartStatusDate) {
+                const x = dateToX(new Date(effectiveChartStatusDate))
+                const badgeWidth = 66
+                const badgeX = x + badgeWidth > Math.min(totalW, viewport.left + viewport.width) ? Math.max(0, x - badgeWidth) : x
+                nodes.push(<g key="status-marker" data-status-date-handle="label" data-date={effectiveChartStatusDate}
+                  transform={`translate(${x} ${HDR_H})`} style={{cursor:'col-resize'}} onMouseDown={startStatusDateDrag}>
+                  <title>{`状态日期 · ${fmtStatusLineLabel(effectiveChartStatusDate, isMinute)}`}</title>
+                  <rect x={badgeX-x} width={badgeWidth} height={MARKER_H} rx={2} fill="#ce4b55" />
+                  <text x={badgeX-x+badgeWidth/2} y={14} textAnchor="middle" fontSize={12} fill="white">状态日期</text>
+                </g>)
               }
               return nodes
             })()}
@@ -3794,13 +3816,13 @@ export default function GanttChart({
           style={{ cursor: statusDateDrag ? 'col-resize' : drag ? 'ew-resize' : connect ? 'crosshair' : 'default' }}
         >
           <svg ref={svgRef}
-               width={Math.max(totalW,800)} height={totalH+8}
+               width={Math.max(totalW,800)} height={plotHeight}
                style={{ display:'block' }}
                onClick={() => setSelectedDep(null)}>
           <defs>
             <marker id="dep-arrow" viewBox="0 0 8 8" refX="7" refY="4"
                     markerWidth="5" markerHeight="5" orient="auto">
-              <path d="M0,0 L8,4 L0,8 Z" fill="#e39818" />
+              <path d="M0,0 L8,4 L0,8 Z" fill="#efa52e" />
             </marker>
             <marker id="dep-arrow-sel" viewBox="0 0 8 8" refX="7" refY="4"
                     markerWidth="5" markerHeight="5" orient="auto">
@@ -3821,7 +3843,7 @@ export default function GanttChart({
                 const nodes: React.ReactNode[] = []
                 for (const month of visibleMonths) {
                   const x = month.startD * colW
-                  nodes.push(<line key={`bm${month.startD}`} x1={x} y1={0} x2={x} y2={totalH} stroke="#d1d5db" />)
+                  nodes.push(<line key={`bm${month.startD}`} x1={x} y1={0} x2={x} y2={plotHeight} stroke="#d1d5db" />)
                 }
                 return nodes
               })()
@@ -3833,7 +3855,7 @@ export default function GanttChart({
                       const d = week * 7
                   const x = d * colW
                   nodes.push(
-                    <line key={`bw${d}`} x1={x} y1={0} x2={x} y2={totalH} stroke="#e5e7eb" />
+                    <line key={`bw${d}`} x1={x} y1={0} x2={x} y2={plotHeight} stroke="#e5e7eb" />
                   )
                 }
                 return nodes
@@ -3846,12 +3868,18 @@ export default function GanttChart({
                 const x    = d*colW
                 return (
                   <g key={`bd${d}`}>
-                    {wknd && <rect x={x} y={0} width={colW} height={totalH} fill="#f3f4f6" opacity={0.5}/>}
-                    <line x1={x} y1={0} x2={x} y2={totalH} stroke="#e5e7eb" />
+                    {wknd && <rect x={x} y={0} width={colW} height={plotHeight} fill="#f3f4f6" opacity={0.5}/>}
+                    <line x1={x} y1={0} x2={x} y2={plotHeight} stroke="#e5e7eb" />
                   </g>
                 )
               })
           }
+
+          {colW >= 240 && dayTicks.map(d =>
+            <g key={d} data-hour-grid={d} pointerEvents="none">
+              {Array.from({length:23},(_,i)=>(d+(i+1)/24)*colW).map((x,h)=>
+                <line key={h} x1={x} x2={x} y1={0} y2={plotHeight} stroke="#ebedef" />)}
+            </g>)}
 
           {/* Row lines */}
           {viewportRows.map(({ index: i })=>(
@@ -3960,7 +3988,7 @@ export default function GanttChart({
                       }}
                       onMouseDown={e=>onDepLineMouseDown(e, dep, midPtX, midPtY)} />
                 <path d={d}
-                      stroke={traced ? '#7c3aed' : isDragTarget ? '#3b82f6' : isSel ? '#ef4444' : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '#ef4444' : '#e39818'}
+                      stroke={traced ? '#7c3aed' : isDragTarget ? '#3b82f6' : isSel ? '#ef4444' : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '#ef4444' : '#efa52e'}
                       strokeWidth={traced ? 2.5 : isDragTarget ? 2.5 : isSel ? 2 : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? 2 : 1.5}
                       strokeDasharray={isDragTarget ? '5 3' : undefined}
                       fill="none" markerEnd={`url(#dep-arrow${traced ? '-trace' : isDragTarget || isSel || (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '-sel' : ''})`}
@@ -4087,7 +4115,6 @@ export default function GanttChart({
             }
 
             if (row.hasChildren) {
-              const capH=6, capW=10
               const sPct = summaryProgressMap.get(t.id) ?? 0
               const sDoneW = w * Math.max(0, Math.min(1, sPct / 100))
               return (
@@ -4100,14 +4127,10 @@ export default function GanttChart({
                    onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e=>{ if(e.button!==0)return; onBarMouseDown(e,t) }}
                    style={{ cursor:'grab', opacity: (isDragging?0.7:1) * inactiveDim }}>
-                  <text x={x-4} y={y+BAR_H/2+4} fontSize={11} textAnchor="end" fill="#6b7280" fontWeight="600" style={{ pointerEvents:'none' }}>{t.name}</text>
-                  <rect x={x} y={y} width={w} height={BAR_H} fill={traceHighlight?.taskIds.has(t.id) ? '#c4b5fd' : customColor??'#93c5fd'} rx={3} opacity={0.9}/>
-                  {sDoneW > 0.5 && (
-                    <rect x={x} y={y} width={sDoneW} height={BAR_H} fill={traceHighlight?.taskIds.has(t.id) ? '#8b5cf6' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#3b82f6'} rx={3} opacity={0.9}/>
-                  )}
-                  <polygon points={`${x},${y+BAR_H} ${x+capW},${y+BAR_H} ${x},${y+BAR_H+capH}`} fill={customColor??'#60a5fa'}/>
-                  <polygon points={`${x+w},${y+BAR_H} ${x+w-capW},${y+BAR_H} ${x+w},${y+BAR_H+capH}`} fill={customColor??'#60a5fa'}/>
-                  <text x={x+w+4} y={y+BAR_H/2+4} fontSize={10} fill="#3b82f6" fontWeight="600" style={{ pointerEvents:'none' }}>{sPct}%</text>
+                  <rect x={x} y={y} width={w} height={BAR_H} fill="transparent" />
+                  <text x={x+3} y={y+12} fontSize={11} fill="#2a683c" fontWeight={600} pointerEvents="none">{t.name} · {sPct}%</text>
+                  <rect x={x} y={y+BAR_H-4} width={w} height={4} fill={traceHighlight?.taskIds.has(t.id) ? '#c4b5fd' : customColor??'#90c990'} />
+                  {sDoneW>0 && <rect x={x} y={y+BAR_H-4} width={sDoneW} height={4} fill={traceHighlight?.taskIds.has(t.id) ? '#8b5cf6' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#509361'} />}
                 </g>
               )
             }
@@ -4120,7 +4143,7 @@ export default function GanttChart({
             // 关键路径：红色调；普通：青色调
             const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#fca5a5' : customColor??'#52becb'
             const barDone = traced ? '#8b5cf6' : isCritical ? '#f87171' : customColor?`color-mix(in srgb, ${customColor} 72%, black)`:'#268a98'
-            const barText = traced ? '#4c1d95' : isCritical ? '#7f1d1d' : '#123d44'
+            const barText = traced ? '#4c1d95' : isCritical ? '#7f1d1d' : '#fff'
 
             return (
               <g key={t.id} style={{ opacity: (isDragging?0.65:1) * inactiveDim }}
@@ -4142,8 +4165,6 @@ export default function GanttChart({
                    }
                    e.currentTarget.style.cursor = cursor
                  }}>
-                {/* 任务名称（条左侧） */}
-                <text x={x-4} y={y+BAR_H/2+4} fontSize={11} textAnchor="end" fill="#6b7280" style={{ pointerEvents:'none' }}>{t.name}</text>
                 {/* 任务条背景（整个区域，无交互） */}
                 <rect x={x} y={y} width={w} height={BAR_H} fill={barBg} rx={3}
                       style={{ pointerEvents:'none' }} />
@@ -4151,12 +4172,11 @@ export default function GanttChart({
                   <rect x={x} y={y} width={doneW} height={BAR_H} fill={barDone} rx={3}
                         style={{ pointerEvents:'none' }} />
                 )}
-                {w>40 && pct>0 && (
-                  <text x={x+w/2} y={y+BAR_H/2+4} fontSize={9} textAnchor="middle"
-                        fill={barText} fontWeight="600" style={{ pointerEvents:'none' }}>
-                    {Math.round(pct*100)}%
+                {w >= 46 ? <svg x={x+3} y={y} width={w-6} height={BAR_H} overflow="hidden" pointerEvents="none">
+                  <text x={(w-6)/2} y={BAR_H/2+4} fontSize={12} textAnchor="middle" fill={barText}>
+                    {t.name}{w>=180 && pct>0 ? ` · ${Math.round(pct*100)}%` : ''}
                   </text>
-                )}
+                </svg> : <text x={x+w+5} y={y+BAR_H/2+4} fontSize={11} fill="#3c5158" pointerEvents="none">{t.name}</text>}
                 {/* 边缘高亮提示：hover时显示左右边缘的resize区域 */}
                 {hovered && w > 30 && (
                   <>
@@ -4205,37 +4225,6 @@ export default function GanttChart({
             )
           })()}
 
-          {/* Status date */}
-          {effectiveChartStatusDate && (() => {
-            const sx = dateToX(new Date(effectiveChartStatusDate))
-            const label = fmtStatusLineLabel(effectiveChartStatusDate, isMinute)
-            const badgeW = Math.max(92, label.length * 7 + 16)
-            return (
-              <g>
-                <line
-                  x1={sx} y1={0} x2={sx} y2={totalH}
-                  stroke="transparent" strokeWidth={14}
-                  style={{ cursor: viewSnapshot ? 'ew-resize' : 'col-resize' }}
-                  data-status-date-handle="body"
-                  role="slider" tabIndex={0} aria-label={isMinute ? '状态时间线' : '状态日期线'} aria-valuetext={label}
-                  onKeyDown={handleStatusDateKey}
-                  onMouseDown={startStatusDateDrag}
-                />
-                <line x1={sx} y1={0} x2={sx} y2={totalH}
-                      stroke="#ef4444" strokeWidth={statusDateDrag ? 3 : 2} strokeDasharray="5 3"
-                      pointerEvents="none" />
-                {statusDateDrag && (
-                  <g pointerEvents="none">
-                    <rect x={sx - badgeW / 2} y={8} width={badgeW} height={24} rx={4}
-                          fill="#ef4444" opacity={0.94} />
-                    <text x={sx} y={24} textAnchor="middle" fontSize={12}
-                          fill="white" fontWeight={700}>{label}</text>
-                  </g>
-                )}
-              </g>
-            )
-          })()}
-
           {/* Project start / end lines */}
           {(() => {
             const nodes: React.ReactNode[] = []
@@ -4259,7 +4248,7 @@ export default function GanttChart({
               const px = dateToX(toLineDate(psRaw))
               nodes.push(
                 <g key="proj-start">
-                  <line x1={px} y1={0} x2={px} y2={totalH}
+                  <line x1={px} y1={0} x2={px} y2={plotHeight}
                         stroke="#dc2626" strokeWidth={2} strokeDasharray="4 4" />
                 </g>
               )
@@ -4268,7 +4257,7 @@ export default function GanttChart({
               const px = dateToX(toLineDate(peRaw))
               nodes.push(
                 <g key="proj-end">
-                  <line x1={px} y1={0} x2={px} y2={totalH}
+                  <line x1={px} y1={0} x2={px} y2={plotHeight}
                         stroke="#dc2626" strokeWidth={2} strokeDasharray="4 4" />
                 </g>
               )
@@ -4283,11 +4272,42 @@ export default function GanttChart({
             const px = dateToX(new Date(dateStr + 'T00:00:00'))
             return (
               <g key={pl.id}>
-                <line x1={px} y1={0} x2={px} y2={totalH}
+                <line x1={px} y1={0} x2={px} y2={plotHeight}
                       stroke={pl.color} strokeWidth={2} strokeDasharray="4 4" />
               </g>
             )
           })}
+          {/* Status date */}
+          {effectiveChartStatusDate && (() => {
+            const sx = dateToX(new Date(effectiveChartStatusDate))
+            const label = fmtStatusLineLabel(effectiveChartStatusDate, isMinute)
+            const badgeW = Math.max(92, label.length * 7 + 16)
+            return (
+              <g>
+                <line
+                  x1={sx} y1={0} x2={sx} y2={plotHeight}
+                  stroke="transparent" strokeWidth={14}
+                  style={{ cursor: viewSnapshot ? 'ew-resize' : 'col-resize' }}
+                  data-status-date-handle="body"
+                  role="slider" tabIndex={0} aria-label="状态日期线" aria-valuetext={label}
+                  onKeyDown={handleStatusDateKey}
+                  onMouseDown={startStatusDateDrag}
+                />
+                <line x1={sx} y1={0} x2={sx} y2={plotHeight}
+                      stroke="#e65460" strokeWidth={statusDateDrag ? 2.5 : 1.5}
+                      pointerEvents="none" />
+                {statusDateDrag && (
+                  <g pointerEvents="none">
+                    <rect x={sx - badgeW / 2} y={8} width={badgeW} height={24} rx={4}
+                          fill="#ef4444" opacity={0.94} />
+                    <text x={sx} y={24} textAnchor="middle" fontSize={12}
+                          fill="white" fontWeight={700}>{label}</text>
+                  </g>
+                )}
+              </g>
+            )
+          })()}
+
         </svg>
         </div>
       </div>

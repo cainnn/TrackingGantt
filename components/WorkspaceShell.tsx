@@ -49,7 +49,7 @@ export default function WorkspaceShell({ children, section, username, administra
     const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMobile(false);setDirectory(false)}}
     window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)
   },[])
-  return <div className={`workspace-shell ${mobile?'nav-open':''} ${collapsed ? 'is-collapsed' : ''}`}>
+  return <div className={`workspace-shell ${projectTeam?'project-shell':''} ${mobile?'nav-open':''} ${collapsed ? 'is-collapsed' : ''}`}>
     <button className="mobile-workspace-toggle" onClick={()=>{setMobile(!mobile);setCollapsed(false)}} aria-expanded={mobile} aria-label="工作区导航">☰</button>
     {mobile&&<button className="workspace-scrim" aria-label="关闭菜单" onClick={()=>setMobile(false)}/>}
     <aside className="workspace-sidebar" aria-label="工作区导航">

@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS task_change_log (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  status_date_at_change DATE,
+  status_date_at_change TIMESTAMP,
   field VARCHAR(40) NOT NULL,
   old_value TEXT,
   new_value TEXT,

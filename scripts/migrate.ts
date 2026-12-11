@@ -48,7 +48,7 @@ async function migrate() {
         name VARCHAR(255) NOT NULL,
         start_date DATE,
         end_date DATE,
-        status_date DATE,
+        status_date TIMESTAMP,
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
 
@@ -114,7 +114,7 @@ async function migrate() {
         project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         version_number INTEGER NOT NULL,
         snapshot JSONB NOT NULL,
-        status_date DATE,
+        status_date TIMESTAMP,
         is_baseline BOOLEAN NOT NULL DEFAULT true,
         created_by UUID REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ DEFAULT NOW(),
