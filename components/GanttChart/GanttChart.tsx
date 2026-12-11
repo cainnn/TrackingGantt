@@ -113,7 +113,11 @@ export const INDICATOR_META: { key: keyof IndicatorsConfig; label: string }[] = 
   { key: 'deadlineDate',   label: '截止日期' },
   { key: 'constraintDate', label: '限制日期' },
 ]
-const INIT_LEFT_W = COL_NUM + COL_CHECK + COL_NAME + DEFAULT_VISIBLE_COLS.reduce((s, k) => s + (OPTIONAL_COL_META.find(c => c.key === k)?.width ?? 0), 0)
+export function taskGridWidth(columns: readonly string[]) {
+  return COL_NUM + COL_CHECK + COL_NAME + OPTIONAL_COL_META.reduce((width, col) => width + (columns.includes(col.key) ? col.width : 0), 0)
+}
+export const DEFAULT_TASK_NAME_WIDTH = COL_NAME
+const INIT_LEFT_W = taskGridWidth(DEFAULT_VISIBLE_COLS)
 
 // ─── Date helpers ──────────────────────────────────────────────────────────
 // 分钟级时间轴：addDays/diffDays 现在内部走分钟精度；调用方传"天"（可小数）。
@@ -504,10 +508,7 @@ export default function GanttChart({
 
   // ── Column visibility (from props) ──────────────────────────────────────
   // Dynamic panel width based on visible columns
-  const FIXED_COLS_W = useMemo(() =>
-    COL_NUM + COL_CHECK + OPTIONAL_COL_META.filter(c => visibleCols.includes(c.key)).reduce((s, c) => s + c.width, 0),
-    [visibleCols])
-  const LEFT_W_DYN = useMemo(() => FIXED_COLS_W + COL_NAME, [FIXED_COLS_W])
+  const LEFT_W_DYN = useMemo(() => taskGridWidth(visibleCols), [visibleCols])
 
   // Auto-adjust panel width when visible columns change
   useEffect(() => {

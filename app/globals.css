@@ -262,8 +262,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .workspace-filter-panel p { font-size: 10px; color: #8795a3; }
 .filter-date { margin-bottom: 20px; font-size: 12px; }
 .filter-date > span { display: block; margin-bottom: 9px; }
-.timeline-zoom { display: inline-flex; align-items: center; gap: 12px; color: #73818f; font-size: 12px; padding: 0 8px; white-space: nowrap; }
-.timeline-zoom input { width: 130px; accent-color: #9da9b5; height: 4px; }
+.timeline-zoom { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; color: #475569; font-size: 13px; padding: 0 6px; white-space: nowrap; }
+.timeline-zoom button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; cursor: pointer; }
+.timeline-zoom button:hover:enabled { background: #eaf3ff; color: #1764c0; }
+.timeline-zoom button:disabled { opacity: .35; cursor: default; }
+.timeline-zoom input { width: clamp(64px, 8vw, 115px); accent-color: #1764c0; }
+.timeline-scale { min-width: 2em; }
+
 @media(max-width:1100px) { .project-view-nav { gap: 17px; flex-wrap: wrap; } .project-view-date { margin-left: 0; } .project-title-row { flex-wrap: wrap; gap: 8px; } .dashboard-panels { grid-template-columns: 1fr; } }
 @media(max-width:650px) { .view-panel { padding: 14px; } .view-heading { align-items: flex-start; flex-wrap: wrap; } .calendar-grid,.calendar-week { min-width: 650px; } .view-panel:has(.calendar-grid) { overflow-x: auto; } .portfolio-timeline-row > a { width: 130px; } }
 

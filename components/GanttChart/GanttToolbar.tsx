@@ -177,12 +177,10 @@ interface GanttToolbarProps {
   initialBaseline: SaveBaseline
   displayStatusDate?: string | null
   filterControls?: React.ReactNode
-  onZoomChange?: (width: number) => void
+  onZoomChange: (width: number) => void
   readOnly?: boolean
   isMinute?: boolean  // 项目精度：true=分钟级，false=天级
   colW: number
-  onZoomIn: () => void
-  onZoomOut: () => void
   onExpandAll: () => void
   onCollapseAll: () => void
   onFocusTask: () => void
@@ -221,7 +219,7 @@ export default function GanttToolbar({
   readOnly,
   isMinute = false,
   displayStatusDate, filterControls, onZoomChange,
-  colW, onZoomIn, onZoomOut,
+  colW,
   onExpandAll, onCollapseAll,
   onFocusTask,
   searchQuery, onSearchChange,
@@ -286,8 +284,7 @@ export default function GanttToolbar({
   const [versionPanelOpen, setVersionPanelOpen] = useState(false)
   const [retroLogOpen, setRetroLogOpen] = useState(false)
   const [viewVersionOpen, setViewVersionOpen] = useState(false)
-  const zoomMin = 3
-  const zoomMax = 1440
+  const zoomIndex = TIMELINE_ZOOM.findIndex(width => width >= colW)
   const viewVersionRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!viewVersionOpen) return
@@ -1712,8 +1709,6 @@ export default function GanttToolbar({
 
         {sep}
 
-        {/* Group 4: Zoom + Focus + Indent/Outdent */}
-        {onZoomChange ? <label className="timeline-zoom" title="时间轴最细显示到小时；任务排程精度保持不变"><input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1} value={Math.max(0, TIMELINE_ZOOM.findIndex(w => w >= colW))} onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} /><span>{timelineScale(colW)}</span></label> : <><Ic title={`放大 (当前: ${colW}px)`} disabled={colW >= zoomMax} onClick={onZoomIn}><IcoZoomIn /></Ic><Ic title={`缩小 (当前: ${colW}px)`} disabled={colW <= zoomMin} onClick={onZoomOut}><IcoZoomOut /></Ic></>}
         <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('all')}>显示全部</button>
         <button className="border border-gray-300 rounded px-2 h-8 text-xs disabled:opacity-40" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
         <button className="border border-gray-300 rounded px-2 h-8 text-xs" onClick={() => onTimelineNavigate?.('status')}>回到状态日期</button>
@@ -1766,6 +1761,17 @@ export default function GanttToolbar({
 
         {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
 
+        <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
+          <span>缩放</span>
+          <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
+            onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
+          <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
+            value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
+            onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
+          <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={colW >= TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1]}
+            onClick={() => onZoomChange(TIMELINE_ZOOM.find(width => width > colW) ?? TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1])}><IcoZoomIn /></button>
+          <span className="timeline-scale">{timelineScale(colW)}</span>
+        </div>
         <GanttDisplaySettings
           indicators={indicators} onIndicatorsChange={onIndicatorsChange}
           onExpandAll={onExpandAll} onCollapseAll={onCollapseAll} viewControls={viewControls} />

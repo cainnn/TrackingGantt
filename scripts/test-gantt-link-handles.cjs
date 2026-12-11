@@ -41,6 +41,16 @@ async function main() {
   await page.type('input[type=text]',login);await page.type('input[type=password]',password)
   await page.click('button[type=submit]')
   await page.waitForSelector('.system-console')
+  const legacyColumns = ['assigned', 'start', 'end', 'duration', 'succ']
+  const legacyView = {id:'old-layout', name:'旧工程布局', search:'', columns:legacyColumns,
+    indicators:{deadlineDate:true,constraintDate:true}, colW:28, critical:false,
+    chart:{expanded:{},filters:{},sortCol:null,sortDir:null,widths:{},nameWidth:360,panelWidth:850,
+      panelCollapsed:false,rightCollapsed:true,centerTime:Date.now(),scrollTop:0}}
+  const preferences = '/projects/'+project+'/view-preferences'
+  await api(preferences,{revision:0,currentView:legacyView,views:[legacyView]},'PUT')
+  await page.evaluate((project,cols)=>{
+    for (const version of [2,3]) localStorage.setItem('gantt-cols-v'+version+'-'+project,JSON.stringify(cols))
+  },project,legacyColumns)
   await page.goto(new URL('/projects/'+project,base).href)
   const bar = id => '[data-task-bar="'+id+'"]'
   const body = id => bar(id)+' [data-link-body]'
@@ -61,7 +71,21 @@ async function main() {
   }
   await page.waitForSelector(body(ids[0]))
   assert.equal(await page.$('[aria-label="计划状态"]'),null)
-  assert.equal(await page.$('[data-task-cell][data-col="assigned"]'),null)
+  const visibleFields = () => page.$$eval('[data-task-cell][data-col]', cells =>
+    [...new Set(cells.filter(e => e.getBoundingClientRect().width > 0).map(e => e.dataset.col))])
+  assert.deepEqual(await visibleFields(), ['name'], 'old browser and server layouts must open with only the task name')
+  assert.equal((await api(preferences)).views[0].columns.length, legacyColumns.length)
+  const slider = '[aria-label="时间轴缩放"]'
+  const chartWidth = n => page.waitForFunction(width => document.querySelector('[data-timeline-scroll]')?.dataset.colWidth === String(width), {}, n)
+  await page.click('[aria-label="放大时间轴"]'); await chartWidth(56)
+  await page.click('[aria-label="缩小时间轴"]'); await chartWidth(28)
+  await page.focus(slider); await page.keyboard.press('End'); await chartWidth(1440)
+  assert.equal(await page.$eval(slider,e=>e.getAttribute('aria-valuetext')), '小时')
+  await page.keyboard.press('Home'); await chartWidth(3)
+  assert.equal(await page.$eval('[aria-label="缩小时间轴"]', e=>e.disabled), true)
+  for(let i=0;i<3;i++) await page.keyboard.press('ArrowRight')
+  await chartWidth(28)
+
   for(const [width,height] of [[1560,1020],[960,540],[390,750]]) {
     await page.setViewport({width,height})
     await page.click('[aria-controls="workspace-filter-panel"]')
@@ -84,6 +108,9 @@ async function main() {
   assert.ok(labels.includes('分配') && !labels.includes('责任人'))
   const allocationLabel=(await page.$$('.task-column-menu label'))[labels.indexOf('分配')]
   await allocationLabel.click();await page.click('[aria-label="关闭任务显示列"]')
+  await page.reload()
+  await page.waitForSelector(body(ids[0]))
+  assert.deepEqual(await visibleFields(), ['name','assigned'], 'explicit + selection survives a refresh with an old server layout')
   const cell='[data-task-cell="'+ids[0]+'"][data-col="assigned"] button'
   assert.match(await page.$eval(cell,e=>e.textContent),/旧人员/)
   await page.click(cell)
@@ -159,6 +186,20 @@ async function main() {
   assert.equal(dated.length,1)
   const snapshot=(await api('/versions/'+project+'?id='+dated[0].id)).snapshot
   assert.equal(snapshot.tasks.find(t=>t.id===ids[0]).name,'Stable two')
+  await page.click('[aria-label="显示设置"]')
+  await button('常用布局')
+  const activation = page.waitForResponse(r => r.url().endsWith('/view-preferences') && r.request().method() === 'PUT')
+  await button('应用布局')
+  assert.ok((await activation).ok())
+  await page.reload()
+  await page.waitForSelector(body(ids[0]))
+  assert.deepEqual((await visibleFields()).sort(), ['name',...legacyColumns].sort(), 'explicitly restored named layout')
+  await page.click('[aria-label="添加或隐藏任务列"]')
+  await button('仅显示任务名称','.task-column-menu')
+  await page.reload()
+  await page.waitForSelector(body(ids[0]))
+  assert.deepEqual(await visibleFields(), ['name'], 'an explicit empty choice overrides the active layout')
+  console.log('PASS compact old layouts, explicit column choices, named layouts and month-to-hour zoom')
   assert.deepEqual(errors,[])
   console.log('PASS selected handles, all four relation types, Escape, cycle rejection, save, snapshot and reload')
 }

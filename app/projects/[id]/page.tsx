@@ -1,6 +1,6 @@
 'use client'
 
-import { allocationColumns, isLegacyDefaultColumns } from '@/lib/taskColumnLayout'
+import { allocationColumns, readQuickColumns } from '@/lib/taskColumnLayout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -35,11 +35,11 @@ import ProjectHealthSelect from '@/components/ProjectHealthSelect'
 import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
 import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
-import { emptyFilters, matchesWorkspaceFilters, TIMELINE_ZOOM, clampTimelineZoom } from '@/lib/workspaceFilters'
+import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom } from '@/lib/workspaceFilters'
 import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
 import { computeProjectProgressPercent } from '@/lib/projectProgress'
-import { DEFAULT_VISIBLE_COLS, OPTIONAL_COL_META, DEFAULT_INDICATORS, type OptionalCol, type IndicatorsConfig } from '@/components/GanttChart/GanttChart'
+import { DEFAULT_TASK_NAME_WIDTH, taskGridWidth, DEFAULT_VISIBLE_COLS, OPTIONAL_COL_META, DEFAULT_INDICATORS, type OptionalCol, type IndicatorsConfig } from '@/components/GanttChart/GanttChart'
 
 const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
   ssr: false,
@@ -50,9 +50,9 @@ const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
   ),
 })
 
-// colW = 像素 / 天。分钟项目可缩小查看全局，编辑和吸附仍保留分钟精度。
-const ZOOM_LEVELS_DAY: number[] = [...TIMELINE_ZOOM]
-const ZOOM_LEVELS_MINUTE: number[] = [...TIMELINE_ZOOM]
+function taskColumns(keys: readonly string[]): OptionalCol[] {
+  return allocationColumns(keys).filter((key): key is OptionalCol => OPTIONAL_COL_META.some(col => col.key === key))
+}
 
 export default function ProjectPage() {
   const params    = useParams()
@@ -95,8 +95,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const taskPredicate = useCallback((task: Task) => matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate), [filters, viewWorkspace.taskMeta, progressStatusDate])
   // 项目精度（创建时固定）
   const isMinute = currentProject?.time_granularity === 'minute'
-  const zoomLevels = isMinute ? ZOOM_LEVELS_MINUTE : ZOOM_LEVELS_DAY
-  const zoomMax = zoomLevels[zoomLevels.length - 1]
   // ── Gantt UI state ─────────────────────────────────────────────────────
   const [colW,              setColW]              = useState(28)
   const [searchQuery,       setSearchQuery]       = useState('')
@@ -136,26 +134,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [showProjectLines,  setShowProjectLines]  = useState(false)
   const [showComparison,    setShowComparison]    = useState(false)
   const [pendingAIMessage,  setPendingAIMessage]  = useState<string | null>(null)
-  const [visibleCols, setVisibleCols] = useState<OptionalCol[]>(() => {
-    if (typeof window === 'undefined') return DEFAULT_VISIBLE_COLS
-    try {
-      const current = localStorage.getItem(`gantt-cols-v3-${projectId}`)
-      const saved = current ?? localStorage.getItem(`gantt-cols-v2-${projectId}`)
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved)
-        const validKeys = new Set(OPTIONAL_COL_META.map(c => c.key))
-        if (Array.isArray(parsed)) {
-          if (!current && isLegacyDefaultColumns(parsed)) return []
-          return allocationColumns(parsed).filter(k=>validKeys.has(k as OptionalCol)) as OptionalCol[]
-        }
-      }
-    } catch { /* ignore */ }
-    return DEFAULT_VISIBLE_COLS
-  })
-  const handleVisibleColsChange = useCallback((cols: OptionalCol[]) => {
-    setVisibleCols(cols)
-    try { localStorage.setItem(`gantt-cols-v3-${projectId}`, JSON.stringify(cols)) } catch { /* ignore */ }
-  }, [projectId])
+  const [visibleCols, setVisibleCols] = useState<OptionalCol[]>(DEFAULT_VISIBLE_COLS)
+  const columnStorageKey = `gantt-cols-v4-${user?.id}-${projectId}`
 
   const [indicators, setIndicators] = useState<IndicatorsConfig>(() => {
     if (typeof window === 'undefined') return DEFAULT_INDICATORS
@@ -177,7 +157,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     setSearchQuery(view.search)
     setFilters(view.workspaceFilters ?? emptyFilters())
     setDateFilter(view.dateFilter ?? null)
-    setVisibleCols(allocationColumns(view.columns).filter(c => OPTIONAL_COL_META.some(m => m.key === c)) as OptionalCol[])
+    setVisibleCols(taskColumns(view.columns))
     setIndicators(view.indicators)
     setColW(clampTimelineZoom(view.colW))
     setShowCriticalPath(view.critical)
@@ -189,7 +169,28 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     }
     setViewRestore(prev => ({ state: {...chart,sortCol:chart.sortCol==='assignee'?'assigned':chart.sortCol,filters:renameKeys(chart.filters),widths:renameKeys(chart.widths)}, id: (prev?.id ?? 0) + 1 }))
   }, [])
-  const layouts = useProjectViews(projectId, loadedBaseline?.projectId === projectId, applyLayout)
+  const restoreLayout = useCallback((view: SavedGanttView | null, revision: number, shared: boolean) => {
+    let quick: string[] | null = null
+    if (!shared) {
+      try { quick = readQuickColumns(localStorage.getItem(columnStorageKey), revision) } catch { /* storage may be disabled */ }
+    }
+    const columns = quick ?? (view?.columnLayoutVersion === 1 ? view.columns : [])
+    if (!view) {
+      setVisibleCols(taskColumns(columns))
+      return
+    }
+    const sameColumns = columns.length === view.columns.length && columns.every((col, i) => col === view.columns[i])
+    const chart = sameColumns && view.columnLayoutVersion === 1 ? view.chart : {
+      ...view.chart, panelWidth: taskGridWidth(columns), nameWidth: DEFAULT_TASK_NAME_WIDTH, panelCollapsed: false, rightCollapsed: false,
+    }
+    applyLayout({ ...view, columns, chart })
+  }, [applyLayout, columnStorageKey])
+  const layouts = useProjectViews(projectId, loadedBaseline?.projectId === projectId, restoreLayout)
+  const handleVisibleColsChange = useCallback((columns: OptionalCol[]) => {
+    setVisibleCols(columns)
+    if (layouts.readOnly || !layouts.preferences) return
+    try { localStorage.setItem(columnStorageKey, JSON.stringify({ revision: layouts.preferences.revision, columns })) } catch { /* storage may be disabled */ }
+  }, [columnStorageKey, layouts.preferences, layouts.readOnly])
   const openedTask=useRef('')
   useEffect(()=>{
     if(layouts.loading || loadedBaseline?.projectId!==projectId) return
@@ -400,21 +401,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         readOnly={isViewOnly}
         isMinute={isMinute}
         colW={colW}
-        onZoomIn={() => setColW(w => {
-          const idx = zoomLevels.indexOf(w)
-          return idx < 0 ? (zoomLevels.find(x => x > w) ?? zoomMax) : zoomLevels[Math.min(idx + 1, zoomLevels.length - 1)]
-        })}
-        onZoomOut={() => setColW(w => {
-          const idx = zoomLevels.indexOf(w)
-          return idx < 0 ? ([...zoomLevels].reverse().find(x => x < w) ?? zoomLevels[0]) : zoomLevels[Math.max(idx - 1, 0)]
-        })}
         onExpandAll={() => setExpandAllSignal(n => n + 1)}
         onCollapseAll={() => setCollapseAllSignal(n => n + 1)}
         onFocusTask={() => { setWorkspaceView('gantt'); setDateFilter(null); setSearchQuery(''); setFocusSignal(n => n + 1) }}
         onTimelineNavigate={kind => { setWorkspaceView('gantt'); setTimelineRequest(prev => ({ kind, id: (prev?.id ?? 0) + 1 })) }}
         viewControls={saveRequest => <SavedViewsMenu projectId={projectId} layouts={layouts} saveRequest={saveRequest} capture={() => {
           const chart = chartCapture.current?.()
-          return chart ? { search: searchQuery, dateFilter, workspaceFilters: filters, columns: visibleCols, indicators, colW, critical: showCriticalPath, chart } : null
+          return chart ? { search: searchQuery, dateFilter, workspaceFilters: filters, columnLayoutVersion: 1, columns: visibleCols, indicators, colW, critical: showCriticalPath, chart } : null
         }} apply={applyLayout} />}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}

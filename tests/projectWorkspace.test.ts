@@ -19,16 +19,16 @@ test('finest timeline scale is hours and legacy minute zooms clamp safely',()=>{
 test('metadata validates finite effort, capacity and unique names',()=>{assert.throws(()=>validateTaskMeta({effortHours:NaN}));assert.throws(()=>validateTaskMeta({stage:'__proto__'}));assert.throws(()=>validateResources([{name:'A',hoursPerDay:8},{name:' A ',hoursPerDay:8}]));assert.throws(()=>validateResources([{name:'A',hoursPerDay:25}]));assert.deepEqual(validateTaskMeta({effortHours:0}),{effortHours:0})})
 test('portfolio input rejects invalid IDs and bounds names, deduplicating valid members',()=>{const id='11111111-1111-4111-8111-111111111111';assert.deepEqual(validatePortfolio({name:'  网络工程 ',projectIds:[id,id]}),{name:'网络工程',description:'',projectIds:[id]});assert.throws(()=>validatePortfolio({name:'',projectIds:[]}));assert.throws(()=>validatePortfolio({name:'a',projectIds:['not-a-project']}))})
 
-test('column migration recognizes only old shipped defaults, preserving custom and empty layouts', async()=>{
-  const {isLegacyDefaultColumns, allocationColumns}=await import('../lib/taskColumnLayout.js')
-  const old=['assignee','status','pct','start','duration','pred','succ','lag','taskType','ctype','cdate','ddate']
+test('quick column selection is explicit, revision-scoped and may be empty', async () => {
+  const { readQuickColumns, allocationColumns } = await import('../lib/taskColumnLayout.js')
+  const raw = JSON.stringify({ revision: 3, columns: ['start', 'assigned'] })
+  assert.deepEqual(readQuickColumns(raw, 3), ['start', 'assigned'])
+  assert.equal(readQuickColumns(raw, 4), null)
+  assert.deepEqual(readQuickColumns('{"revision":4,"columns":[]}', 4), [])
+  for (const old of ['["assigned","end"]', '{"revision":4,"columns":[false]}', 'bad', null]) {
+    assert.equal(readQuickColumns(old, 4), null)
+  }
   assert.deepEqual(allocationColumns(['start','assignee','assigned','end']), ['start','assigned','end'])
-  assert.deepEqual(allocationColumns([]), [])
-  assert.equal(isLegacyDefaultColumns(old),true)
-  assert.equal(isLegacyDefaultColumns(old.filter(k=>k!=='taskType')),true)
-  assert.equal(isLegacyDefaultColumns([]),false)
-  assert.equal(isLegacyDefaultColumns(['assignee','start']),false)
-  assert.equal(isLegacyDefaultColumns([...old].reverse()),false)
 })
 
 test('allocating two project members distributes their own hours without charging the old assignee again',()=>{

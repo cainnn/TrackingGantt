@@ -10,7 +10,7 @@ let token, browser, page, failNextSave = false;
 const settings = '[role="dialog"][aria-label="显示设置"]';
 const route = p => `/projects/${p.id}/view-preferences`;
 const empty = () => ({ revision: 0, currentView: null, views: [] });
-const view = (id = 'current', extra = {}) => ({ id, name: '项目布局', search: '', columns: ['end', 'assignee', 'start'],
+const view = (id = 'current', extra = {}) => ({ id, name: '项目布局', search: '', columnLayoutVersion: 1, columns: ['end', 'assignee', 'start'],
   indicators: { deadlineDate: false, constraintDate: true }, colW: 28, critical: false,
   chart: { expanded: {}, filters: {}, sortCol: 'start', sortDir: 'desc', widths: { start: 150 }, nameWidth: 240,
     panelWidth: 680, panelCollapsed: false, rightCollapsed: false, centerTime: new Date('2026-11-08T12:00:00').getTime(), scrollTop: 0 }, ...extra });

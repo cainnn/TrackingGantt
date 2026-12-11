@@ -22,6 +22,7 @@ export interface SavedGanttView {
   search: string
   dateFilter?: TaskDateFilter | null
   workspaceFilters?: WorkspaceFilters
+  columnLayoutVersion?: 1
   columns: string[]
   indicators: { deadlineDate: boolean; constraintDate: boolean }
   colW: number
@@ -68,6 +69,7 @@ export function normalizeSavedView(value: unknown): SavedGanttView | null {
     || !record(chart.filters) || Object.keys(chart.filters).length > 100 || !Object.values(chart.filters).every(v => strings(v))) return null
   return {
     id: value.id, name: value.name.trim(), search: value.search, columns: [...new Set(value.columns)],
+    ...(value.columnLayoutVersion === 1 ? { columnLayoutVersion: 1 } : {}),
     ...(value.dateFilter !== undefined ? { dateFilter } : {}),
     ...(workspaceFilters ? { workspaceFilters } : {}),
     indicators: { deadlineDate: value.indicators.deadlineDate, constraintDate: value.indicators.constraintDate },

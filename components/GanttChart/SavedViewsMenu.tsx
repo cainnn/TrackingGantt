@@ -27,7 +27,7 @@ export default function SavedViewsMenu({ projectId, capture, apply, layouts, sav
     if (disabled) return
     setError(''); setSelected(view.id)
     apply(view)
-    await persist({ ...preferences, currentView: view })
+    await persist({ ...preferences, currentView: { ...view, columnLayoutVersion: 1 } })
   }
   const save = async (kind: 'current' | 'new' | 'update') => {
     if (disabled) return
