@@ -2,29 +2,41 @@ import type {NextRequest} from 'next/server'
 import {teamApi,projectScope,id,amount,body,label,InputError} from '@/lib/server/teamApi'
 import {issueInvite,emailAddress} from '@/lib/server/teamInvites'
 import {RESOURCE_KINDS} from '@/lib/teamWorkspace'
-import type {JwtPayload} from '@/lib/auth'
+import {managesWorkspace,projectMembers} from '@/lib/server/projectMembers'
 
-function manages(user:JwtPayload) {
-  return user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'
-}
 export function GET(req:NextRequest) {
   return teamApi(req,async(db,user)=>{
-    const project=req.nextUrl.searchParams.get('project')
-    if(project) await projectScope(db,user,id(project))
+    const params=req.nextUrl.searchParams
+    const project=params.has('project')?id(params.get('project')):null
     const team=user.teamId
-    const members=await db.query(`SELECT u.id,u.username,m.role,
-      CASE WHEN $3 THEN u.email END AS email,
-      CASE WHEN u.role='administrator' THEN 'edit' WHEN m.role='viewer' AND pm.user_id IS NOT NULL THEN 'view' ELSE pm.access_mode END AS access,
-      u.role='administrator' AS super FROM team_members m JOIN users u ON u.id=m.user_id
-      LEFT JOIN project_memberships pm ON pm.user_id=m.user_id AND pm.project_id=$2
-      WHERE m.team_id=$1 ORDER BY u.username`,[team,project,manages(user)])
-    const invites=manages(user)?(await db.query(`SELECT i.id,i.email,i.account_role,i.access_mode,i.project_id,p.name AS project_name,
+    const manager=managesWorkspace(user)
+    let manage=manager
+    if(project) {
+      await projectScope(db,user,project)
+      if(manager&&user.role!=='administrator') {
+        const grant=await db.query('SELECT access_mode FROM project_memberships WHERE project_id=$1 AND user_id=$2',[project,user.userId])
+        manage=grant.rows[0]?.access_mode==='edit'
+      }
+    }
+    if(params.has('candidates')) {
+      if(!project) throw new InputError('请选择项目')
+      if(!manage) throw new InputError('需要项目人员管理权限',403)
+      const candidates=await db.query(`SELECT u.id,u.username FROM team_members tm JOIN users u ON u.id=tm.user_id
+        WHERE tm.team_id=$1 AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=$2 AND pm.user_id=u.id)
+        ORDER BY u.username,u.id`,[team,project])
+      return {members:candidates.rows}
+    }
+    if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
+    const members=project ? await projectMembers(db,project,manage) : (await db.query(`SELECT u.id,u.username,u.email,m.role,
+      u.role='administrator' AS super,NULL AS access FROM team_members m JOIN users u ON u.id=m.user_id
+      WHERE m.team_id=$1 ORDER BY u.username,u.id`,[team])).rows
+    const invites=manage?(await db.query(`SELECT i.id,i.email,i.account_role,i.access_mode,i.project_id,p.name AS project_name,
       CASE WHEN i.expires_at<=now() THEN 'expired' ELSE i.status END AS status FROM team_email_invites i LEFT JOIN projects p ON p.id=i.project_id
       WHERE i.team_id=$1 AND i.status='pending' AND ($2::uuid IS NULL OR i.project_id=$2) ORDER BY i.expires_at DESC`,[team,project])).rows:[]
-    const seats=(await db.query('SELECT * FROM team_seats($1)',[team])).rows[0]
-    const resources=(await db.query('SELECT id,name,kind,rate::float8,capacity::float8,workdays FROM team_resources WHERE team_id=$1 ORDER BY name,id',[team])).rows
-    const mailReady=!!(await db.query('SELECT 1 FROM team_mail_settings WHERE team_id=$1',[team])).rowCount
-    return {mailReady,manage:manages(user),members:members.rows,invites,seats,resources}
+    const seats=project?null:(await db.query('SELECT * FROM team_seats($1)',[team])).rows[0]
+    const resources=project?[]:(await db.query('SELECT id,name,kind,rate::float8,capacity::float8,workdays FROM team_resources WHERE team_id=$1 ORDER BY name,id',[team])).rows
+    const mailReady=manage&&!!(await db.query('SELECT 1 FROM team_mail_settings WHERE team_id=$1',[team])).rowCount
+    return {mailReady,manage,members,invites,seats,resources}
   })
 }
 export function POST(req:NextRequest) {
@@ -33,7 +45,10 @@ export function POST(req:NextRequest) {
     await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[team])
     if(user.role!=='administrator' && !(await db.query("SELECT 1 FROM team_members WHERE team_id=$1 AND user_id=$2 AND role IN ('owner','manager')",[team,user.userId])).rowCount) throw new InputError('需要团队管理员权限',403)
     const project=data.project?id(data.project):null
-    if(project) await projectScope(db,user,project,true)
+    if(project){
+      await projectScope(db,user,project,true)
+      if(data.action==='seats'||data.action==='resource') throw new InputError('请在工作区设置中操作')
+    }
     const access=data.access??'edit'
     if(!['edit','view'].includes(access)) throw new InputError('无效项目权限')
     if(data.action==='seats'){
@@ -77,11 +92,12 @@ export function POST(req:NextRequest) {
       if(!invite || (project && project!==invite.project_id)) throw new InputError('邀请不存在或已接受',404)
       if(invite.project_id && !project) await projectScope(db,user,invite.project_id,true)
       if(data.action==='revoke'){await db.query("UPDATE team_email_invites SET status='revoked' WHERE id=$1",[invite.id]);return true}
-      emails=[invite.email];role=invite.account_role;mode=invite.access_mode;target=invite.project_id
+      emails=[invite.email];role=invite.project_id?'member':invite.account_role;mode=invite.access_mode;target=invite.project_id
     } else if(data.action==='invite'){
       emails=[...new Set(label(data.emails,15000).toLowerCase().split(/[\s,;，；]+/).filter(Boolean))]
       if(!emails.length||emails.length>50||emails.some(e=>!emailAddress(e))||!['manager','member'].includes(role)) throw new InputError('请输入有效邮箱，每次最多 50 个，并选择账户角色')
     } else throw new InputError('未知操作')
+    if(target && role!=='member') throw new InputError('项目邀请仅授予项目权限，请在工作区设置中管理账户角色')
     const links:Awaited<ReturnType<typeof issueInvite>>[]=[]
     for(const email of emails){
       if(!target && (await db.query('SELECT 1 FROM users u JOIN team_members m ON m.user_id=u.id WHERE m.team_id=$1 AND lower(trim(u.email))=$2',[team,email])).rowCount) throw new InputError(email+' 已加入团队',409)

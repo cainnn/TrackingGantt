@@ -56,3 +56,10 @@ test('virtual resource capacity and assigned hours use its working calendar',()=
   assert.deepEqual(cells.map(c=>c.capacity),[0,4,4])
   assert.deepEqual(cells.map(c=>c.hours),[0,3,3])
 })
+
+test('task color accepts RGB hex and an explicit reset', () => {
+  assert.deepEqual(validateTaskMeta({color:'#4ca777'}), {color:'#4ca777'})
+  assert.deepEqual(validateTaskMeta({color:null}), {color:null})
+  assert.throws(() => validateTaskMeta({color:'red'}))
+  assert.throws(() => validateTaskMeta({color:123}))
+})

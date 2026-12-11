@@ -6,6 +6,7 @@ const url=new URL(process.env.TEAM_TEST_URL||'http://127.0.0.1:3179')
 assert.equal(url.hostname,'127.0.0.1')
 const db=new Pool({host:'127.0.0.1',port:55441,user:'workspace_test',database:'gantt_workspace_test'})
 const key=randomUUID().slice(0,8),password=randomUUID(),name='invite_'+key,email=name+'@example.invalid'
+const colleagueName='colleague_'+key, colleagueEmail=colleagueName+'@example.invalid'
 let checked=0,team,original,rootId,browser
 async function api(token,path,method='GET',data,status=200){
   const res=await fetch(new URL('/api'+path,url),{method,signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:data?JSON.stringify(data):undefined})
@@ -45,6 +46,32 @@ async function run(){
   await dir({action:'grant',members:[member.user.id],access:'edit',project})
   assert.equal((await api(member.token,'/projects/'+project)).project_access,'edit')
   await api(member.token,'/workspace/activity','POST',{project,kind:'message',note:'@'+name+' 联调'})
+  await dir({action:'seats',limit:3})
+  const second=(await api(token,'/projects','POST',{name:'第二项目 '+key,use_template:false},201)).id
+  const secondLink=(await dir({action:'invite',emails:colleagueEmail,project:second})).links[0]
+  const colleague=await accept(secondLink,'accept',{username:colleagueName,password})
+  const projectDirectory='/team-directory?project='+project
+  const roster=await api(member.token,projectDirectory)
+  assert.deepEqual(roster.members.map(m=>m.id).sort(),[rootId,member.user.id].sort())
+  assert.equal(roster.seats,null)
+  assert.deepEqual(roster.resources,[])
+  assert.deepEqual(roster.invites,[])
+  assert.deepEqual((await api(member.token,'/teams')).members.map(m=>m.id),[member.user.id])
+  await api(member.token,'/team-directory','GET',undefined,403)
+  await api(member.token,projectDirectory+'&candidates=1','GET',undefined,403)
+  await api(member.token,'/team-directory?project='+second,'GET',undefined,404)
+  const candidates=await api(token,projectDirectory+'&candidates=1')
+  assert.deepEqual(candidates.members,[{id:colleague.user.id,username:colleagueName}])
+  await dir({action:'invite',project,emails:'outside@example.invalid',role:'manager'},400)
+  // An imported project can have a different creator. The system administrator
+  // may manage this project without being listed or assigned as a participant.
+  const imported=(await db.query('INSERT INTO projects(user_id,team_id,name) VALUES($1,$2,$3) RETURNING id',[member.user.id,team,'历史项目 '+key])).rows[0].id
+  assert.deepEqual((await api(token,'/team-directory?project='+imported)).members.map(m=>m.id),[member.user.id])
+  assert.deepEqual((await api(token,'/projects/'+imported+'/workspace')).members.map(m=>m.id),[member.user.id])
+  await dir({action:'grant',project:imported,members:[colleague.user.id],access:'view'})
+  assert.deepEqual((await api(colleague.token,'/projects/'+imported+'/workspace')).members.map(m=>m.id).sort(),[member.user.id,colleague.user.id].sort())
+  await dir({action:'removeFromProject',project:imported,member:colleague.user.id})
+  await api(colleague.token,'/team-directory?project='+imported,'GET',undefined,404)
   const mail={action:'save',sender:'sender@example.invalid',username:'sender',host:'smtp.example.invalid',port:465,tls:'implicit',public_url:url.origin,password:randomUUID()}
   await api(token,'/team-mail','POST',mail)
   const mailConfig=await api(token,'/team-mail')
@@ -58,6 +85,7 @@ async function run(){
   const task=randomUUID(),work='/projects/'+project+'/workspace'
   await api(token,'/tasks/'+project,'POST',{id:task,name:'小时拖动',task_code:'1',start_date:'2026-12-08T00:00:00',end_date:'2026-12-09T00:00:00',duration:1440,auto_schedule:false},201)
   const patch={action:'people',taskId:task,people:[{userId:member.user.id,hours:3}],virtual:[{id:resource.id,quantity:4}],resourceRevision:0,revision:0}
+  await api(token,work,'PATCH',{...patch,people:[{userId:colleague.user.id,hours:1}]},409)
   const saved=await api(token,work,'PATCH',patch);assert.deepEqual(saved.taskMeta[task].virtualNames,['周末设备'])
   await api(token,work,'PATCH',{...patch,people:[],revision:saved.revision},409)
   assert.equal((await api(token,work)).taskMeta[task].people[0].userId,member.user.id)
@@ -71,6 +99,16 @@ async function run(){
     await page.goto(new URL('/dashboard?view=teams',url))
     await page.waitForFunction(()=>document.body.textContent.includes('发件邮箱设置'))
     await page.goto(new URL('/projects/'+project,url))
+    await page.waitForSelector('[aria-label="My Team · 当前项目成员"]')
+    await page.click('[aria-label="My Team · 当前项目成员"]')
+    await page.waitForFunction(name=>document.querySelector('.team-panel tbody')?.textContent.includes(name),{},name)
+    assert.equal(new URL(page.url()).pathname,'/projects/'+project)
+    assert.ok(!(await page.$eval('.team-panel',el=>el.textContent)).includes(colleagueName))
+    const add=await page.waitForFunction(()=>[...document.querySelectorAll('.team-panel button')].find(b=>b.textContent==='从工作区添加'))
+    await add.asElement().click()
+    await page.waitForFunction(name=>document.querySelector('.member-choices')?.textContent.includes(name),{},colleagueName)
+    const gantt=await page.waitForFunction(()=>[...document.querySelectorAll('.project-view-nav button')].find(b=>b.textContent==='甘特图'))
+    await gantt.asElement().click()
     await page.waitForSelector('[aria-label="放大时间轴"]')
     assert.equal(await page.$eval('.timeline-zoom',el=>el.nextElementSibling.textContent),'显示全部')
     for(let i=0;i<8;i++){const plus=await page.$('[aria-label="放大时间轴"]');if(await plus.evaluate(e=>e.disabled))break;await plus.click()}
@@ -96,6 +134,40 @@ async function run(){
       return result.value?.task?.start_date?.includes('T01:00')
     },{timeout:15000,polling:300},{project,task})
     await page.click('[aria-label="缩小时间轴"]')
+    const menu='[data-task-context-menu]'
+    async function command(tab,label) {
+      const item=await tab.waitForFunction(label=>[...document.querySelectorAll('[data-task-context-menu] [role=menuitem]')].find(el=>!el.disabled&&el.querySelector('span').textContent===label),{},label)
+      await item.asElement().click()
+    }
+    const row='[data-task-row="'+task+'"]'
+    await page.click(row+' .task-row-menu-trigger')
+    await command(page,'任务颜色')
+    await command(page,'自定义颜色')
+    const hex=menu+' input[pattern]'
+    await page.click(hex,{clickCount:3})
+    await page.type(hex,'#4ca777')
+    await page.click(menu+' [type=submit]')
+    await page.waitForFunction(async({project,task})=>(await (await fetch('/api/projects/'+project+'/workspace')).json()).value?.taskMeta?.[task]?.color==='#4ca777',{timeout:10000,polling:250},{project,task})
+    await page.$eval(bar,el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:innerWidth-1,clientY:innerHeight-1,button:2})))
+    await page.waitForSelector(menu)
+    assert.ok(await page.$eval(menu,el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}))
+    await command(page,'复制')
+    await page.click(row+' [data-col=name]',{button:'right'})
+    await command(page,'粘贴')
+    await command(page,'粘贴到下方')
+    await page.waitForFunction(()=>document.querySelectorAll('[data-task-row]').length===2)
+
+    await dir({action:'grant',project,members:[member.user.id],access:'view'})
+    const viewerContext=await browser.createBrowserContext()
+    const viewer=await viewerContext.newPage()
+    await viewer.setCookie({name:'token',value:member.token,url:url.origin})
+    await viewer.goto(new URL('/projects/'+project,url))
+    await viewer.waitForSelector(row+' .task-row-menu-trigger')
+    await viewer.click(row+' .task-row-menu-trigger')
+    assert.deepEqual(await viewer.$$eval(menu+' [role=menuitem] span',els=>els.map(e=>e.textContent)),['查看任务属性'])
+    await command(viewer,'查看任务属性')
+    assert.ok(await viewer.waitForSelector('[role=dialog][aria-label="任务属性"]'))
+    await viewerContext.close()
     const recipient=await browser.newPage()
     await recipient.goto(new URL(first.path,url).href)
     await recipient.waitForFunction(()=>document.body.textContent.includes('已失效'))
@@ -117,7 +189,7 @@ run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
     await db.query('DELETE FROM projects WHERE team_id=$1',[team])
     await db.query('DELETE FROM team_resources WHERE team_id=$1',[team])
     await db.query('DELETE FROM teams WHERE id=$1',[team])
-    await db.query('DELETE FROM users WHERE username=$1 AND email=$2',[name,email])
+    await db.query('DELETE FROM users WHERE (username=$1 AND email=$2) OR (username=$3 AND email=$4)',[name,email,colleagueName,colleagueEmail])
   }
   await db.end()
 })

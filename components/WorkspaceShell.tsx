@@ -13,10 +13,11 @@ const icons:Record<TeamSection,string>={mine:'M8 6h13M8 12h13M8 18h13M3 6h1M3 12
 
 
 /** Shared navigation shell. Navigation stays separate from plan state and saving. */
-export default function WorkspaceShell({ children, section, username, administrator, teamName, createLink, onSectionChange, onCreate, onLeave, onLogout }: {
+export default function WorkspaceShell({ children, section, username, administrator, teamName, projectTeam, createLink, onSectionChange, onCreate, onLeave, onLogout }: {
   children: ReactNode
   section: WorkspaceSection
   username: string
+  projectTeam?: {name:string;open:()=>void}
   teamName?: string
   createLink?: boolean
   administrator?: boolean
@@ -53,7 +54,12 @@ export default function WorkspaceShell({ children, section, username, administra
     {mobile&&<button className="workspace-scrim" aria-label="关闭菜单" onClick={()=>setMobile(false)}/>}
     <aside className="workspace-sidebar" aria-label="工作区导航">
       <div className="workspace-brand"><AppLogo showText={!collapsed} /><button type="button" className="sidebar-toggle" aria-label={collapsed ? '展开导航' : '收起导航'} aria-expanded={!collapsed} onClick={() => setCollapsed(v => !v)}>{collapsed ? '›' : '‹'}</button></div>
-      <Link className="workspace-team" href="/dashboard?view=teams" onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('teams')}:onLeave} title="切换或管理团队"><span className="workspace-avatar">{(teamName||username).slice(0,1).toUpperCase()}</span><span className="sidebar-label"><strong>{teamName||'My Team'} ⌄</strong><small>{username}</small></span></Link>
+      {projectTeam?<button type="button" className="workspace-team" aria-label="My Team · 当前项目成员" title="查看当前项目成员" onClick={()=>{projectTeam.open();setMobile(false)}}>
+        <span className="workspace-avatar" aria-hidden="true">{projectTeam.name.slice(0,1)}</span>
+        <span className="sidebar-label"><strong>My Team</strong><small>{projectTeam.name}</small></span>
+      </button>:<Link className="workspace-team" href="/dashboard?view=teams" onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('teams')}:onLeave} title="工作区设置">
+        <span className="workspace-avatar">{username.slice(0,1).toUpperCase()}</span><span className="sidebar-label"><strong>{teamName&&teamName!=='My Team'?teamName:'我的工作区'} ⌄</strong><small>{username}</small></span>
+      </Link>}
       {onCreate?<button type="button" className="workspace-create" onClick={onCreate} title="新建项目"><span>＋</span><span className="sidebar-label">创建新项目</span></button>:createLink&&<Link href="/dashboard?create=1" onClick={onLeave} className="workspace-create" title="新建项目">＋ <span className="sidebar-label">创建新项目</span></Link>}
       <nav className="workspace-navigation">
         <div className="directory-control">        {onSectionChange ? <button type="button" aria-current={section === 'projects' ? 'page' : undefined} onClick={() => onSectionChange('projects')} title="所有项目"><NavIcon /><span className="sidebar-label">所有项目</span></button>

@@ -87,6 +87,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const progressStatusDate = previewStatusDate ?? effectiveStatusDate
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
   const projectProgressPct = useMemo(() => computeProjectProgressPercent(displayedTasks, progressStatusDate), [displayedTasks, progressStatusDate])
+  const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
   const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
@@ -315,7 +316,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   if (!user) return null
 
   return (
-    <WorkspaceShell teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
+    <WorkspaceShell projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:()=>{setResourceTab('people');setWorkspaceView('people')}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
     }}>
       <header className="project-workspace-header">
@@ -455,7 +456,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       )}
 
       <div className="relative flex-1 min-h-0 overflow-hidden flex">
-      {workspaceView !== 'gantt' && <ProjectViews onMembershipChange={workspace.reload} columns={visibleCols} onColumnsChange={handleVisibleColsChange} key={workspaceView} view={workspaceView} projectId={projectId}
+      {workspaceView !== 'gantt' && loadedBaseline?.projectId===projectId && <ProjectViews resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} columns={visibleCols} onColumnsChange={handleVisibleColsChange} key={workspaceView} view={workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
@@ -464,7 +465,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onLocate={id => { setWorkspaceView('gantt'); setSearchQuery(''); setDateFilter(null); setFilters(emptyFilters()); dispatch(setSelectedIds([id])); setFocusSignal(n => n + 1) }} />}
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex" inert={workspaceView !== 'gantt'} style={workspaceView !== 'gantt' ? { visibility: 'hidden' } : undefined}>
         <div className="flex-1 min-w-0 overflow-hidden">
-          {loadedBaseline?.projectId === projectId && !layouts.loading ? <GanttChart assignmentMeta={viewWorkspace.taskMeta} onAllocate={workspace.ready&&!isViewOnly?setAllocation:undefined}
+          {loadedBaseline?.projectId === projectId && !layouts.loading ? <GanttChart onTaskColor={workspace.ready&&!isViewOnly?(taskId,color)=>void workspace.save({action:'task',taskId,patch:{color}}):undefined} assignmentMeta={viewWorkspace.taskMeta} onAllocate={workspace.ready&&!isViewOnly?setAllocation:undefined}
             projectId={projectId}
             isMinute={isMinute}
             statusDate={effectiveStatusDate}

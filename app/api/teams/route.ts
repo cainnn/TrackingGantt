@@ -1,6 +1,7 @@
 import type {NextRequest} from 'next/server'
 import {randomBytes,createHash} from 'node:crypto'
 import {teamApi,InputError,body,id,label} from '@/lib/server/teamApi'
+import {managesWorkspace} from '@/lib/server/projectMembers'
 import {createTeam,teamSession} from '@/lib/server/teamSession'
 const digest=(secret:string)=>createHash('sha256').update(secret).digest('hex')
 export function GET(req:NextRequest) {
@@ -9,7 +10,7 @@ export function GET(req:NextRequest) {
       LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=$1
       WHERE $2 OR m.user_id IS NOT NULL ORDER BY t.name,t.id`,[user.userId,user.role==='administrator'])).rows
     const members=(await db.query(`SELECT u.id,u.username,m.role FROM team_members m JOIN users u ON u.id=m.user_id
-      WHERE m.team_id=$1 ORDER BY u.username`,[user.teamId])).rows
+      WHERE m.team_id=$1 AND ($2 OR m.user_id=$3) ORDER BY u.username`,[user.teamId,managesWorkspace(user),user.userId])).rows
     return {teams,members,current:user.teamId}
   })
 }

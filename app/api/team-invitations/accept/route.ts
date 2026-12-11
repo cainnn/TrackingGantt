@@ -34,7 +34,7 @@ export async function POST(req:NextRequest) {
       if(reservedUsername(username)) throw new InputError('该用户名不可用')
       userId=(await db.query("INSERT INTO users(username,email,password_hash,role) VALUES($1,$2,$3,'admin') RETURNING id",[username,invite.email,await bcrypt.hash(data.password,10)])).rows[0].id
     }
-    await db.query('INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[workspace.id,userId,invite.account_role])
+    await db.query('INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[workspace.id,userId,invite.project_id?'member':invite.account_role])
     if(invite.project_id) await db.query('INSERT INTO project_memberships(project_id,user_id,access_mode) SELECT id,$2,$3 FROM projects WHERE id=$1 AND team_id=$4 ON CONFLICT DO NOTHING',[invite.project_id,userId,invite.access_mode,workspace.id])
     await db.query("UPDATE team_email_invites SET status='accepted' WHERE id=$1",[invite.id])
     const response=await teamSession(db,req,userId,workspace.id)

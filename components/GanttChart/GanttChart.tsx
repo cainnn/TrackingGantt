@@ -4,7 +4,7 @@ import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import ReactDOM from 'react-dom'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import {
-  setSelectedIds, setTasks, updateTasks, addTasks, deleteTasks, clearDiffFilter,
+  copyTasks, setSelectedIds, setTasks, updateTasks, addTasks, deleteTasks, clearDiffFilter,
   addDependency, removeDependency, updateDependency,
 } from '@/store/slices/tasksSlice'
 import { setStatusDate } from '@/store/slices/projectSlice'
@@ -15,6 +15,9 @@ import { buildSaveDiff } from '@/lib/clientSave'
 import EditTaskModal from './EditTaskModal'
 import type {AllocationTarget} from './PeopleAllocationPicker'
 import {assignedNames, type TaskMeta} from '@/lib/projectWorkspace'
+import TaskContextMenu,{type TaskCommand} from './TaskContextMenu'
+import TaskCustomFieldsPanel from './TaskCustomFieldsPanel'
+import {taskCustomFields} from '@/lib/taskCustomFields'
 import TaskColumnMenu from './TaskColumnMenu'
 import DateCellEditor from './DateCellEditor'
 import { formatDateDisplay, parseDateInput } from '@/lib/clientDateInput'
@@ -216,6 +219,7 @@ interface ConnectState {
 
 // ─── Props ─────────────────────────────────────────────────────────────────
 interface Props {
+  onTaskColor?:(taskId:string,color:string|null)=>void
   assignmentMeta?:Record<string,TaskMeta>
   onAllocate?:(target:AllocationTarget)=>void
   projectId: string
@@ -244,7 +248,7 @@ interface Props {
 }
 
 export default function GanttChart({
-  projectId, assignmentMeta, onAllocate,
+  projectId, assignmentMeta,onTaskColor, onAllocate,
   isMinute = false,
   statusDate,
   colW: colWProp,
@@ -272,6 +276,8 @@ export default function GanttChart({
   const viewSnapshot = useAppSelector(s => s.tasks.viewSnapshot)
   const tasks       = viewSnapshot?.tasks ?? realTasks
   const deps        = viewSnapshot?.dependencies ?? realDeps
+  const clipboard=useAppSelector(s=>s.tasks.clipboard)
+  const clipboardDeps=useAppSelector(s=>s.tasks.clipboardDeps)
   const selectedIds = useAppSelector(s => s.tasks.selectedIds)
   const comparison  = useAppSelector(s => s.tasks.comparison)
   const diffFilter  = useAppSelector(s => s.tasks.diffFilter)
@@ -465,8 +471,15 @@ export default function GanttChart({
   const rowDragJustEnded = useRef(false)
 
   // ── Context menu ────────────────────────────────────────────────────────
-  interface CtxMenu { x: number; y: number; taskId: string; submenu: 'add' | 'delete-dep' | null }
+  interface CtxMenu { x: number; y: number; taskId: string }
+  const [detailTask,setDetailTask]=useState<Task|null>(null)
   const [ctxMenu, setCtxMenu] = useState<CtxMenu|null>(null)
+  function openTaskMenu(e:React.MouseEvent,taskId:string,fromButton=false){
+    e.preventDefault();e.stopPropagation()
+    if(!selectedIds.includes(taskId))dispatch(setSelectedIds([taskId]))
+    const anchor=e.currentTarget.getBoundingClientRect()
+    setCtxMenu({taskId,x:fromButton?anchor.left:e.clientX,y:fromButton?anchor.bottom:e.clientY})
+  }
 
   // ── Cell editing ────────────────────────────────────────────────────────
   interface CellEdit { taskId: string; field: 'duration' | 'start_date' | 'end_date'; value: string }
@@ -2213,7 +2226,7 @@ export default function GanttChart({
   const handleCtxCopyTo = useCallback((targetId: string, position: 'before' | 'after') => {
     setCtxMenu(null)
     if (readOnly || viewSnapshot) return
-    const { tasksToAdd, tasksToUpdate, dependenciesToAdd, skippedDependencies } = buildTaskCopies(tasks, deps, selectedIds, targetId, position)
+    const { tasksToAdd, tasksToUpdate, dependenciesToAdd, skippedDependencies } = buildTaskCopies(tasks,deps,clipboard.map(t=>t.id),targetId,position,{tasks:clipboard,dependencies:clipboardDeps})
     if (tasksToAdd.length === 0) return
     dispatch(labelDraftStep({ label: position === 'before' ? '复制任务到上方' : '复制任务到下方', directTaskIds: tasksToAdd.map(t => t.id) }))
     if (tasksToUpdate.length > 0) dispatch(updateTasks(tasksToUpdate))
@@ -2224,7 +2237,7 @@ export default function GanttChart({
     recascade([...deps, ...dependenciesToAdd], [...tasks.map(t => updates.get(t.id) ?? t), ...tasksToAdd])
     dispatch(setSelectedIds(tasksToAdd.map(t => t.id)))
     if (skippedDependencies?.length) alert(`任务已复制，${skippedDependencies.length} 条依赖无法保留：\n${[...new Set(skippedDependencies.map(w => w.reason))].join('\n')}`)
-  }, [dispatch, tasks, deps, selectedIds, readOnly, viewSnapshot, recascade])
+  }, [dispatch, tasks, deps, clipboard, clipboardDeps, readOnly, viewSnapshot, recascade])
 
   const handleCtxConvertMilestone = useCallback(async (taskId: string) => {
     setCtxMenu(null)
@@ -3040,10 +3053,7 @@ export default function GanttChart({
                       syncTimelineScrollLeft(Math.max(0, barCenter - rightRef.current.clientWidth / 2))
                     }
                   }}
-                  onContextMenu={e => {
-                    e.preventDefault(); e.stopPropagation()
-                    if (!readOnly) setCtxMenu({ x: e.clientX, y: e.clientY, taskId: t.id, submenu: null })
-                  }}
+                  onContextMenu={e=>openTaskMenu(e,t.id)}
                 >
                   {/* ── WBS number cell with drag handle ── */}
                   <div style={{ width: COL_NUM }}
@@ -3119,6 +3129,8 @@ export default function GanttChart({
                           {t.name}
                         </span>
                     }
+                    {!isEditing&&<button type="button" className="task-row-menu-trigger" aria-label={t.name+'的任务菜单'} aria-haspopup="menu"
+                      onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onClick={e=>openTaskMenu(e,t.id,true)}>•••</button>}
                   </div>
 
                   {(['slack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).filter(key => visibleColWidths[key] > 0).map(key => {
@@ -3996,6 +4008,7 @@ export default function GanttChart({
           {viewportRows.map(({ row, index: i }) => {
             const t = row.task
             if (!t.start_date || !t.end_date) return null
+            const customColor=assignmentMeta?.[t.id]?.color
             const x  = dateToX(new Date(t.start_date))
             // 最小条宽：天级用 0.4 个列宽（保证不足一天的任务可见）；
             // 分钟级走绝对像素，避免小时级任务被拉成"一天"宽。
@@ -4061,11 +4074,11 @@ export default function GanttChart({
                    data-task-bar={t.id}
                    onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
-                   onContextMenu={e=>{ e.preventDefault(); e.stopPropagation(); if (!readOnly) setCtxMenu({ x: e.clientX, y: e.clientY, taskId: t.id, submenu: null }) }}
+                   onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e => onBarMouseDown(e, t)}>
                   <text x={cx-r-4} y={cy+4} fontSize={11} textAnchor="end" fill="#6b7280" style={{ pointerEvents:'none' }}>{t.name}</text>
                   <polygon data-link-body="" points={`${cx},${cy-r} ${cx+r},${cy} ${cx},${cy+r} ${cx-r},${cy}`}
-                           fill={traceHighlight?.taskIds.has(t.id) ? '#a78bfa' : '#fbbf24'} stroke={traceHighlight?.taskIds.has(t.id) ? '#6d28d9' : '#f59e0b'} strokeWidth={1} />
+                           fill={traceHighlight?.taskIds.has(t.id) ? '#a78bfa' : customColor??'#fbbf24'} stroke={traceHighlight?.taskIds.has(t.id) ? '#6d28d9' : '#f59e0b'} strokeWidth={1} />
                   {renderLinkHandles(t, i, cx-r, cx+r, cy)}
                   {deadlineMarker}
                   {constraintMarker}
@@ -4084,16 +4097,16 @@ export default function GanttChart({
                    data-task-bar={t.id}
                    onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
-                   onContextMenu={e=>{ e.preventDefault(); e.stopPropagation(); if (!readOnly) setCtxMenu({ x: e.clientX, y: e.clientY, taskId: t.id, submenu: null }) }}
+                   onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e=>{ if(e.button!==0)return; onBarMouseDown(e,t) }}
                    style={{ cursor:'grab', opacity: (isDragging?0.7:1) * inactiveDim }}>
                   <text x={x-4} y={y+BAR_H/2+4} fontSize={11} textAnchor="end" fill="#6b7280" fontWeight="600" style={{ pointerEvents:'none' }}>{t.name}</text>
-                  <rect x={x} y={y} width={w} height={BAR_H} fill={traceHighlight?.taskIds.has(t.id) ? '#c4b5fd' : '#93c5fd'} rx={3} opacity={0.9}/>
+                  <rect x={x} y={y} width={w} height={BAR_H} fill={traceHighlight?.taskIds.has(t.id) ? '#c4b5fd' : customColor??'#93c5fd'} rx={3} opacity={0.9}/>
                   {sDoneW > 0.5 && (
-                    <rect x={x} y={y} width={sDoneW} height={BAR_H} fill={traceHighlight?.taskIds.has(t.id) ? '#8b5cf6' : '#3b82f6'} rx={3} opacity={0.9}/>
+                    <rect x={x} y={y} width={sDoneW} height={BAR_H} fill={traceHighlight?.taskIds.has(t.id) ? '#8b5cf6' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#3b82f6'} rx={3} opacity={0.9}/>
                   )}
-                  <polygon points={`${x},${y+BAR_H} ${x+capW},${y+BAR_H} ${x},${y+BAR_H+capH}`} fill="#60a5fa"/>
-                  <polygon points={`${x+w},${y+BAR_H} ${x+w-capW},${y+BAR_H} ${x+w},${y+BAR_H+capH}`} fill="#60a5fa"/>
+                  <polygon points={`${x},${y+BAR_H} ${x+capW},${y+BAR_H} ${x},${y+BAR_H+capH}`} fill={customColor??'#60a5fa'}/>
+                  <polygon points={`${x+w},${y+BAR_H} ${x+w-capW},${y+BAR_H} ${x+w},${y+BAR_H+capH}`} fill={customColor??'#60a5fa'}/>
                   <text x={x+w+4} y={y+BAR_H/2+4} fontSize={10} fill="#3b82f6" fontWeight="600" style={{ pointerEvents:'none' }}>{sPct}%</text>
                 </g>
               )
@@ -4105,8 +4118,8 @@ export default function GanttChart({
             const isCritical = criticalSet.has(t.id)
             const traced = traceHighlight?.taskIds.has(t.id)
             // 关键路径：红色调；普通：青色调
-            const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#fca5a5' : '#52becb'
-            const barDone = traced ? '#8b5cf6' : isCritical ? '#f87171' : '#268a98'
+            const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#fca5a5' : customColor??'#52becb'
+            const barDone = traced ? '#8b5cf6' : isCritical ? '#f87171' : customColor?`color-mix(in srgb, ${customColor} 72%, black)`:'#268a98'
             const barText = traced ? '#4c1d95' : isCritical ? '#7f1d1d' : '#123d44'
 
             return (
@@ -4116,7 +4129,7 @@ export default function GanttChart({
                  data-task-bar={t.id}
                  onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
-                 onContextMenu={e=>{ e.preventDefault(); e.stopPropagation(); if (!readOnly) setCtxMenu({ x: e.clientX, y: e.clientY, taskId: t.id, submenu: null }) }}
+                 onContextMenu={e=>openTaskMenu(e,t.id)}
                  onMouseMove={(e) => {
                    // 动态更新光标样式
                    const mouseX = getSvgX(e.clientX)
@@ -4281,163 +4294,59 @@ export default function GanttChart({
 
       {/* ── Context menu ─────────────────────────────────────────────── */}
       {ctxMenu && (() => {
-        const task     = tasks.find(t => t.id === ctxMenu.taskId)
-        if (!task) return null
-        const taskDeps = deps.filter(d => d.from_task_id === ctxMenu.taskId || d.to_task_id === ctxMenu.taskId)
-        const hasDeps  = taskDeps.length > 0
-        const prevSibling = tasks
-          .filter(t => t.parent_id === task.parent_id && t.order_index < task.order_index)
-          .sort((a, b) => b.order_index - a.order_index)[0]
-        const canIndent  = !!prevSibling
-        const canOutdent = !!task.parent_id
-        const isSummary = summarySet.has(ctxMenu.taskId)
-        const canCopySelection = !viewSnapshot && tasks.some(t => !t.is_deleted && selectedIds.includes(t.id))
-
-        // Smart positioning: clamp to viewport
-        const menuH = 520
-        const menuW = 240
-        const pad = 8
-        const top = ctxMenu.y + menuH > window.innerHeight - pad
-          ? Math.max(pad, window.innerHeight - menuH - pad)
-          : ctxMenu.y
-        const left = ctxMenu.x + menuW > window.innerWidth - pad
-          ? Math.max(pad, ctxMenu.x - menuW)
-          : ctxMenu.x
-
-        const Sep = () => <div className="my-1 border-t border-gray-100" />
-
-        const Row = ({ icon, label, onClick, disabled = false, danger = false }: {
-          icon: React.ReactNode; label: string; onClick?: () => void
-          disabled?: boolean; danger?: boolean
-        }) => (
-          <button
-            disabled={disabled}
-            onClick={!disabled ? onClick : undefined}
-            className={`w-full flex items-center gap-3 px-4 py-[7px] text-[13px] whitespace-nowrap transition-colors
-              ${disabled
-                ? 'text-gray-300 cursor-default'
-                : danger
-                  ? 'text-gray-700 hover:bg-red-50 hover:text-red-600 cursor-pointer'
-                  : 'text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer'}`}>
-            <span className="w-4 flex-none flex items-center justify-center opacity-70">{icon}</span>
-            <span className="flex-1 text-left">{label}</span>
-          </button>
-        )
-
-        const openSuccessorPopupFromMenu = () => {
-          const popupW = 300
-          const popupH = 320
-          const x = Math.min(Math.max(pad, left + menuW + 8), window.innerWidth - popupW - pad)
-          const y = Math.min(Math.max(pad, top), window.innerHeight - popupH - pad)
-          setCtxMenu(null)
-          setPredPopup(null)
-          setSuccPopup({ taskId: ctxMenu.taskId, x, y })
+        const task=tasks.find(t=>t.id===ctxMenu.taskId)
+        if(!task)return null
+        const tid=task.id
+        const close=()=>setCtxMenu(null)
+        const settings:TaskCommand={label:readOnly?'查看任务属性':'任务设置',icon:'settings',run:()=>{
+          if(readOnly){close();setDetailTask(task)}else handleCtxEdit(tid)
+        }}
+        const groups:TaskCommand[][]=[[settings]]
+        if(!readOnly&&!viewSnapshot){
+          const summary=summarySet.has(tid)
+          const links=deps.filter(d=>d.from_task_id===tid||d.to_task_id===tid)
+          const scheduling:TaskCommand[]=[
+            {label:'上方插入任务',icon:'add',run:()=>handleCtxAddAbove(tid)},
+            {label:'添加前置任务',icon:'link',run:()=>handleCtxAddPredecessor(tid),disabled:summary},
+            {label:'添加后续任务',icon:'link',run:()=>handleCtxAddSuccessor(tid),disabled:summary},
+            {label:task.auto_schedule===false?'设为自动任务':'设为手动任务',icon:'settings',run:()=>handleCtxToggleAutoSchedule(tid)},
+            {label:'管理后续依赖',icon:'link',disabled:summary,run:()=>{close();setPredPopup(null);setSuccPopup({taskId:tid,x:Math.max(8,Math.min(ctxMenu.x,window.innerWidth-308)),y:Math.max(8,Math.min(ctxMenu.y,window.innerHeight-328))})}},
+          ]
+          groups.push([
+            {label:'添加任务',icon:'add',run:()=>handleCtxAddBelow(tid)},
+            {label:'添加子任务',icon:'child',disabled:task.is_milestone,run:()=>handleCtxAddSubtask(tid)},
+            {label:'添加里程碑',icon:'milestone',run:()=>handleCtxAddMilestone(tid)},
+          ],[
+            {label:'缩进为子任务',icon:'indent',disabled:!tasks.some(t=>!t.is_deleted&&t.parent_id===task.parent_id&&t.order_index<task.order_index),run:()=>handleCtxIndent(tid)},
+            {label:'提升一级',icon:'outdent',disabled:!task.parent_id,run:()=>handleCtxOutdent(tid)},
+            {label:task.is_milestone?'转换为任务':'转换为里程碑',icon:'milestone',disabled:summary,run:()=>handleCtxConvertMilestone(tid)},
+          ],[
+            {label:'复制',icon:'copy',run:()=>{dispatch(copyTasks(selectedIds.includes(tid)?selectedIds:[tid]));close()}},
+            {label:'粘贴',icon:'paste',disabled:!clipboard.length,children:[
+              {label:'粘贴到上方',icon:'paste',run:()=>handleCtxCopyTo(tid,'before')},
+              {label:'粘贴到下方',icon:'paste',run:()=>handleCtxCopyTo(tid,'after')},
+            ]},
+          ])
+          if(onTaskColor){
+            const palette=[['青色','#52becb'],['蓝色','#4285cf'],['绿色','#4ca777'],['橙色','#df973e'],['紫色','#9273ce'],['红色','#cf6262']]
+            groups.push([{label:'任务颜色',icon:'color',children:[
+              ...palette.map(([label,color]):TaskCommand=>({label,icon:'color',swatch:color,run:()=>{close();onTaskColor(tid,color)}})),
+              {label:'自定义颜色',icon:'color',pickColor:{initial:assignmentMeta?.[tid]?.color??'#52becb',apply:color=>{close();onTaskColor(tid,color)}}},
+              {label:'恢复默认颜色',icon:'color',run:()=>{close();onTaskColor(tid,null)}},
+            ]}])
+          }
+          groups.push([{label:'排程与依赖',icon:'more',children:scheduling}])
+          if(links.length)groups.push([{label:'删除依赖关系',icon:'link',children:links.map(d=>({
+            id:d.id,label:(tasks.find(t=>t.id===d.from_task_id)?.name??'?')+' → '+(tasks.find(t=>t.id===d.to_task_id)?.name??'?'),
+            icon:'link',run:()=>handleCtxDeleteDep(d.id),
+          }))}])
+          const remove:TaskCommand[]=[{label:summary?'删除任务及子任务':'删除任务',icon:'delete',danger:true,run:()=>handleCtxDeleteTask(tid)}]
+          if(summary)remove.push({label:'仅删除父任务（保留子任务）',icon:'delete',danger:true,run:()=>handleCtxDeleteParentOnly(tid)})
+          groups.push(remove)
         }
-
-        const SubRow = ({ icon, label, sub }: { icon: React.ReactNode; label: string; sub: 'add' | 'delete-dep' }) => (
-            <button onClick={() => setCtxMenu(p => p ? { ...p, submenu: sub } : null)}
-                    className="w-full flex items-center gap-3 px-4 py-[7px] text-[13px] text-gray-700 hover:bg-blue-50 hover:text-blue-700 cursor-pointer whitespace-nowrap transition-colors">
-              <span className="w-4 flex-none flex items-center justify-center opacity-70">{icon}</span>
-              <span className="flex-1 text-left">{label}</span>
-              <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" className="flex-none text-gray-400">
-                <path d="M6 4l4 4-4 4" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            </button>
-        )
-
-        // Icons
-        const IcoEdit    = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M11 2l3 3-8 8H3v-3L11 2z"/></svg>
-        const IcoCopy    = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="5" y="5" width="8" height="9" rx="1"/><path d="M3 11V3h8" strokeLinecap="round"/></svg>
-        const IcoAdd     = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 3v10M3 8h10" strokeLinecap="round"/></svg>
-        const IcoDiamond = <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2l4 6-4 6-4-6z"/></svg>
-        const IcoIndent  = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 4h12M2 8h8M2 12h12M10 6l3 2-3 2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-        const IcoOutdent = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 4h12M6 8h8M2 12h12M6 6L3 8l3 2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-        const IcoTrash   = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 5h10M6 5V3h4v2M7 8v4M9 8v4" strokeLinecap="round"/><path d="M4 5l1 9h6l1-9H4z"/></svg>
-        const IcoLink    = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M6 10l-1 1a3 3 0 004.24 0l3-3a3 3 0 00-4.24-4.24L7 5" strokeLinecap="round"/><path d="M10 6l1-1a3 3 0 00-4.24 0L4 8a3 3 0 004.24 4.24L9 11" strokeLinecap="round"/></svg>
-        const IcoUnlink  = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M6 10l-1 1a3 3 0 004.24 0l3-3a3 3 0 00-4.24-4.24L7 5M3 3l10 10" strokeLinecap="round"/></svg>
-        const IcoAuto    = <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 2L3 7h3v6h4V7h3L8 2z"/><circle cx="8" cy="14" r="1.5" fill="currentColor"/></svg>
-
-        return (
-          <div
-            data-task-context-menu
-            aria-label={ctxMenu.submenu === 'add' ? '新增任务菜单' : ctxMenu.submenu === 'delete-dep' ? '删除依赖菜单' : '任务操作菜单'}
-            className="fixed z-50 bg-white border border-gray-200 rounded-lg shadow-2xl py-1.5 text-[13px] select-none overflow-y-auto"
-            style={{ left, top, width: menuW, maxWidth: `calc(100vw - ${pad * 2}px)`, maxHeight: `calc(100vh - ${pad * 2}px)` }}
-            onClick={e => e.stopPropagation()}
-          >
-            {ctxMenu.submenu ? <>
-              <button className="w-full flex items-center gap-2 px-4 py-[7px] text-gray-600 hover:bg-blue-50 hover:text-blue-700"
-                      onClick={() => setCtxMenu(p => p ? { ...p, submenu: null } : null)}>
-                <span aria-hidden>←</span> 返回任务操作
-              </button>
-              <Sep />
-              {ctxMenu.submenu === 'add' && ([
-                ['上方插入任务', () => handleCtxAddAbove(ctxMenu.taskId)],
-                ['下方插入任务', () => handleCtxAddBelow(ctxMenu.taskId)],
-                ['添加里程碑', () => handleCtxAddMilestone(ctxMenu.taskId)],
-                ['添加子任务', () => handleCtxAddSubtask(ctxMenu.taskId)],
-                ['添加后续任务', () => handleCtxAddSuccessor(ctxMenu.taskId)],
-                ['添加前置任务', () => handleCtxAddPredecessor(ctxMenu.taskId)],
-              ] as [string, () => void][]).map(([label, onClick]) => (
-                <button key={label} className="w-full text-left px-4 py-[7px] text-gray-700 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap"
-                        onClick={onClick}>{label}</button>
-              ))}
-              {ctxMenu.submenu === 'delete-dep' && taskDeps.map(dep => {
-                const from = tasks.find(t => t.id === dep.from_task_id)
-                const to = tasks.find(t => t.id === dep.to_task_id)
-                const label = `${from?.name ?? '?'} → ${to?.name ?? '?'}`
-                return <button key={dep.id} title={label}
-                               className="w-full text-left px-4 py-[7px] text-gray-700 hover:bg-red-50 hover:text-red-600 truncate"
-                               onClick={() => handleCtxDeleteDep(dep.id)}>{label}</button>
-              })}
-            </> : <>
-            {/* Group 1: Edit / Copy selected tasks relative to this task */}
-            <Row icon={IcoEdit}  label="编辑"  onClick={() => handleCtxEdit(ctxMenu.taskId)} />
-            <Row icon={IcoCopy} label="复制选中任务到上方" onClick={() => handleCtxCopyTo(ctxMenu.taskId, 'before')} disabled={!canCopySelection} />
-            <Row icon={IcoCopy} label="复制选中任务到下方" onClick={() => handleCtxCopyTo(ctxMenu.taskId, 'after')} disabled={!canCopySelection} />
-
-            <Sep />
-
-            {/* Group 2: Add submenu */}
-            <SubRow icon={IcoAdd} label="新增..." sub="add" />
-
-            <Sep />
-
-            {/* Group 3: Convert to milestone / toggle auto-schedule */}
-            <Row icon={IcoDiamond}
-                 label={task.is_milestone ? '转换为普通任务' : '转换为里程碑'}
-                 onClick={() => handleCtxConvertMilestone(ctxMenu.taskId)} />
-            <Row icon={IcoAuto}
-                 label={task.auto_schedule === false ? '设为自动任务' : '设为手动任务'}
-                 onClick={() => handleCtxToggleAutoSchedule(ctxMenu.taskId)} />
-
-            <Sep />
-
-            {/* Group 4: Indent / Outdent */}
-            <Row icon={IcoIndent}  label="降级 (Indent)"  onClick={() => handleCtxIndent(ctxMenu.taskId)}  disabled={!canIndent} />
-            <Row icon={IcoOutdent} label="升级 (Outdent)" onClick={() => handleCtxOutdent(ctxMenu.taskId)} disabled={!canOutdent} />
-
-            <Sep />
-
-            {/* Group 5: Delete */}
-            {isSummary && <Row icon={IcoTrash} label="仅删除父任务（保留子任务）" onClick={() => handleCtxDeleteParentOnly(ctxMenu.taskId)} danger />}
-            <Row icon={IcoTrash} label={isSummary ? "删除任务及子任务" : "删除任务"} onClick={() => handleCtxDeleteTask(ctxMenu.taskId)} danger />
-
-            <Sep />
-
-            {/* Group 6: Dependencies — 父级任务不允许依赖 */}
-            {isSummary
-              ? <Row icon={IcoLink} label="添加依赖关系" disabled />
-              : <Row icon={IcoLink} label="管理后续依赖" onClick={openSuccessorPopupFromMenu} />}
-            {isSummary
-              ? <Row icon={IcoUnlink} label="删除依赖关系" disabled />
-              : hasDeps
-                ? <SubRow icon={IcoUnlink} label="删除依赖关系" sub="delete-dep" />
-                : <Row    icon={IcoUnlink} label="删除依赖关系" disabled />}
-            </>}
-          </div>
-        )
+        return <TaskContextMenu key={tid+':'+ctxMenu.x+':'+ctxMenu.y} x={ctxMenu.x} y={ctxMenu.y} taskName={task.name} groups={groups} onClose={close}/>
       })()}
+      {detailTask&&<TaskCustomFieldsPanel task={detailTask} fields={taskCustomFields(detailTask,viewSnapshot?.customFields??currentProject?.custom_fields)} onClose={()=>setDetailTask(null)}/>}
 
       {/* ── 延期原因 popover (portal) ────────────────────────────────── */}
       {reasonPopup && ReactDOM.createPortal(

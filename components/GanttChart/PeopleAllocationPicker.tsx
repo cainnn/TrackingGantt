@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import type {Task} from '@/types'
 import {taskDays,workingDays,type TaskMeta} from '@/lib/projectWorkspace'
-import {teamRequest,postTeam} from '@/lib/client/teamRequest'
+import {projectCandidates,postTeam,type ProjectCandidate} from '@/lib/client/teamRequest'
 import {useResourceDirectory} from '@/lib/client/useResourceDirectory'
 import {quantityUnit} from '@/lib/teamWorkspace'
 type VirtualSelection={id:string;quantity:number}
@@ -17,7 +17,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
 }){
   const initial=members.find(m=>m.username===target.task.assignee)
   const [selected,setSelected]=useState<Pending[]>(()=>meta?.people??(initial?[{userId:initial.id,hours:meta?.effortHours??0}]:[]))
-  const [search,setSearch]=useState(''),[extra,setExtra]=useState<Member[]|null>(null),[message,setMessage]=useState(''),[adding,setAdding]=useState(false)
+  const [search,setSearch]=useState(''),[extra,setExtra]=useState<ProjectCandidate[]|null>(null),[message,setMessage]=useState(''),[adding,setAdding]=useState(false)
   const directory=useResourceDirectory(project,true)
   const [virtualDraft,setVirtualDraft]=useState<VirtualSelection[]|null>(null)
   const virtual=virtualDraft??directory.data?.assignments.filter(a=>a.task_id===target.task.id).map(a=>({id:a.resource_id,quantity:a.quantity}))??[]
@@ -35,10 +35,10 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     setSelected(prev=>[...prev.filter(p=>p.userId!==id),{userId:id,hours:round(value)}])
   }
   async function loadExtra(){
-    try{const directory=await teamRequest<{members:Member[]}>('/api/teams');setExtra(directory.members);setMessage('')}
+    try{setExtra(await projectCandidates(project));setMessage('')}
     catch(e){setMessage((e as Error).message)}
   }
-  async function addMember(m:Member){
+  async function addMember(m:ProjectCandidate){
     setAdding(true)
     try{await postTeam('/api/team-directory',{action:'grant',members:[m.id],project,access:'edit'});onReload();setExtra(null);setHours(m.id,0)}
     catch(e){setMessage((e as Error).message)}finally{setAdding(false)}
@@ -69,7 +69,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
       {directory.error&&<p role="alert">{directory.error} <button type="button" onClick={directory.reload}>重新加载资源</button></p>}
       {available&&<div className="resource-tools">{available.map(m=><button type="button" key={m.id} disabled={adding} onClick={()=>addMember(m)}>添加 {m.username}</button>)}{!available.length&&'全部团队成员均已加入项目'}</div>}
       {(message||error)&&<p role="alert">{message||error} <button type="button" onClick={()=>{onReload();directory.reload();setVirtualDraft(null)}}>重新加载</button></p>}
-      <footer>{canAdd&&<button type="button" disabled={busy||adding} onClick={loadExtra}>＋ 添加更多人员</button>}
+      <footer>{canAdd&&<button type="button" disabled={busy||adding} onClick={loadExtra}>＋ 从工作区添加</button>}
         <button type="submit" disabled={busy||adding}>好的</button></footer>
     </form>
   </div>,document.body)

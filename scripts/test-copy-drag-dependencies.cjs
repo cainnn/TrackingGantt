@@ -30,11 +30,11 @@ async function fixture(precision) {
   const dates = { a: [0, 1], b: [0, 2], c: [0, 3], d: [3, 4], e: [4, 5] };
   await api(`/tasks/${project.id}`, 'POST', Object.entries(ids).map(([key, id], i) => ({ id, name: key.toUpperCase(), task_code: String(i + 1),
     parent_id: null, order_index: i, start_date: at(dates[key][0]), end_date: at(dates[key][1]), duration: (dates[key][1] - dates[key][0]) * unit,
-    duration_unit: precision, auto_schedule: true, constraint_type: 'asap', note: '依赖保留验收' })));
+    duration_unit: precision, auto_schedule: true, constraint_type: i < 3 ? 'startnoearlierthan' : 'asap', constraint_date: i < 3 ? at(0) : null, note: '依赖保留验收' })));
   for (const [from, to, type, lag, active] of [['a', 'd', 0, 0, true], ['b', 'd', 3, -unit, false], ['c', 'd', 2, 0, true], ['d', 'e', 2, 0, true]])
     await api(`/dependencies/${project.id}`, 'POST', { from_task_id: ids[from], to_task_id: ids[to], type, lag, active });
   await api(`/projects/${project.id}/view-preferences`, 'PUT', { revision: 0, views: [], currentView: {
-    id: 'current', name: '验收布局', search: '', columns: ['start', 'end', 'duration', 'pred', 'succ', 'taskType'], colW: minute ? 1440 : 45,
+    id: 'current', columnLayoutVersion: 1, name: '验收布局', search: '', columns: ['start', 'end', 'duration', 'pred', 'succ', 'taskType'], colW: minute ? 1440 : 45,
     critical: false, indicators: { deadlineDate: false, constraintDate: true }, chart: { expanded: {}, filters: {}, sortCol: null, sortDir: null,
       widths: {}, nameWidth: 150, panelWidth: 1050, panelCollapsed: false, rightCollapsed: false, centerTime: epoch, scrollTop: 0 },
   } });
@@ -65,20 +65,8 @@ async function rightClick(selector) {
     element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 2 })); });
 }
 async function open(f) {
-  await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
-  await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(key => key.startsWith('__reactProps$')));
-  for (const [selector, value] of [['input[type=text]', login], ['input[type=password]', password]]) {
-    await page.type(selector, value);
-    if (await page.$eval(selector, input => input.value) !== value) {
-      await page.$eval(selector, (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
-        input.dispatchEvent(new Event('input', { bubbles: true })); }, value);
-      await frame();
-    }
-    await page.waitForFunction((selector, value) => document.querySelector(selector)?.value === value, {}, selector, value);
-  }
-  await click('登录');
-  await page.waitForSelector(`a[href="/projects/${f.project.id}"]`);
-  await activate(await page.$(`a[href="/projects/${f.project.id}"]`));
+  await page.setCookie({name:'token',value:token,url:base})
+  await page.goto(base+'/projects/'+f.project.id)
   await page.waitForSelector(cell(f.ids.d));
 }
 async function waitDate(f, id, offset, timeout = 45000) {
@@ -112,7 +100,8 @@ async function main() {
     await open(f); await activate(await page.$(cell(f.ids.d)));
     await page.waitForFunction(id => document.querySelector(`[data-task-row="${id}"] input[type=checkbox]`)?.checked, {}, f.ids.d);
     if (!f.minute) {
-      await rightClick(cell(f.ids.e)); await click('复制选中任务到下方');
+      await rightClick(cell(f.ids.d)); await click('复制');
+      await rightClick(cell(f.ids.e)); await click('粘贴'); await click('粘贴到下方');
     } else {
       await click('任务操作'); await click('复制选中任务');
       await activate(await page.$(cell(f.ids.e))); await click('任务操作'); await click('粘贴任务');
@@ -152,7 +141,7 @@ async function main() {
     await activate(await page.$('button[title^="撤销"]')); await waitDate(f, f.ids.d, 3); await waitDate(f, f.ids.e, 4);
     await activate(await page.$('button[title^="重做"]')); await waitDate(f, f.ids.d, 4); await waitDate(f, f.ids.e, 5);
     assert.deepEqual(sorted(await api(`/tasks/${f.project.id}`)), sorted(baseline), 'Copy and both drags remain local until save');
-    await click('保存');
+    await click('保存'); await click('确认并保存');
     await page.waitForFunction(() => document.querySelector('[data-action=save-plan]')?.disabled && !document.querySelector('[data-action=save-plan]').textContent.includes('保存中'));
     const saved = await api(`/tasks/${f.project.id}`), byId = new Map(saved.tasks.map(t => [t.id, t]));
     assert.equal(saved.tasks.length, 6);

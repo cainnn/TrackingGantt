@@ -9,9 +9,8 @@ import { isProjectHealth, validateTaskMeta, validateResources } from '@/lib/proj
 import {saveTaskResources,withResourceNames} from '@/lib/server/taskResourceAssignments'
 import {InputError} from '@/lib/server/teamApi'
 
-const memberSql=`SELECT u.id,u.username,CASE WHEN u.role='administrator' THEN 'administrator' WHEN tm.role='viewer' THEN 'view' ELSE 'admin' END AS role
-  FROM projects p JOIN team_members tm ON tm.team_id=p.team_id JOIN users u ON u.id=tm.user_id
-  WHERE p.id=$1 AND (u.role='administrator' OR EXISTS(SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=u.id))`
+import {projectMembers} from '@/lib/server/projectMembers'
+
 type Params = { params: Promise<{ id: string }> }
 export async function GET(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
@@ -21,7 +20,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const project = (await getAccessibleProject(id, auth.value)).rows[0]
     if (!project) return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 })
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
-    const members = auth.value.shareProjectId ? [] : (await pool.query(memberSql+' ORDER BY u.username', [id])).rows
+    const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).map(m=>({id:m.id,username:m.username,role:m.super?'administrator':m.access==='view'?'view':'admin'}))
     return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta: await withResourceNames(pool,id,state?.task_meta ?? {}), resources: state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
 }
@@ -62,7 +61,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if(body.action==='people'){
       const task=await client.query(`SELECT id FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted
         AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=$1 AND NOT c.is_deleted) FOR SHARE`,[body.taskId,id])
-      const allowed=new Map((await client.query(memberSql,[id])).rows.map(m=>[m.id,m.username]))
+      const allowed=new Map((await projectMembers(client,id)).map(m=>[m.id,m.username]))
       if(!task.rowCount||body.people.some((p:{userId:string})=>!allowed.has(p.userId))){
         await client.query('ROLLBACK')
         return NextResponse.json(failure('请选择已保存的叶子任务和本项目成员',409),{status:409})

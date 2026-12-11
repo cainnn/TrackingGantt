@@ -13,7 +13,7 @@ export function isProjectHealth(value: unknown): value is ProjectHealth { return
 export const BOARD_STAGES = { open: '待处理', in_progress: '进行中', done: '已完成', closed: '已关闭' } as const
 export type BoardStage = keyof typeof BOARD_STAGES
 export interface PersonAllocation { userId:string; username:string; hours:number }
-export interface TaskMeta { virtualNames?:string[]; people?:PersonAllocation[]; stage?: BoardStage; effortHours?: number | null }
+export interface TaskMeta { color?:string|null; virtualNames?:string[]; people?:PersonAllocation[]; stage?: BoardStage; effortHours?: number | null }
 export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
   return meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
 }
@@ -23,7 +23,8 @@ export const emptyWorkspace = (): WorkspaceData => ({ revision: 0, taskMeta: {},
 export function validateTaskMeta(value: unknown): TaskMeta {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('任务流程数据无效')
   const v = value as Record<string, unknown>
-  if (Object.keys(v).some(k => !['stage', 'effortHours'].includes(k))) throw new Error('不支持的任务流程字段')
+  if (Object.keys(v).some(k => !['stage', 'effortHours','color'].includes(k))) throw new Error('不支持的任务流程字段')
+  if(v.color!=null && (typeof v.color!=='string'||!/^#[a-f0-9]{6}$/i.test(v.color))) throw new Error('任务颜色无效')
   if (v.stage !== undefined && (typeof v.stage !== 'string' || !Object.hasOwn(BOARD_STAGES, v.stage))) throw new Error('任务流程状态无效')
   if (v.effortHours != null && (typeof v.effortHours !== 'number' || !Number.isFinite(v.effortHours) || v.effortHours < 0 || v.effortHours > 100000)) throw new Error('预计工时须为 0–100000 小时')
   return v as TaskMeta

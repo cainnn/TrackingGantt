@@ -1,0 +1,27 @@
+import type {PoolClient} from 'pg'
+import type {JwtPayload} from '../auth'
+
+export function managesWorkspace(user:JwtPayload) {
+  return user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'
+}
+
+interface ProjectMember {
+  id:string
+  username:string
+  email:string|null
+  role:string
+  access:'edit'|'view'
+  super:boolean
+}
+
+// Project administration and participation are independent. Even a system
+// administrator appears on the roster only with an explicit project membership.
+export async function projectMembers(db:Pick<PoolClient,'query'>,project:string,includeEmail=false) {
+  const result=await db.query<ProjectMember>(`SELECT u.id,u.username,CASE WHEN $2 THEN u.email END AS email,
+    coalesce(tm.role,'owner') AS role,u.role='administrator' AS super,
+    CASE WHEN u.role='administrator' THEN 'edit' WHEN tm.role='viewer' THEN 'view' ELSE pm.access_mode END AS access
+    FROM project_memberships pm JOIN projects p ON p.id=pm.project_id JOIN users u ON u.id=pm.user_id
+    LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=pm.user_id
+    WHERE p.id=$1 AND (tm.user_id IS NOT NULL OR u.role='administrator') ORDER BY u.username,u.id`,[project,includeEmail])
+  return result.rows
+}

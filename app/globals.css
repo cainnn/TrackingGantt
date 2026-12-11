@@ -42,6 +42,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .sidebar-toggle:hover { background: #e9f0f7; color: var(--workspace-accent); }
 .workspace-team { display: flex; gap: 10px; align-items: center; padding: 0 8px 22px; }
 .workspace-avatar { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 9px; background: #e2edf8; color: #2864a5; font-size: 14px; font-weight: 600; flex: none; }
+button.workspace-team { text-align:left; cursor:pointer; }
+.workspace-team .sidebar-label { overflow:hidden; }
+.workspace-team small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-team strong { display: block; font-size: 13px; font-weight: 600; }
 .workspace-team small { display: block; font-size: 11px; color: var(--workspace-muted); margin-top: 2px; }
 .workspace-create { display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 6px; padding: 9px; background: var(--workspace-accent); color: white; font-size: 13px; font-weight: 500; margin-bottom: 22px; }
@@ -392,3 +395,22 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .invite-page { min-height:100dvh; display:grid; place-items:center; padding:1rem; background:#f3f6f9 }
 .invite-page .team-panel { width:min(420px,100%); padding:28px }
 .invite-page form { align-items:stretch; flex-direction:column }
+
+.gantt-task-menu {position:fixed;z-index:1000;width:228px;max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);overflow:auto;background:#fff;border:1px solid #dce2e8;border-radius:8px;box-shadow:0 6px 24px #23374c29;padding:4px;color:#293743;font-size:13px}
+.gantt-task-menu header {padding:6px 9px;color:#5e6b76;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gantt-task-menu [role=group] {padding:3px 0;border-top:1px solid #e8ebef}
+.gantt-task-menu button {width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:5px 8px;border-radius:4px;cursor:pointer}
+.gantt-task-menu button:hover:enabled,.gantt-task-menu button:focus-visible {background:#eaf3fc;color:#155da1;outline:none}
+.gantt-task-menu button:disabled {opacity:.4;cursor:default}
+.gantt-task-menu button[data-danger] {color:#ac3330}
+.gantt-task-menu svg,.gantt-task-menu i {width:15px;height:15px;flex:none}
+.gantt-task-menu svg {fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.gantt-task-menu b {margin-left:auto}
+.task-row-menu-trigger {flex:none;width:26px;height:24px;border-radius:4px;color:#65727f;cursor:pointer}
+.task-row-menu-trigger:hover {background:#e5eef9;color:#155da1}
+
+.task-color-form {display:grid;gap:8px;padding:6px}
+.task-color-form label,.task-color-form footer {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.task-color-form input {width:120px;height:28px;border:1px solid #ccd2d8;border-radius:4px;padding:2px 4px}
+.task-color-form button {width:auto}
+.task-color-form button[type=submit] {background:#1964bd;color:white}

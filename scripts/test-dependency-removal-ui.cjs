@@ -19,13 +19,11 @@ async function button(label) {
   const find = label => [...document.querySelectorAll('button')].find(b => !b.disabled && b.getClientRects().length && (b.textContent.trim() === label || (b.getAttribute('role') === 'menuitem' && b.querySelector('span')?.textContent === label) || b.getAttribute('aria-label') === label || b.title === label || ((label === '撤销' || label === '重做') && b.title.startsWith(label))));
   await page.waitForFunction(find, {}, label); const h = await page.evaluateHandle(find, label); await h.evaluate(el => el.click()); await h.dispose(); await frame();
 }
-async function fill(selector, value) { await page.$eval(selector, (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); }, value); await frame(); }
 async function scroll(index, id) { await page.$eval('[data-gantt-grid]', (el, index) => { el.scrollTop = index * 40; el.dispatchEvent(new Event('scroll')); }, index); await page.waitForSelector(cell(id)); await frame(); }
 async function open(project) {
-  await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
-  await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
-  await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'admin'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'admin123'); await button('登录');
-  await page.waitForSelector(`a[href="/projects/${project.id}"]`); await click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
+  await page.setCookie({name:'token',value:token,url:base})
+  await page.goto(base+'/projects/'+project.id)
+  await page.waitForSelector('[data-task-row]')
   // Project preferences arrive separately and restore scroll over two frames.
   await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
 }
@@ -35,7 +33,7 @@ const readPlan = async id => canonical(await api(`/tasks/${id}`));
 const txt = selector => page.$eval(selector, el => el.textContent.trim());
 async function taskModal(id) { await click(cell(id)); await button('编辑任务'); await page.waitForSelector(modal); }
 async function modalButton(label) { await page.$eval(modal, (el,label) => [...el.querySelectorAll('button')].find(b=>b.textContent.trim()===label).click(),label); await frame(); }
-async function save() { await button('保存'); await page.waitForFunction(()=>{const b=document.querySelector('[data-action=save-plan]');return b?.disabled && b.textContent.trim()==='保存';}); }
+async function save() { await button('保存'); await button('确认并保存'); await page.waitForFunction(()=>{const b=document.querySelector('[data-action=save-plan]');return b?.disabled && b.textContent.trim()==='保存';}); }
 async function removeInModal(id, direction, name) {
   await taskModal(id); await modalButton(direction);
   await page.$eval(modal,(el,name)=>[...el.querySelectorAll('span.truncate')].find(s=>s.textContent===name).click(),name);await frame();
@@ -61,7 +59,7 @@ async function main() {
     const links={};for(const [a,b] of [['a','d'],['b','d'],['c','d'],['p','e'],['q','f'],['c','m'],['m','n']]) links[`${a}-${b}`]=(await api(`/dependencies/${project.id}`,'POST',{from_task_id:ids[a],to_task_id:ids[b],type:2,lag:0})).dependency;
     // Imported/legacy plans can retain links on summaries. Establish links before hierarchy.
     await api(`/tasks/${project.id}`,'PUT',fixture);
-    await api(`/projects/${project.id}/view-preferences`,'PUT',{revision:0,views:[],currentView:{id:'current',name:'删除依赖验收',search:'',columns:['start','end','duration','pred'],colW:minute?480:28,critical:false,indicators:{deadlineDate:true,constraintDate:true},chart:{expanded:{[ids.p]:true,[ids.q]:true},filters:{},sortCol:null,sortDir:null,widths:{},nameWidth:160,panelWidth:800,panelCollapsed:false,rightCollapsed:false,centerTime:new Date(`${at(2)}+08:00`).getTime(),scrollTop:0}}});
+    await api(`/projects/${project.id}/view-preferences`,'PUT',{revision:0,views:[],currentView:{id:'current',columnLayoutVersion:1,name:'删除依赖验收',search:'',columns:['start','end','duration','pred'],colW:minute?480:28,critical:false,indicators:{deadlineDate:true,constraintDate:true},chart:{expanded:{[ids.p]:true,[ids.q]:true},filters:{},sortCol:null,sortDir:null,widths:{},nameWidth:160,panelWidth:800,panelCollapsed:false,rightCollapsed:false,centerTime:new Date(`${at(2)}+08:00`).getTime(),scrollTop:0}}});
     const before=await readPlan(project.id);await open(project);
     async function collapsed(offset=2){for(const [key,n] of [['d',offset],['p',offset],['e',offset+1],['q',offset+1],['f',offset+2],['m',3],['n',4]]) assert.ok((await txt(cell(ids[key],'start'))).includes(display(n)),`${key}: ${await txt(cell(ids[key],'start'))} expected ${display(n)}`);}
     async function undo(){await button('撤销');assert.ok((await txt(cell(ids.d,'start'))).includes(display(3)));assert.deepEqual(await readPlan(project.id),before);}
