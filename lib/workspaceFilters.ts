@@ -1,10 +1,17 @@
 import type { ProgressMode, Task } from '../types'
 import { assignedNames, boardStage, type TaskMeta } from './projectWorkspace'
 import { computeTaskProgress } from './projectProgress'
-export interface WorkspaceFilters { assignee: string; stage: string; type: 'all' | 'task' | 'milestone'; progress: 'all' | 'notstarted' | 'started' | 'completed' }
+export interface WorkspaceFilters {
+  assignee: string
+  stage: string
+  type: 'all' | 'task' | 'milestone'
+  progress: 'all' | 'notstarted' | 'started' | 'completed'
+  criticalOnly?: boolean
+}
 export const emptyFilters = (): WorkspaceFilters => ({ assignee: '', stage: '', type: 'all', progress: 'all' })
-export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto'): boolean {
+export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', criticalTasks?: ReadonlySet<string>): boolean {
   if (task.is_deleted) return false
+  if (filters.criticalOnly && !criticalTasks?.has(task.id)) return false
   if (filters.assignee) {
     const names=assignedNames(task, meta[task.id])
     if (!(names.length?names:['未分配']).includes(filters.assignee)) return false
@@ -25,5 +32,6 @@ export function normalizeWorkspaceFilters(value: unknown): WorkspaceFilters | nu
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as WorkspaceFilters
   if (typeof v.assignee !== 'string' || v.assignee.length > 100 || !['', 'open', 'in_progress', 'done', 'closed'].includes(v.stage) || !['all','task','milestone'].includes(v.type) || !['all','notstarted','started','completed'].includes(v.progress)) return null
-  return { assignee:v.assignee, stage:v.stage, type:v.type, progress:v.progress }
+  if (v.criticalOnly !== undefined && typeof v.criticalOnly !== 'boolean') return null
+  return { assignee:v.assignee, stage:v.stage, type:v.type, progress:v.progress, ...(v.criticalOnly ? { criticalOnly: true } : {}) }
 }

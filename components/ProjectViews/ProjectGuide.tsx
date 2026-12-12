@@ -40,15 +40,31 @@ const guides: Record<ProjectView, Step[]> = {
     ['追踪具体任务', '点分布图中的分组查看对应任务，也可以从里程碑和基线偏差列表打开任务。', '.dashboard-panels'],
   ],
 }
-const video = 'oHvYxFjI0B0'
+const criticalSteps: Step[] = [
+  ['先连好任务', '在「更多工具」中导入 Excel 或 MS Project，也可以直接创建任务。点选任务条，将端点圆圈拖到另一条任务的开始或完成端。遗漏依赖会影响分析结果。', '[data-timeline-scroll]'],
+  ['找出影响完工的任务', '点工具栏的「关键路径」。关键任务和里程碑会变红，包含这些任务的父级也会标红。深色部分仍表示已完成的进度。', '[data-critical-toggle]'],
+  ['查看可用时间', '点「＋」选择「总时差和自由时差」。总时差是完工日期允许的推迟量，自由时差是后续任务不用改期的推迟量。条形右侧的斜纹显示余量。', '[aria-label="添加或隐藏任务列"]'],
+  ['观察延期影响', '例如采购原需 5 天，有 9 天余量。工期改为 15 天后，自动排程的后续任务会顺延 1 天，采购也会变红。可在筛选器中勾选「只看关键任务」。', '[aria-controls="workspace-filter-panel"]'],
+]
+const videos = {
+  general: { id: 'oHvYxFjI0B0', title: 'GanttPRO 官方任务结构视频' },
+  critical: { id: '37cRJakDejY', title: 'GanttPRO 官方关键路径视频' },
+}
 
 export default function ProjectGuide({ view }: { view: ProjectView }) {
   const [mode, setMode] = useState<'closed' | 'menu' | 'video' | 'tour'>('closed')
+  const [topic, setTopic] = useState<keyof typeof videos>('general')
   const [index, setIndex] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const panelId = useId()
-  const steps = guides[view]
+  const steps = topic === 'critical' ? criticalSteps : guides[view]
+  const video = videos[topic]
+  const open = (nextTopic: keyof typeof videos, nextMode: 'video' | 'tour') => {
+    setTopic(nextTopic)
+    setIndex(0)
+    setMode(nextMode)
+  }
   const close = () => { setMode('closed'); trigger.current?.focus() }
 
   useEffect(() => {
@@ -72,14 +88,19 @@ export default function ProjectGuide({ view }: { view: ProjectView }) {
       <span>如何使用</span>
     </button>
     {mode !== 'closed' && createPortal(<aside className="project-guide" role="dialog" aria-labelledby={panelId + '-title'} id={panelId}>
-      <header><h2 ref={heading} tabIndex={-1} id={panelId + '-title'}>{PROJECT_VIEWS[view]}{mode === 'video' ? '视频' : mode === 'tour' ? '教程' : ''}</h2>
+      <header><h2 ref={heading} tabIndex={-1} id={panelId + '-title'}>{mode !== 'menu' && topic === 'critical' ? '关键路径' : PROJECT_VIEWS[view]}{mode === 'video' ? '视频' : mode === 'tour' ? '教程' : ''}</h2>
         <button aria-label="关闭使用指南" onClick={close}>×</button></header>
       {mode === 'menu' && <div className="project-guide-cards">
-        {view === 'gantt' && <button onClick={() => setMode('video')}><span className="guide-preview guide-play" aria-hidden="true">▶</span><span>视频 <small>2:13</small></span></button>}
-        <button onClick={() => { setIndex(0); setMode('tour') }}><span className="guide-preview guide-tour" aria-hidden="true">如何使用</span><span>分步教程 <small>{steps.length} 步</small></span></button>
+        {view === 'gantt' && <button onClick={() => open('general', 'video')}><span className="guide-preview guide-play" aria-hidden="true">▶</span><span>视频 <small>2:13</small></span></button>}
+        <button onClick={() => open('general', 'tour')}><span className="guide-preview guide-tour" aria-hidden="true">如何使用</span><span>分步教程 <small>{guides[view].length} 步</small></span></button>
       </div>}
-      {mode === 'video' && <><iframe src={'https://www.youtube-nocookie.com/embed/' + video} title="GanttPRO 官方任务结构视频" allowFullScreen />
-        <footer><button onClick={() => setMode('menu')}>返回</button><a href={'https://www.youtube.com/watch?v=' + video} target="_blank" rel="noreferrer">在 YouTube 播放 ↗</a></footer></>}
+      {mode === 'menu' && view === 'gantt' && <div className="critical-guide">
+        <strong>关键路径</strong>
+        <button onClick={() => open('critical', 'video')} aria-label="观看关键路径视频">视频 1:09</button>
+        <button onClick={() => open('critical', 'tour')} aria-label="关键路径分步教程">教程 {criticalSteps.length} 步</button>
+      </div>}
+      {mode === 'video' && <><iframe src={'https://www.youtube-nocookie.com/embed/' + video.id} title={video.title} allowFullScreen />
+        <footer><button onClick={() => setMode('menu')}>返回</button><a href={'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">在 YouTube 播放 ↗</a></footer></>}
       {mode === 'tour' && <><div aria-live="polite"><small>第 {index + 1} 步，共 {steps.length} 步</small>
         <h3>{steps[index][0]}</h3><p>{steps[index][1]}</p></div>
         <footer><button onClick={() => index ? setIndex(index - 1) : setMode('menu')}>{index ? '上一步' : '返回'}</button>

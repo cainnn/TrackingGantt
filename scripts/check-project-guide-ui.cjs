@@ -1,4 +1,4 @@
-// Uses the disposable plan created by test-team-directory.cjs.
+// Uses the disposable plan created by the team or critical path UI test.
 const assert = require('node:assert/strict')
 
 async function checkGanttRows(page) {
@@ -8,7 +8,7 @@ async function checkGanttRows(page) {
   const more = tools + ' .chart-more-tools'
   const popup = '[data-toolbar-row=extra]'
   const chartTop = () => page.$eval('[data-gantt-grid]', el => el.getBoundingClientRect().top)
-  for (const width of [1728, 1500, 1366, 1024, 780, 390, 320]) {
+  for (const width of [1920, 1728, 1605, 1500, 1465, 1366, 1345, 1280, 1185, 1075, 1024, 954, 900, 780, 540, 391, 390, 351, 320]) {
     await page.setViewport({ width, height: 720 })
     // Wait for the workspace ResizeObserver to move compact controls.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -27,9 +27,13 @@ async function checkGanttRows(page) {
         fits: document.querySelector(tools).scrollWidth <= commands.width + 1,
         dateVisible: rect(menu + ' [data-toolbar-row=progress] input[type=text]').width > 0,
         zoomVisible: rect(tools + ' input[aria-label="时间轴缩放"]').width > 0,
+        criticalVisible: rect(tools + ' > button[aria-label="关键路径"]').width > 0,
       }
     }, menu, tools)
     for (const [key, value] of Object.entries(layout)) assert.ok(value, key + ' at ' + width + 'px')
+    await page.hover(tools + ' > [data-critical-toggle]')
+    const hint = await page.$eval('.critical-path-hint', el => el.getBoundingClientRect().toJSON())
+    assert.ok(hint.width && hint.left >= 0 && hint.right <= width, 'critical path tooltip at ' + width + 'px')
     const before = await chartTop()
     await page.click(more)
     await page.waitForSelector(popup, { visible: true })
@@ -37,6 +41,8 @@ async function checkGanttRows(page) {
     const bounds = await page.$eval(popup, el => el.getBoundingClientRect().toJSON())
     assert.ok(bounds.left >= 0 && bounds.right <= width && bounds.bottom <= 720)
     assert.equal(await page.$$eval(tools + ' [aria-label="级联排序"]', els => els.length), 1)
+    assert.equal(await page.$$eval(tools + ' button[aria-label="关键路径"]', els => els.length), 1)
+    assert.equal(await page.$(popup + ' [data-critical-toggle]'), null)
     if (width === 390) {
       await page.click(popup + ' button[aria-label="任务操作"]')
       await page.waitForSelector(popup + ' [role=menu]')
@@ -76,6 +82,16 @@ module.exports = async function checkProjectGuide(browser, url) {
     assert.equal(await page.$eval('.project-guide iframe', frame => frame.src), 'https://www.youtube-nocookie.com/embed/oHvYxFjI0B0')
     assert.equal(await page.$eval('.project-guide a', link => link.href), 'https://www.youtube.com/watch?v=oHvYxFjI0B0')
     await click('.project-guide', '返回')
+    await page.click('[aria-label="观看关键路径视频"]')
+    assert.equal(await page.$eval('.project-guide iframe', frame => frame.src), 'https://www.youtube-nocookie.com/embed/37cRJakDejY')
+    assert.equal(await page.$eval('.project-guide a', link => link.href), 'https://www.youtube.com/watch?v=37cRJakDejY')
+    await click('.project-guide', '返回')
+    await page.click('[aria-label="关键路径分步教程"]')
+    for (const selector of ['[data-timeline-scroll]', '[data-critical-toggle]', '[aria-label="添加或隐藏任务列"]', '[aria-controls="workspace-filter-panel"]']) {
+      await page.waitForSelector(selector + '.project-guide-highlight')
+      await click('.project-guide', selector.includes('workspace-filter') ? '完成' : '下一步')
+    }
+    await page.click('.project-guide-entry button')
     await page.click('.project-guide-cards button:last-child')
     for (let i = 1; i <= 5; i++) {
       await page.waitForFunction(n => document.querySelector('.project-guide small')?.textContent.includes('第 '+n+' 步'), {}, i)
@@ -89,8 +105,16 @@ module.exports = async function checkProjectGuide(browser, url) {
     }
     assert.ok(await page.$eval('.project-guide-entry button', b => document.activeElement === b))
     assert.equal(await page.$('.project-guide-highlight'), null)
+    const critical = '[data-toolbar-row=tasks] > button[aria-label="关键路径"]'
+    const initial = await page.$eval(critical, el => el.getAttribute('aria-pressed'))
+    assert.ok(['true', 'false'].includes(initial))
+    await page.click(critical)
+    await page.waitForSelector(critical + '[aria-pressed="' + (initial !== 'true') + '"]')
+    await page.click(critical)
+    await page.waitForSelector(critical + '[aria-pressed="' + initial + '"]')
     await click('[data-toolbar-row=tasks]', '更多工具')
-    await page.waitForSelector('[data-toolbar-row=extra] [title="显示/隐藏关键路径"]')
+    await page.waitForSelector('[data-toolbar-row=extra]')
+    assert.equal(await page.$('[data-toolbar-row=extra] [aria-label="关键路径"]'), null)
     const toolbar = await page.$eval('.gantt-workspace-toolbar', el => el.textContent)
     assert.doesNotMatch(toolbar, /浮动|导出/)
     await click('[data-toolbar-row=tasks]', '更多工具')

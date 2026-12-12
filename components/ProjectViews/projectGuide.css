@@ -10,6 +10,11 @@
 .project-guide-cards { display: flex; gap: 10px; }
 .project-guide-cards button { flex: 1; overflow: hidden; border: 1px solid #dce3e6; border-radius: 6px; }
 .project-guide-cards button:hover { border-color: #18796e; }
+.critical-guide { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding-top:12px; margin-top:14px; border-top:1px solid #e5eaec; }
+.critical-guide strong { margin-right:auto; }
+.critical-guide button { color:#076057; border-radius:4px; font-size:13px; padding:5px 8px; background:#eff9f6; }
+.critical-guide button:hover { background:#dff2ed; }
+.project-guide iframe[title*="关键路径"] { aspect-ratio:9 / 14; max-height:calc(100dvh - 170px); background:#111; }
 .project-guide-cards button > span:last-child { padding: 8px; }
 .guide-preview { display: grid; place-items: center; height: 68px; color: #00594c; font-weight: 700; background-color: #eff9f6; background-image: linear-gradient(90deg,transparent 95%,#d4e6e2 95%); background-size: 22px 100%; }
 .guide-play { color: #fff; font-size: 18px; background-image: radial-gradient(circle,#006054 16px,transparent 17px),repeating-linear-gradient(90deg,transparent 0 20px,#d4e6e2 21px 22px); }

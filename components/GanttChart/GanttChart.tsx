@@ -44,7 +44,8 @@ import { buildBulkEdit } from '@/lib/clientBulkEdit'
 import { taskDragStep } from '@/lib/workspaceFilters'
 import { cascadeDragSuccessors } from '@/lib/clientDragScheduling'
 import { applyGridFillDown, applyGridPaste, gridCellEditable, gridSelectionRect, serializeClipboardGrid } from '@/lib/clientGridEdit'
-import { analyzeSchedule } from '@/lib/scheduleAnalysis'
+import { analyzeSchedule, formatSlack, type ScheduleAnalysis } from '@/lib/scheduleAnalysis'
+import { CriticalPathIcon } from './CriticalPathButton'
 import { taskScheduleVariance, formatBaselineDuration } from '@/lib/planBaseline'
 import type { ChartViewState } from '@/lib/clientViewState'
 import { taskMatchesDateRange, type TaskDateRange } from '@/lib/taskDateFilter'
@@ -68,7 +69,7 @@ const COL_NUM    =  52
 const COL_CHECK  =  32
 const COL_NAME   = 280
 const COL_PCT    =  48
-const COL_DUR    =  48
+const COL_DUR    =  88
 const COL_START  =  88
 const COL_END    =  88
 const COL_PRED   =  56
@@ -101,8 +102,8 @@ export const OPTIONAL_COL_META: { key: OptionalCol; label: string; width: number
   { key: 'cdate',      label: '限制日期', width: COL_CDATE },
   { key: 'ddate',      label: '截止日期', width: COL_DDATE },
   { key: 'inactive',   label: '无效',     width: 60 },
-  { key: 'freeSlack', label: '自由时差', width: 100 },
   { key: 'slack', label: '总时差', width: 100 },
+  { key: 'freeSlack', label: '自由时差', width: 100 },
   { key: 'baselineStart', label: '基线开始偏差', width: 120 },
   { key: 'baselineFinish', label: '基线完成偏差', width: 120 },
   { key: 'baselineDuration', label: '基线工期偏差', width: 120 },
@@ -226,6 +227,7 @@ interface Props {
   collapseAllSignal?: number
   focusSignal?: number
   showCriticalPath?: boolean
+  planAnalysis?: ScheduleAnalysis | null
   visibleCols?: OptionalCol[]
   onVisibleColsChange?: (cols: OptionalCol[]) => void
   indicators?: IndicatorsConfig
@@ -252,6 +254,7 @@ export default function GanttChart({
   collapseAllSignal = 0,
   focusSignal = 0,
   showCriticalPath = false,
+  planAnalysis,
   visibleCols = DEFAULT_VISIBLE_COLS,
   onVisibleColsChange,
   indicators = DEFAULT_INDICATORS,
@@ -388,22 +391,35 @@ export default function GanttChart({
     return new Map(source.map(t => [t.id, t]))
   }, [comparison, statusBaseline])
 
-  const analysisTasks = useMemo(() => tasks.map(t => previewMap[t.id] ?? t), [tasks, previewMap])
-  const scheduleAnalysis = useMemo(() => analyzeSchedule(analysisTasks, deps, viewSnapshot ? null : currentProject?.end_date), [analysisTasks, deps, viewSnapshot, currentProject?.end_date])
+  const [sortCol, setSortCol] = useState<OptionalCol | null>(null)
+  const [sortDir, setSortDir] = useState<'asc' | 'desc' | null>(null)
+  const [colFilters, setColFilters] = useState<Partial<Record<OptionalCol, Set<string>>>>({})
+  const analysisTasks = useMemo(() => Object.keys(previewMap).length
+    ? tasks.map(t => previewMap[t.id] ?? t) : tasks, [tasks, previewMap])
+  const showTotal = visibleCols.includes('slack')
+  const showFree = visibleCols.includes('freeSlack')
+  const needsTiming = showCriticalPath || showTotal || showFree ||
+    sortCol === 'slack' || sortCol === 'freeSlack' || !!colFilters.slack?.size || !!colFilters.freeSlack?.size
+  const scheduleAnalysis = useMemo(() => {
+    if (!needsTiming) return null
+    if (analysisTasks === tasks && planAnalysis) return planAnalysis
+    return analyzeSchedule(analysisTasks, deps, viewSnapshot ? null : currentProject?.end_date)
+  }, [needsTiming, planAnalysis, analysisTasks, tasks, deps, viewSnapshot, currentProject?.end_date])
   const varianceMap = useMemo(() => {
     const baseline = statusBaseline
     const originals = new Map(baseline?.tasks.map(t => [t.id, t]) ?? [])
     return new Map(analysisTasks.map(t => [t.id, baseline && originals.has(t.id) ? taskScheduleVariance(t, originals.get(t.id)!) : null]))
   }, [analysisTasks, statusBaseline])
   const metricValue = useCallback((task: Task, key: string): number | null => {
-    if (key === 'freeSlack') return scheduleAnalysis.tasks.get(task.id)?.freeSlack ?? null
-    if (key === 'slack') return scheduleAnalysis.tasks.get(task.id)?.totalSlack ?? null
+    if (key === 'freeSlack') return scheduleAnalysis?.tasks.get(task.id)?.freeSlack ?? null
+    if (key === 'slack') return scheduleAnalysis?.tasks.get(task.id)?.totalSlack ?? null
     const value = varianceMap.get(task.id)
     return key === 'baselineStart' ? value?.start ?? null : key === 'baselineFinish' ? value?.finish ?? null : value?.duration ?? null
   }, [scheduleAnalysis, varianceMap])
   const metricText = useCallback((task: Task, key: string) => {
     const value = metricValue(task, key)
-    return key === 'slack' || key === 'freeSlack' || isMinute ? value == null ? '—' : fmtMinDur(value, { signed: true, dayOnly: !isMinute }) : formatBaselineDuration(value, isMinute, true)
+    if (key === 'slack' || key === 'freeSlack') return formatSlack(value, isMinute)
+    return isMinute ? value == null ? '—' : fmtMinDur(value, { signed: true }) : formatBaselineDuration(value, isMinute, true)
   }, [metricValue, isMinute])
 
   // 摘要任务集合（有子任务的任务不可直接拖动，日期由子任务决定）
@@ -528,11 +544,6 @@ export default function GanttChart({
   }, [LEFT_W_DYN])
 
   // ── Column sort & filter ────────────────────────────────────────────────
-  type SortDir = 'asc' | 'desc' | null
-  type SortColK = OptionalCol | null
-  const [sortCol, setSortCol] = useState<SortColK>(null)
-  const [sortDir, setSortDir] = useState<SortDir>(null)
-  const [colFilters, setColFilters] = useState<Partial<Record<OptionalCol, Set<string>>>>({})
   const [colDropdown, setColDropdown] = useState<OptionalCol | null>(null)
   const colDropdownRef = useRef<HTMLDivElement>(null)
 
@@ -835,14 +846,10 @@ export default function GanttChart({
   }, [tasks.length, statusDate, dateToX, taskRangeCenterX, syncTimelineScrollLeft, projectId, isMinute, viewRestore])
 
   // ── Display rows: apply previewMap + search filter ──────────────────────
-  const progressTasks = useMemo(() => {
-    if (Object.keys(previewMap).length === 0) return tasks
-    return tasks.map(t => previewMap[t.id] ?? t)
-  }, [tasks, previewMap])
   const statusDateObj = useMemo(() => parseLocal(effectiveChartStatusDate), [effectiveChartStatusDate])
   const summaryProgressMap = useMemo(
-    () => computeSummaryProgressMap(progressTasks, effectiveChartStatusDate, progressMode),
-    [progressTasks, effectiveChartStatusDate, progressMode]
+    () => computeSummaryProgressMap(analysisTasks, effectiveChartStatusDate, progressMode),
+    [analysisTasks, effectiveChartStatusDate, progressMode]
   )
 
   const displayRows = useMemo((): FlatRow[] => {
@@ -1116,7 +1123,7 @@ export default function GanttChart({
     return s
   }, [tasks])
 
-  const criticalSet = useMemo(() => new Set(showCriticalPath ? [...scheduleAnalysis.tasks].filter(([, t]) => t.critical).map(([id]) => id) : []), [showCriticalPath, scheduleAnalysis])
+  const critical = showCriticalPath ? scheduleAnalysis : null
 
   // ── 摘要任务进度（所有后代叶子任务按工期加权的完成度） ──────────────
 
@@ -2544,7 +2551,7 @@ export default function GanttChart({
              if (draggedCol) handleColReorder(draggedCol, colKey)
              setDraggedCol(null); setDragOverCol(null)
            }}
-           className="h-full flex items-end pb-1 px-1 border-r border-gray-200 flex-none overflow-visible select-none cursor-grab active:cursor-grabbing">
+           className="h-full flex items-center px-1 border-r border-gray-200 flex-none overflow-visible select-none cursor-grab active:cursor-grabbing">
         {width >= 24 && (
           <div className="flex items-center w-full gap-0.5">
             <span className="text-[11px] truncate flex-1 cursor-pointer"
@@ -2934,15 +2941,21 @@ export default function GanttChart({
         const task = tasks.find(t => t.id === (drag?.taskId ?? tooltipTask))
         if (!task) return null
         const preview = previewMap[task.id] ?? task
+        const timing = scheduleAnalysis?.tasks.get(task.id)
         const date = (v: string | null | undefined) => v ? (subdayDrag ? v.slice(0, 16).replace('T', ' ') : v.slice(0, 10)) : '未设置'
         const changed = Object.values(previewMap).filter(p => {
-          const old = tasks.find(t => t.id === p.id)
+          const old = taskById.get(p.id)
           return old && (old.start_date !== p.start_date || old.end_date !== p.end_date)
         }).length
         const delta = drag && preview.start_date ? diffMins(drag.origStart, new Date(preview.start_date)) : 0
         return ReactDOM.createPortal(<div role="tooltip" className="fixed z-[9500] pointer-events-none rounded-lg bg-slate-800 text-white shadow-xl p-3 text-xs space-y-1 max-w-[320px]"
-          style={{ left: Math.max(8, Math.min(hoverPoint.x + 16, window.innerWidth - 330)), top: Math.max(8, Math.min(hoverPoint.y + 20, window.innerHeight - 230)) }}>
-          <div className="font-semibold">{task.name}</div>
+          style={{ left: Math.max(8, Math.min(hoverPoint.x + 16, window.innerWidth - 330)), top: Math.max(8, Math.min(hoverPoint.y + 20, window.innerHeight - 260)), maxWidth: 'min(320px, 100vw - 16px)' }}>
+          <div className="font-semibold truncate">{task.name}</div>
+          {critical?.criticalSummaries.has(task.id) && <div className="text-red-200">包含关键任务</div>}
+          {timing && (showCriticalPath || showTotal || showFree) && <div className={timing.critical ? 'text-red-200' : 'text-sky-200'}>
+            {showCriticalPath && timing.critical && <strong>关键任务 · </strong>}
+            {timing.reason ?? `总时差 ${formatSlack(timing.totalSlack, isMinute)} · 自由时差 ${formatSlack(timing.freeSlack, isMinute)}`}
+          </div>}
           <div>分配：{assignedLabel(task) || '未分配'} · {task.auto_schedule === false ? '手动排程' : '自动排程'}</div>
           <div>开始：{date(preview.start_date)}</div><div>结束：{date(preview.end_date)}</div>
           <div>工期：{fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, statusDateObj, progressMode)}%</div>
@@ -2965,7 +2978,7 @@ export default function GanttChart({
              style={{ height: HDR_H + MARKER_H, minWidth: leftInnerW }}>
           {/* 任务编号 header */}
           <div style={{ width: COL_NUM }}
-               className="h-full flex items-end pb-1 justify-center border-r border-gray-200 flex-none text-gray-400">
+               className="h-full flex items-center justify-center border-r border-gray-200 flex-none text-gray-400">
             编号
           </div>
           {/* Checkbox header */}
@@ -2977,7 +2990,7 @@ export default function GanttChart({
                    onChange={e => dispatch(setSelectedIds(e.target.checked ? displayRows.map(r => r.task.id) : []))} />
           </div>
           <div style={{ width: nameColW - actionWidth, paddingLeft: 4, minWidth: MIN_NAME_W - actionWidth, position: 'relative' }}
-               className="h-full flex items-end pb-1 border-r border-gray-200 flex-none">
+               className="h-full flex items-center border-r border-gray-200 flex-none">
             <span className="flex-1 text-center self-center">任务名称</span>
 
             {/* Name column resize handle — wider grab zone with hover highlight */}
@@ -3004,7 +3017,8 @@ export default function GanttChart({
           {renderColHeader('pct', '完成', colPctW)}
           {renderColHeader('inactive', '无效', colInactiveW)}
           {(['slack', 'freeSlack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).map(key => <React.Fragment key={key}>{renderColHeader(key, OPTIONAL_COL_META.find(c => c.key === key)!.label, visibleColWidths[key])}</React.Fragment>)}
-            {onVisibleColsChange && <TaskColumnMenu columns={OPTIONAL_COL_META} selected={visibleCols} onChange={onVisibleColsChange} />}
+            {onVisibleColsChange && <TaskColumnMenu columns={OPTIONAL_COL_META} selected={visibleCols} onChange={onVisibleColsChange}
+              shortcut={{ label: '总时差和自由时差', keys: ['slack', 'freeSlack'] }} />}
         </div>
 
         {/* Rows */}
@@ -3015,7 +3029,7 @@ export default function GanttChart({
              className="relative overflow-y-scroll flex-1 scrollbar-hide outline-none"
              onScroll={onLeftBodyScroll}
              style={{ cursor: rowDrag?.dragging ? 'grabbing' : undefined }}>
-          {(dateRange || traceHighlight?.onlyPath) && displayRows.length === 0 && <p role="status" className="px-4 py-8 text-center text-sm text-gray-500">没有符合当前筛选条件的任务</p>}
+          {(tasks.length > 0 || dateRange || traceHighlight?.onlyPath) && displayRows.length === 0 && <p role="status" className="px-4 py-8 text-center text-sm text-gray-500">没有符合当前筛选条件的任务</p>}
           <div style={{ position: 'relative', height: totalH + 8 }}>
           {renderedRows.map(({ row, index: i }) => {
             const t = row.task
@@ -3049,6 +3063,8 @@ export default function GanttChart({
                     ${traceHighlight?.taskIds.has(t.id) ? t.id === traceHighlight.focusId ? 'bg-violet-100' : 'bg-violet-50' : sel ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
                   style={{ position: 'absolute', top: i * ROW_H, left: 0, right: 0, height: ROW_H, opacity: isDraggingThis ? 0.35 : 1 }}
                   data-task-row={t.id}
+                  data-critical={critical?.criticalTasks.has(t.id) || undefined}
+                  data-critical-summary={critical?.criticalSummaries.has(t.id) || undefined}
                   data-trace-task={traceHighlight?.taskIds.has(t.id) ? t.id === traceHighlight.focusId ? 'focus' : 'path' : undefined}
                   onMouseDownCapture={() => { rowDragJustEnded.current = false }}
                   onClickCapture={e => {
@@ -3121,7 +3137,9 @@ export default function GanttChart({
                                 className="task-branch-toggle">
                           <span aria-hidden="true">{row.expanded ? '−' : '+'}</span>
                         </button>
-                      : <span className="w-5 mr-1 flex-none" aria-hidden="true"></span>
+                      : critical?.criticalTasks.has(t.id)
+                        ? <span title="关键任务" aria-label="关键任务" role="img" className="w-5 mr-1 flex-none flex justify-center text-[#ba3e2b]"><CriticalPathIcon size={14} /></span>
+                        : <span className="w-5 mr-1 flex-none" aria-hidden="true" />
                     }
                     {isEditing
                       ? <input ref={nameInputRef}
@@ -3154,7 +3172,7 @@ export default function GanttChart({
 
                   {(['slack', 'freeSlack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).filter(key => visibleColWidths[key] > 0).map(key => {
                     const value = metricValue(t, key)
-                    const reason = key === 'slack' || key === 'freeSlack' ? scheduleAnalysis.tasks.get(t.id)?.reason ?? (row.hasChildren ? '摘要任务不单独计算' : '停用任务不参与计算') : !currentProject?.plan_baseline ? '尚未设置固定项目基线' : '此任务不在固定基线中'
+                    const reason = key === 'slack' || key === 'freeSlack' ? scheduleAnalysis?.tasks.get(t.id)?.reason ?? (row.hasChildren ? '摘要任务不单独计算' : '停用任务不参与计算') : !currentProject?.plan_baseline ? '尚未设置固定项目基线' : '此任务不在固定基线中'
                     return <div key={key} data-task-cell={t.id} data-col={key} style={{ width: visibleColWidths[key], order: colOrderOf(key) }}
                       title={value == null ? reason : key === 'freeSlack' ? '保持后续任务日期及项目期限时，可推迟的时间' : key === 'slack' ? '按当前计划计算的可延迟时间；负值表示需提前' : `相对固定基线「${currentProject?.plan_baseline?.sourceVersionName}」，正值为延后或增加`}
                       className={`flex h-full flex-none items-center justify-end border-r border-gray-100 px-2 text-[11px] ${cellRing(key)} ${value != null && (key === 'slack' || key === 'freeSlack' ? value < 0 : value > 0) ? 'text-red-700' : 'text-gray-600'}`}
@@ -3228,6 +3246,8 @@ export default function GanttChart({
                                title={isMinute ? '工期（小时）' : '工期（天）'}
                                className="w-full border border-blue-400 rounded px-1 text-[11px] outline-none text-right"
                                value={cellEdit.value}
+                               onFocus={e => e.currentTarget.select()}
+                               onDoubleClick={e => e.stopPropagation()}
                                onChange={e => setCellEdit(p => p ? { ...p, value: e.target.value } : null)}
                                onBlur={() => commitCellEdit()}
                                onKeyDown={e => {
@@ -3834,6 +3854,9 @@ export default function GanttChart({
                style={{ display:'block' }}
                onClick={() => setSelectedDep(null)}>
           <defs>
+            <pattern id="gantt-slack-hatch" width="8" height="8" patternUnits="userSpaceOnUse">
+              <path d="M-2 2L2-2M0 8L8 0M6 10L10 6" stroke="#aab3bb" strokeWidth="3" />
+            </pattern>
             <marker id="dep-arrow" viewBox="0 0 8 8" refX="7" refY="4"
                     markerWidth="5" markerHeight="5" orient="auto">
               <path d="M0,0 L8,4 L0,8 Z" fill="#efa52e" />
@@ -3980,15 +4003,34 @@ export default function GanttChart({
             )
           })}
 
+          {/* Shadows use the actual finish, not the minimum clickable bar width.
+              Draw underneath links so both connection handles remain usable. */}
+          {(showTotal || showFree) && viewportRows.map(({ row: { task }, index }) => {
+            const timing = scheduleAnalysis?.tasks.get(task.id)
+            if (!timing || !task.end_date) return null
+            const total = showTotal ? Math.max(0, timing.totalSlack ?? 0) * pxPerMin : 0
+            const free = showFree ? Math.max(0, timing.freeSlack ?? 0) * pxPerMin : 0
+            if (!total && !free) return null
+            const x = dateToX(new Date(task.end_date))
+            const y = index * ROW_H + BAR_TOP
+            return <g key={task.id} data-slack-for={task.id} pointerEvents="none" aria-hidden="true">
+              {total > 0 && <rect x={x} y={y} width={total} height={BAR_H} fill="url(#gantt-slack-hatch)"
+                stroke="#aab3bb" strokeWidth={0.7} rx={1} opacity={0.8} data-float="total" />}
+              {free > 0 && <rect x={x} y={total ? y+BAR_H-2 : y} width={free} height={total ? 2 : BAR_H}
+                fill={total ? '#688695' : 'url(#gantt-slack-hatch)'} stroke="#688695" strokeWidth={total ? 0 : 0.7} data-float="free" />}
+            </g>
+          })}
+
           {/* Dependency arrows — 渲染在 bar 之前，避免 10px 命中带覆盖任务条阻挡拖拽 */}
           {visibleDependencies.map(({ dep, x1, x2, y1, y2, path: d }) => {
             const isSel = selectedDep === dep.id
             const traced = traceHighlight?.dependencyIds.has(dep.id)
+            const driving = critical?.criticalDependencies.has(dep.id)
             const midPtX = (x1+x2)/2
             const midPtY = (y1+y2)/2
             const isDragTarget = depDrag?.depId === dep.id && depDrag.dragging
             return (
-              <g key={dep.id} data-dependency-id={dep.id} data-trace-edge={traced ? 'true' : undefined}>
+              <g key={dep.id} data-dependency-id={dep.id} data-critical={driving || undefined} data-trace-edge={traced ? 'true' : undefined}>
                 <path d={d} stroke="transparent" strokeWidth={10} fill="none"
                       role="button" tabIndex={0} aria-haspopup="dialog"
                       aria-label={`设置依赖：${taskById.get(dep.from_task_id)?.name} → ${taskById.get(dep.to_task_id)?.name}`}
@@ -4011,10 +4053,10 @@ export default function GanttChart({
                       }}
                       onMouseDown={e=>onDepLineMouseDown(e, dep, midPtX, midPtY)} />
                 <path d={d}
-                      stroke={traced ? '#7c3aed' : isDragTarget ? '#3b82f6' : isSel ? '#ef4444' : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '#ef4444' : '#efa52e'}
-                      strokeWidth={traced ? 2.5 : isDragTarget ? 2.5 : isSel ? 2 : (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? 2 : 1.5}
+                      stroke={traced ? '#7c3aed' : isDragTarget ? '#3b82f6' : isSel || driving ? '#ef4444' : '#efa52e'}
+                      strokeWidth={traced || isDragTarget ? 2.5 : isSel || driving ? 2 : 1.5}
                       strokeDasharray={isDragTarget ? '5 3' : undefined}
-                      fill="none" markerEnd={`url(#dep-arrow${traced ? '-trace' : isDragTarget || isSel || (showCriticalPath && scheduleAnalysis.criticalDependencies.has(dep.id)) ? '-sel' : ''})`}
+                      fill="none" markerEnd={`url(#dep-arrow${traced ? '-trace' : isDragTarget || isSel || driving ? '-sel' : ''})`}
                       style={{ pointerEvents:'none' }} />
 
               </g>
@@ -4026,6 +4068,8 @@ export default function GanttChart({
             const t = row.task
             if (!t.start_date || !t.end_date) return null
             const customColor=assignmentMeta?.[t.id]?.color
+            const isCritical = critical?.criticalTasks.has(t.id)
+            const traced = traceHighlight?.taskIds.has(t.id)
             const x  = dateToX(new Date(t.start_date))
             // 最小条宽：天级用 0.4 个列宽（保证不足一天的任务可见）；
             // 小时级走绝对像素，避免小时级任务被拉成"一天"宽。
@@ -4089,13 +4133,15 @@ export default function GanttChart({
                    onMouseEnter={e => { setHoveredBar(t.id); setHoverPoint({ x: e.clientX, y: e.clientY }) }}
                    onMouseLeave={()=>setHoveredBar(null)}
                    data-task-bar={t.id}
+                   data-critical={isCritical || undefined}
                    onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
                    onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e => onBarMouseDown(e, t)}>
                   <text x={cx-r-4} y={cy+4} fontSize={11} textAnchor="end" fill="#6b7280" style={{ pointerEvents:'none' }}>{t.name}</text>
                   <polygon data-link-body="" points={`${cx},${cy-r} ${cx+r},${cy} ${cx},${cy+r} ${cx-r},${cy}`}
-                           fill={traceHighlight?.taskIds.has(t.id) ? '#a78bfa' : customColor??'#fbbf24'} stroke={traceHighlight?.taskIds.has(t.id) ? '#6d28d9' : '#f59e0b'} strokeWidth={1} />
+                           fill={traced ? '#a78bfa' : isCritical ? '#e74a32' : customColor??'#fbbf24'}
+                           stroke={traced ? '#6d28d9' : isCritical ? '#ac3323' : '#f59e0b'} strokeWidth={1} />
                   {renderLinkHandles(t, i, cx-r, cx+r, cy)}
                   {deadlineMarker}
                   {constraintMarker}
@@ -4104,6 +4150,7 @@ export default function GanttChart({
             }
 
             if (row.hasChildren) {
+              const onPath = critical?.criticalSummaries.has(t.id)
               const sPct = summaryProgressMap.get(t.id) ?? 0
               const sDoneW = w * Math.max(0, Math.min(1, sPct / 100))
               return (
@@ -4111,37 +4158,36 @@ export default function GanttChart({
                    onMouseEnter={e => { setHoveredBar(t.id); setHoverPoint({ x: e.clientX, y: e.clientY }) }}
                    onMouseLeave={() => setHoveredBar(null)}
                    data-task-bar={t.id}
+                   data-critical-summary={onPath || undefined}
                    onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
                    onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e=>{ if(e.button!==0)return; onBarMouseDown(e,t) }}
                    style={{ cursor:'grab', opacity: (isDragging?0.7:1) * inactiveDim }}>
                   <rect x={x} y={y} width={w} height={BAR_H} fill="transparent" />
-                  <text x={x+3} y={y+12} fontSize={11} fill="#2a683c" fontWeight={600} pointerEvents="none">{t.name} · {sPct}%</text>
-                  <rect x={x} y={y+BAR_H-4} width={w} height={4} fill={traceHighlight?.taskIds.has(t.id) ? '#c4b5fd' : customColor??'#90c990'} />
-                  {sDoneW>0 && <rect x={x} y={y+BAR_H-4} width={sDoneW} height={4} fill={traceHighlight?.taskIds.has(t.id) ? '#8b5cf6' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#509361'} />}
+                  <text x={x+3} y={y+12} fontSize={11} fill={traced ? '#4c1d95' : onPath ? '#982819' : '#2a683c'} fontWeight={600} pointerEvents="none">{t.name} · {sPct}%</text>
+                  <rect x={x} y={y+BAR_H-4} width={w} height={4} fill={traced ? '#c4b5fd' : onPath ? '#ffb9ae' : customColor??'#90c990'} />
+                  {sDoneW>0 && <rect x={x} y={y+BAR_H-4} width={sDoneW} height={4} fill={traced ? '#8b5cf6' : onPath ? '#e74a32' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#509361'} />}
                 </g>
               )
             }
 
             const pct   = Math.max(0, Math.min(1, computeTaskProgress(t, statusDateObj, progressMode) / 100))
             const doneW = w * pct
-            const timing = scheduleAnalysis.tasks.get(t.id)
-            const floatWidth = visibleCols.includes('slack') ? Math.max(0, timing?.totalSlack ?? 0) * pxPerMin : 0
-            const freeWidth = visibleCols.includes('freeSlack') ? Math.max(0, timing?.freeSlack ?? 0) * pxPerMin : 0
+            const timing = scheduleAnalysis?.tasks.get(t.id)
+            const shadow = Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0) * pxPerMin
             const hovered = hoveredBar === t.id
-            const isCritical = criticalSet.has(t.id)
-            const traced = traceHighlight?.taskIds.has(t.id)
             // 关键路径：红色调；普通：青色调
-            const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#fca5a5' : customColor??'#52becb'
-            const barDone = traced ? '#8b5cf6' : isCritical ? '#f87171' : customColor?`color-mix(in srgb, ${customColor} 72%, black)`:'#268a98'
-            const barText = traced ? '#4c1d95' : isCritical ? '#7f1d1d' : '#fff'
+            const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#ffcbc1' : customColor??'#52becb'
+            const barDone = traced ? '#8b5cf6' : isCritical ? '#f55d46' : customColor?`color-mix(in srgb, ${customColor} 72%, black)`:'#268a98'
+            const barText = traced ? '#4c1d95' : isCritical ? '#35120d' : '#fff'
 
             return (
               <g key={t.id} style={{ opacity: (isDragging?0.65:1) * inactiveDim }}
                  onMouseEnter={e => { setHoveredBar(t.id); setHoverPoint({ x: e.clientX, y: e.clientY }) }}
                  onMouseLeave={()=>setHoveredBar(null)}
                  data-task-bar={t.id}
+                 data-critical={isCritical || undefined}
                  onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
                  onContextMenu={e=>openTaskMenu(e,t.id)}
@@ -4157,20 +4203,19 @@ export default function GanttChart({
                    }
                    e.currentTarget.style.cursor = cursor
                  }}>
-                {floatWidth > 0 && <rect x={x+w} y={y+BAR_H/2-3} width={floatWidth} height={6} fill="#b2c3cc" pointerEvents="none" data-float="total" />}
-                {freeWidth > 0 && <rect x={x+w} y={y+BAR_H/2-1} width={freeWidth} height={2} fill="#447489" pointerEvents="none" data-float="free" />}
                 {/* 任务条背景（整个区域，无交互） */}
-                <rect x={x} y={y} width={w} height={BAR_H} fill={barBg} rx={3}
+                <rect data-bar-background="" x={x} y={y} width={w} height={BAR_H} fill={barBg} rx={3}
+                      stroke={isCritical && !traced ? '#bd4835' : undefined}
                       style={{ pointerEvents:'none' }} />
                 {doneW>0.5 && (
-                  <rect x={x} y={y} width={doneW} height={BAR_H} fill={barDone} rx={3}
+                  <rect data-bar-progress="" x={x} y={y} width={doneW} height={BAR_H} fill={barDone} rx={3}
                         style={{ pointerEvents:'none' }} />
                 )}
                 {w >= 46 ? <svg x={x+3} y={y} width={w-6} height={BAR_H} overflow="hidden" pointerEvents="none">
                   <text x={(w-6)/2} y={BAR_H/2+4} fontSize={12} textAnchor="middle" fill={barText}>
                     {t.name}{w>=180 && pct>0 ? ` · ${Math.round(pct*100)}%` : ''}
                   </text>
-                </svg> : <text x={x+w+5} y={y+BAR_H/2+4} fontSize={11} fill="#3c5158" pointerEvents="none">{t.name}</text>}
+                </svg> : <text x={x+w+shadow+5} y={y+BAR_H/2+4} fontSize={11} fill={isCritical && !traced ? '#982819' : '#3c5158'} pointerEvents="none">{t.name}</text>}
                 {/* 边缘高亮提示：hover时显示左右边缘的resize区域 */}
                 {hovered && w > 30 && (
                   <>

@@ -261,6 +261,8 @@ button.workspace-team { text-align:left; cursor:pointer; }
 .workspace-filter-panel > label { display: flex; flex-direction: column; gap: 8px; margin-bottom: 17px; font-size: 12px; color: #6d7f90; }
 .workspace-filter-panel input, .workspace-filter-panel select { border: 1px solid #dce3eb; border-radius: 4px; padding: 8px; color: #263749; background: white; }
 .workspace-filter-panel p { font-size: 10px; color: #8795a3; }
+.workspace-filter-panel > .critical-only-filter { flex-direction: row; align-items: center; color: #263749; cursor: pointer; }
+.critical-only-filter input { width: 15px; height: 15px; accent-color: #1764c0; }
 .filter-date { margin-bottom: 20px; font-size: 12px; }
 .filter-date > span { display: block; margin-bottom: 9px; }
 .timeline-zoom { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; color: #475569; font-size: 13px; padding: 0 6px; white-space: nowrap; }
@@ -284,6 +286,10 @@ button.workspace-team { text-align:left; cursor:pointer; }
 .task-column-menu label:hover { background: #f1f6fc; }
 .task-column-menu input { accent-color: #1764c0; }
 .task-column-reset { color: #1764c0; margin: 5px 0 8px; cursor: pointer; }
+.task-column-shortcut { display:flex; align-items:center; gap:8px; width:100%; margin-bottom:6px; padding:7px; border-radius:5px; color:#405361; cursor:pointer; }
+.task-column-shortcut span { width:18px; height:11px; background:repeating-linear-gradient(-45deg,#a4adb5 0 3px,transparent 3px 6px); border:1px solid #b8c2c9; }
+.task-column-shortcut:hover,.task-column-shortcut[aria-pressed=true] { background:#edf4fc; color:#1764c0; }
+.task-column-shortcut[aria-pressed=true]::after { content:'✓'; margin-left:auto; }
 
 .people-surface {background: white; padding: 20px clamp(16px,2vw,32px);}
 .resource-tabs {display:flex;max-width:360px;padding:4px;border-radius:6px;background:#f5f6f7;margin:0 0 16px}
@@ -428,6 +434,8 @@ button.workspace-team { text-align:left; cursor:pointer; }
 .project-shell .project-view-date i { border-radius:1px; width:3px; height:14px; background:#ce4b55; }
 .project-shell [data-gantt-grid] [data-col=name] { color:#252c31; }
 .task-action-cell { width:38px; flex:none; display:grid; place-items:center; color:#76828a; }
+/* Keep column settings and row actions together after all reorderable columns. */
+.task-action-cell, .task-column-add { order: 1000; }
 .task-branch-toggle { flex:none; display:inline-grid; place-content:center; width:14px; height:14px; margin:0 7px 0 3px; border:1px solid #56656c; border-radius:3px; font-size:13px; line-height:1; }
 .project-shell .task-column-add { align-self:stretch; }
 @media(min-width:851px) {

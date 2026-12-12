@@ -19,6 +19,8 @@ import TaskDateFilterControls from './TaskDateFilterControls'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
 import ToolbarActionMenu from './ToolbarActionMenu'
 import ToolbarMoreTools from './ToolbarMoreTools'
+import CriticalPathButton from './CriticalPathButton'
+import type { ScheduleAnalysis } from '@/lib/scheduleAnalysis'
 import './ganttToolbar.css'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import { setVersions } from '@/store/slices/versionsSlice'
@@ -183,6 +185,7 @@ interface GanttToolbarProps {
   onToggleAI?: () => void
   onAutoAI?: (msg: string) => void
   showCriticalPath?: boolean
+  criticalAnalysis?: ScheduleAnalysis | null
   onToggleCriticalPath?: () => void
   impactOpen?: boolean
   onToggleImpact?: () => void
@@ -209,6 +212,7 @@ export default function GanttToolbar({
   onToggleAI,
   onAutoAI,
   showCriticalPath,
+  criticalAnalysis,
   onToggleCriticalPath,
   indicators,
   onIndicatorsChange,
@@ -259,7 +263,7 @@ export default function GanttToolbar({
   useLayoutEffect(() => {
     const bar = toolbar.current
     if (!bar || secondaryView) return
-    const measure = () => setCompact(bar.clientWidth < 660)
+    const measure = () => setCompact(bar.clientWidth < 710)
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(bar)
@@ -1437,6 +1441,8 @@ export default function GanttToolbar({
 
   const sep = <span className="toolbar-divider" aria-hidden="true" />
 
+  const criticalPathButton = onToggleCriticalPath && <CriticalPathButton
+    active={!!showCriticalPath} analysis={criticalAnalysis} onToggle={onToggleCriticalPath} />
   const taskCommands = (
     <>
       {!readOnly && (
@@ -1467,6 +1473,7 @@ export default function GanttToolbar({
 
       {sep}
 
+      {!compact && criticalPathButton}
       <div role="group" aria-label="任务层级" className="inline-flex items-center gap-1.5">
         <LabelIc title="全部展开" label="展开全部" icon={<IcoExpandAll />} onClick={onExpandAll} />
         <LabelIc title="全部折叠" label="收起全部" icon={<IcoCollapseAll />} onClick={onCollapseAll} />
@@ -1550,7 +1557,7 @@ export default function GanttToolbar({
               <Ic title="创建任务" label="新建任务" onClick={handleAddTask}><IcoPlus /></Ic>
             </>
           )}
-          {!compact && taskCommands}
+          {compact ? criticalPathButton : taskCommands}
           <span className="gantt-toolbar-spacer" />
           {!compact && <>{fieldButton}{sep}</>}
           {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
@@ -1584,15 +1591,6 @@ export default function GanttToolbar({
               <button className="text-blue-600 hover:underline" onClick={() => dispatch(setSelectedIds([]))}>清除选择</button>
             </div>}
             <button type="button" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
-            {onToggleCriticalPath && (
-              <button type="button" onClick={onToggleCriticalPath} aria-pressed={!!showCriticalPath}
-                title="显示/隐藏关键路径" className="gap-1.5">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M1 8h3l2-5 3 10 2-5h4" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
-                关键路径
-              </button>
-            )}
             <button type="button" onClick={() => setScheduleIssuesOpen(true)}>排程检查</button>
             <button type="button" data-keep-open disabled={!!viewSnapshot} aria-expanded={baselinePanelOpen}
               onClick={() => setBaselinePanelOpen(v => !v)} title="设定或更换项目的固定基线">基线设置</button>

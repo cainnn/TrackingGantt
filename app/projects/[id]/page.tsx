@@ -19,6 +19,7 @@ import ScheduleImpactPanel from '@/components/GanttChart/ScheduleImpactPanel'
 import DependencyTracePanel from '@/components/GanttChart/DependencyTracePanel'
 import PlanningWizard from '@/components/GanttChart/PlanningWizard'
 import { buildDependencyGraph, traceDependencyPath, type TraceMode } from '@/lib/dependencyTrace'
+import { analyzeSchedule } from '@/lib/scheduleAnalysis'
 import GanttToolbar from '@/components/GanttChart/GanttToolbar'
 import AIChatPanel from '@/components/GanttChart/AIChatPanel'
 import SavedViewsMenu from '@/components/GanttChart/SavedViewsMenu'
@@ -115,7 +116,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
   const [filters, setFilters] = useState(emptyFilters)
   const viewWorkspace = useMemo(() => viewSnapshot ? emptyWorkspace() : workspace.data, [viewSnapshot, workspace.data])
-  const taskPredicate = useCallback((task: Task) => matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode), [filters, viewWorkspace.taskMeta, progressStatusDate, progressMode])
   // 项目精度（创建时固定）
   const isMinute = isHourlyProject(currentProject?.time_granularity)
   // ── Gantt UI state ─────────────────────────────────────────────────────
@@ -156,6 +156,16 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [showCriticalPath,  setShowCriticalPath]  = useState(false)
   const [pendingAIMessage,  setPendingAIMessage]  = useState<string | null>(null)
   const [visibleCols, setVisibleCols] = useState<OptionalCol[]>(DEFAULT_VISIBLE_COLS)
+  // Always use the complete plan. Filtering visible rows must not shorten the
+  // project, and dragging a bar must not remove its own row before mouseup.
+  const needsTiming = showCriticalPath || filters.criticalOnly || visibleCols.includes('slack') || visibleCols.includes('freeSlack')
+  const projectFinish = viewSnapshot ? null : currentProject?.end_date
+  const analysis = useMemo(() => needsTiming
+    ? analyzeSchedule(displayedTasks, viewSnapshot?.dependencies ?? dependencies, projectFinish)
+    : null, [needsTiming, displayedTasks, viewSnapshot, dependencies, projectFinish])
+  const taskPredicate = useCallback((task: Task) =>
+    matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis?.criticalTasks),
+  [filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis])
   const columnStorageKey = `gantt-cols-v4-${user?.id}-${projectId}`
 
   const [indicators, setIndicators] = useState<IndicatorsConfig>(() => {
@@ -482,6 +492,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...path.taskIds], id: (prev?.id ?? 0) + 1 }))
         }}
         showCriticalPath={showCriticalPath}
+        criticalAnalysis={analysis}
         onToggleCriticalPath={() => { setWorkspaceView('gantt'); setShowCriticalPath(v => !v) }}
         indicators={indicators}
         onIndicatorsChange={handleIndicatorsChange}
@@ -512,6 +523,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             viewRestore={viewRestore}
             onCaptureReady={handleCaptureReady}
             showCriticalPath={showCriticalPath}
+            planAnalysis={analysis}
             visibleCols={visibleCols}
             onVisibleColsChange={handleVisibleColsChange}
             indicators={indicators}

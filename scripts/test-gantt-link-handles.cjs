@@ -116,12 +116,17 @@ async function main() {
   await page.click(cell)
   await page.waitForSelector('.allocation-person input[type=checkbox]')
   await page.click('.allocation-person input[type=checkbox]')
+  const assigned = await page.$eval('.allocation-person input:checked', el => el.closest('label').textContent)
   await page.click('.allocation-picker [type=submit]')
   await page.waitForSelector('.allocation-picker',{hidden:true})
   await button('列表','.project-view-nav')
-  await page.waitForSelector('button[title^="分配人员"]')
-  await page.click('button[title^="分配人员"]')
+  // The inactive Gantt view stays mounted. Verify the exact task in List,
+  // independent of the list's status grouping and sort order.
+  const listAssignee = '[data-list-task="'+ids[0]+'"] button[title^="分配人员"]'
+  await page.waitForSelector(listAssignee, { visible:true })
+  await page.click(listAssignee)
   await page.waitForSelector('.allocation-person input:checked')
+  assert.equal(await page.$eval('.allocation-person input:checked', el => el.closest('label').textContent), assigned)
   await page.click('[aria-label="关闭分配面板"]')
   await button('甘特图','.project-view-nav')
   console.log('PASS shared allocation column and persisted member selection')
@@ -202,6 +207,7 @@ async function main() {
   console.log('PASS compact old layouts, explicit column choices, named layouts and month-to-hour zoom')
   assert.deepEqual(errors,[])
   console.log('PASS selected handles, all four relation types, Escape, cycle rejection, save, snapshot and reload')
+  await require('./check-critical-path-ui.cjs')({browser, api, base})
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
   try { if(project) await api('/projects/'+project,{},'DELETE') } finally { if(browser) await browser.close() }

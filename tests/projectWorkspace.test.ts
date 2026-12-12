@@ -121,3 +121,13 @@ test('列表属性列按名称、类型和单位组合，各行仍使用自己�
   assert.deepEqual(data.resolve(data.persist(units.key)),[units.key])
   assert.deepEqual(data.resolve(data.persist(sets.key)),[sets.key])
 })
+test('critical task filter combines with other filters and survives layout normalization', () => {
+  const saved = { ...emptyFilters(), criticalOnly: true, assignee: '李工' }
+  const critical = new Set(['a', 'b'])
+  assert.deepEqual(normalizeWorkspaceFilters(saved), saved)
+  assert.deepEqual(normalizeWorkspaceFilters(emptyFilters()), emptyFilters())
+  assert.equal(normalizeWorkspaceFilters({ ...saved, criticalOnly: 'false' }), null)
+  assert.equal(matchesWorkspaceFilters(task('a', { assignee: '李工' }), saved, {}, null, 'auto', critical), true)
+  assert.equal(matchesWorkspaceFilters(task('b', { assignee: '林工' }), saved, {}, null, 'auto', critical), false)
+  assert.equal(matchesWorkspaceFilters(task('c', { assignee: '李工' }), saved, {}, null, 'auto', critical), false)
+})
