@@ -12,7 +12,7 @@ const guides: Record<ProjectView, Step[]> = {
     ['连接任务', '点选时间轴上的任务条，从左端或右端的圆点拖到另一任务的开始或完成端。两个端点的组合决定依赖类型。点击连线可按小时设置滞后或提前，也可删除这条依赖。', '[data-timeline-scroll]'],
     ['自动排程', '在任务详情中设置排程模式。移动前置任务后，自动排程的后续任务会按依赖和延迟重新计算日期。用状态日期线查看该时点的进度。', '[data-timeline-scroll]'],
     ['选择字段', '用任务名称旁的「＋」显示分配、日期和时差等列。选中任务后，点「自定义字段」查看任务属性；这些属性也可以在列表中显示。', 'button[data-guide-attributes]'],
-    ['按状态日期跟踪', '在工具栏调整状态日期，点击日期左侧的「状态日期」可定位时间轴。自动模式下进度会随日期变化，手工模式下采用任务填报值。修改后点击「保存」。', '[data-toolbar-row="progress"]'],
+    ['按状态日期跟踪', '在视图菜单右侧调整状态日期，点击日期左侧的标记可定位时间轴。自动模式下进度会随日期变化，手工模式下采用任务填报值。修改后点击「保存」。', '[data-toolbar-row="progress"]'],
   ],
   board: [
     ['选择分组', '按流程状态、优先级或分配人员组织看板。列标题后的数字是该组的任务数。', '[aria-label="看板分组"]'],
@@ -60,14 +60,17 @@ export default function ProjectGuide({ view }: { view: ProjectView }) {
   }, [mode])
   useEffect(() => {
     if (mode !== 'tour') return
-    const target = document.querySelector(steps[index][2])
+    const target = document.querySelector(steps[index][2]) ?? document.querySelector('[data-toolbar-row="tasks"] .chart-more-tools')
     target?.classList.add('project-guide-highlight')
     return () => target?.classList.remove('project-guide-highlight')
   }, [mode, steps, index])
 
   return <span className="project-guide-entry">
-    <button type="button" ref={trigger} aria-expanded={mode !== 'closed'} aria-controls={mode !== 'closed' ? panelId : undefined}
-      onClick={() => mode === 'closed' ? setMode('menu') : close()}><span aria-hidden="true">⊙</span> 如何使用</button>
+    <button type="button" ref={trigger} aria-label="如何使用" title="如何使用" aria-expanded={mode !== 'closed'} aria-controls={mode !== 'closed' ? panelId : undefined}
+      onClick={() => mode === 'closed' ? setMode('menu') : close()}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="6.5"/><path d="M6.5 5.2v5.6L11 8Z" fill="currentColor" stroke="none"/></svg>
+      <span>如何使用</span>
+    </button>
     {mode !== 'closed' && createPortal(<aside className="project-guide" role="dialog" aria-labelledby={panelId + '-title'} id={panelId}>
       <header><h2 ref={heading} tabIndex={-1} id={panelId + '-title'}>{PROJECT_VIEWS[view]}{mode === 'video' ? '视频' : mode === 'tour' ? '教程' : ''}</h2>
         <button aria-label="关闭使用指南" onClick={close}>×</button></header>

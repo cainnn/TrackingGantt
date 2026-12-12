@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { parseDateInput } from '@/lib/clientDateInput'
 
 /**
@@ -12,7 +12,7 @@ import { parseDateInput } from '@/lib/clientDateInput'
  *   彻底回避原生 datetime-local 在英语 locale 下变 12h AM/PM。
  */
 export default function YmdDateInput({
-  value, max, min, onChange, includeTime = false, size = 'normal',
+  value, max, min, onChange, includeTime = false, size = 'normal', ariaLabel,
 }: {
   value: string
   max?: string
@@ -20,8 +20,10 @@ export default function YmdDateInput({
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   includeTime?: boolean
   size?: 'normal' | 'compact'
+  ariaLabel?: string
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
+  const pickerRef = useRef<HTMLDivElement>(null)
   const dateInputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
 
@@ -64,6 +66,21 @@ export default function YmdDateInput({
     }
     emit(parsed)
   }
+
+  // The status date can be close to either edge of the project menu.
+  useLayoutEffect(() => {
+    const anchor = wrapRef.current
+    const picker = pickerRef.current
+    if (!open || !anchor || !picker) return
+    const place = () => {
+      const left = anchor.getBoundingClientRect().left
+      const rightLimit = document.documentElement.clientWidth - picker.offsetWidth - 8
+      picker.style.left = Math.max(8 - left, Math.min(0, rightLimit - left)) + 'px'
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open])
 
   // 点击外部关闭弹层
   useEffect(() => {
@@ -117,11 +134,18 @@ export default function YmdDateInput({
     : HOURS
 
   return (
-    <div ref={wrapRef} className="relative inline-flex items-center" onBlur={event => {
+    <div ref={wrapRef} className="relative inline-flex items-center" onKeyDown={event => {
+      if (open && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+        event.preventDefault()
+        event.stopPropagation()
+        setOpen(false)
+      }
+    }} onBlur={event => {
       if (!wrapRef.current?.contains(event.relatedTarget as Node | null)) commit()
     }}>
       <input
         type="text"
+        aria-label={ariaLabel}
         value={draft}
         placeholder={placeholder}
         aria-invalid={invalid}
@@ -158,8 +182,8 @@ export default function YmdDateInput({
       )}
       {/* 小时级：自定义 24h 弹层 */}
       {includeTime && open && (
-        <div className="absolute top-full left-0 mt-1 z-50 bg-white border border-gray-200 rounded-lg shadow-lg p-3 flex items-center gap-2"
-             style={{ minWidth: '320px' }}>
+        <div ref={pickerRef} className="absolute top-full left-0 mt-1 z-50 bg-white border border-gray-200 rounded-lg shadow-lg p-3 flex items-center gap-2"
+             style={{ width: 'min(320px, calc(100vw - 16px))' }}>
           <div className="flex flex-col gap-1">
             <span className="text-[10px] text-gray-500">日期</span>
             {/* 原生 date 控件文字隐藏，自己叠一层 YYYY-MM-DD 显示，

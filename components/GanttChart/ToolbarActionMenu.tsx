@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 export interface ToolbarAction {
   label: string
@@ -11,14 +11,18 @@ export interface ToolbarAction {
   divider?: boolean
 }
 
-export default function ToolbarActionMenu({ label, actions }: { label: string; actions: ToolbarAction[] }) {
+export default function ToolbarActionMenu({ label, actions, icon }: { label: string; actions: ToolbarAction[]; icon?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
-    const frame = requestAnimationFrame(() => menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus())
+    const frame = requestAnimationFrame(() => {
+      // With no task selected, every action can be disabled. Keep the menu keyboard-accessible.
+      const target = menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? menu.current
+      target?.focus()
+    })
     const outside = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus() }
@@ -28,13 +32,13 @@ export default function ToolbarActionMenu({ label, actions }: { label: string; a
     return () => { cancelAnimationFrame(frame); document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape) }
   }, [open])
   return <div ref={root} className="relative">
-    <button ref={trigger} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open}
+    <button ref={trigger} type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(value => !value)}
       onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}
       className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded border border-gray-300 bg-white px-2.5 text-[13px] text-gray-700 hover:bg-gray-50">
-      {label}<span aria-hidden="true" className="text-gray-400">▾</span>
+      {icon}<span className="toolbar-menu-label">{label}</span><span aria-hidden="true" className="text-gray-400">▾</span>
     </button>
-    {open && <div ref={menu} role="menu" aria-label={label}
+    {open && <div ref={menu} role="menu" tabIndex={-1} aria-label={label}
       className="absolute left-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-24px)] rounded-lg border border-gray-200 bg-white py-1.5 shadow-xl"
       onKeyDown={e => {
         e.stopPropagation()

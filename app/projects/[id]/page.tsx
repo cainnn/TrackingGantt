@@ -92,6 +92,25 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
+  const [progressHost, setProgressHost] = useState<HTMLDivElement | null>(null)
+  const viewNav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const nav = viewNav.current
+    if (!nav) return
+    const showActiveView = () => {
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]')
+      if (!active || nav.scrollWidth <= nav.clientWidth) return
+      const tab = active.getBoundingClientRect()
+      const bounds = nav.getBoundingClientRect()
+      if (tab.left < bounds.left || tab.right > bounds.right - 16) {
+        nav.scrollLeft += tab.left - bounds.left - (bounds.width - tab.width) / 2
+      }
+    }
+    showActiveView()
+    const observer = new ResizeObserver(showActiveView)
+    observer.observe(nav)
+    return () => observer.disconnect()
+  }, [workspaceView])
   const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
   const [filters, setFilters] = useState(emptyFilters)
@@ -355,11 +374,14 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {livePlan.checking ? '检查更新中…' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'}
         </button>}
       </header>
-      <nav className="project-view-nav" aria-label="项目视图">
-        {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
+      <div className="project-view-bar">
+        <nav ref={viewNav} className="project-view-nav scrollbar-hide" aria-label="项目视图">
+          {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
+        </nav>
         {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>}
+        <div className="project-progress-slot" ref={setProgressHost} />
         <ProjectGuide key={workspaceView} view={workspaceView} />
-      </nav>
+      </div>
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
 
@@ -410,6 +432,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <div hidden={workspaceView==='people'&&!draftChanged}>
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
+        progressHost={progressHost}
         initialBaseline={loadedBaseline}
         displayStatusDate={progressStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}

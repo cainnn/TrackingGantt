@@ -1,0 +1,126 @@
+/* Progress actions share the menu bar. The tab strip alone can scroll. */
+.project-progress-slot { flex:none; }
+.project-progress-slot:empty { display:none; }
+.project-progress-slot [data-toolbar-row=progress],
+.toolbar-save-actions { display:flex; align-items:center; gap:4px; white-space:nowrap; }
+.toolbar-status-link { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:4px; height:30px; color:#536475; font-size:12px; }
+.toolbar-status-link::before { content:""; height:14px; width:3px; border-radius:1px; background:#ce4b55; }
+.toolbar-status-link:hover:enabled { color:#1765bc; text-decoration:underline; }
+.project-progress-slot input[type=text] { height:28px; font-variant-numeric:tabular-nums; font-size:12px; }
+.project-progress-slot input[aria-invalid=false] { border-color:#e1e6eb; }
+.project-progress-slot input[type=text]:focus { border-color:#4186d3; }
+.toolbar-save-actions button { display:inline-flex; height:28px; align-items:center; justify-content:center; gap:4px; padding-inline:7px; font-size:12px; border-radius:4px; border:1px solid #dce3e8; color:#435362; }
+.toolbar-save-actions button:enabled:hover { background:#edf4fb; }
+.toolbar-save-actions [data-action=save-plan]:disabled { border-color:transparent; color:#87939b; background:transparent; }
+.toolbar-save-actions [data-action=save-plan]:enabled { background:#1764bc; color:#fff; border-color:#1764bc; }
+.toolbar-save-actions [data-action=save-plan]:enabled:hover { background:#13559e; }
+.toolbar-diff-filter > span { min-width:0; max-width:160px; }
+
+@container project-menu (max-width: 760px) {
+  .toolbar-save-actions button { width:28px; padding:0; }
+  .toolbar-save-actions [data-action=save-plan] span,.toolbar-diff-filter > span { display:none; }
+}
+@container project-menu (max-width: 690px) {
+  .project-progress-slot [data-toolbar-row=progress],.toolbar-save-actions { gap:2px; }
+  .toolbar-status-link { width:22px; }
+  .toolbar-status-link::before { width:4px; }
+  .toolbar-status-link span { display:none; }
+  .project-progress-slot input[type=text] { width:104px; font-size:11px; padding-left:5px; padding-right:23px; }
+  .project-progress-slot input[placeholder="YYYY-MM-DD HH:00"] { width:136px; }
+}
+
+/* Commands use the available workspace width, including after sidebar toggles. */
+.gantt-workspace-toolbar { flex:none; container:gantt-tools / inline-size; }
+.gantt-workspace-toolbar[data-secondary-toolbar] { border:0; }
+.gantt-tool-row { display:flex; align-items:center; min-height:41px; padding:4px 12px; gap:2px; }
+.gantt-tool-row > * { flex:none; }
+.gantt-tool-row .gantt-toolbar-spacer { flex:1; }
+.toolbar-divider { display:block; height:18px; width:1px; margin-inline:5px; background:#e2e6ea; }
+.gantt-tool-row > button,.gantt-tool-row > div > button,.gantt-tool-row .chart-more-tools,
+.chart-field-button,.chart-fit-button {
+  display:inline-flex; justify-content:center; align-items:center; gap:5px; padding-inline:6px;
+  height:32px; border:0; border-radius:4px; background:transparent;
+  white-space:nowrap; color:#303d44; font-size:13px; font-weight:450;
+}
+.gantt-tool-row > button:disabled,.gantt-tool-row > div > button:disabled,.timeline-zoom button:disabled { opacity:.4; }
+.gantt-tool-row > button:enabled:hover,.gantt-tool-row > div > button:enabled:hover,
+.gantt-tool-row > div > button[aria-expanded=true],.gantt-tool-row .workspace-filter .filter-active {
+  background:#e9f2ff; color:#1764bc;
+}
+.gantt-tool-row .workspace-filter b { font-size:11px; }
+.gantt-tool-row [aria-label="任务层级"] { gap:2px; }
+.gantt-tool-row button[aria-label=AI] { color:#1764bc; }
+.gantt-tool-row .timeline-zoom { padding:0; gap:3px; }
+.gantt-tool-row .timeline-zoom button { width:26px; }
+.gantt-tool-row .timeline-zoom input[type=range] { width:92px; cursor:pointer; min-width:0; }
+.gantt-tool-row .timeline-scale { font-size:12px; min-width:2em; color:#52616c; }
+.gantt-tool-row > div > [role=menu] { max-height:calc(100dvh - 150px); overflow-y:auto; }
+
+@container gantt-tools (max-width: 1320px) {
+  .gantt-tool-row .chart-more-tools span,.gantt-tool-row > .chart-fit-button span { display:none; }
+  .gantt-tool-row .timeline-zoom input[type=range] { width:76px; }
+}
+@container gantt-tools (max-width: 1170px) {
+  .gantt-tool-row { padding-inline:7px; gap:1px; }
+  .gantt-tool-row > div > button[aria-label="任务操作"] .toolbar-menu-label,
+  .gantt-tool-row > button[aria-label=AI] > span { display:none; }
+  .toolbar-divider { margin-inline:3px; }
+}
+@container gantt-tools (max-width: 1060px) {
+  .gantt-tool-row > [aria-label="任务层级"] button span { display:none; }
+  .gantt-tool-row > div > button[aria-label="级联排序"] .toolbar-menu-label { display:none; }
+}
+@container gantt-tools (max-width: 900px) {
+  .gantt-tool-row > .chart-field-button span,.gantt-tool-row > .workspace-filter > button > span { display:none; }
+  .gantt-tool-row > .workspace-filter b { position:absolute; top:0; right:0; }
+  .gantt-tool-row .timeline-zoom input[type=range] { width:62px; }
+}
+@container gantt-tools (max-width: 790px) {
+  .gantt-tool-row { padding-inline:4px; gap:0; }
+  .gantt-tool-row > .toolbar-divider { margin-inline:2px; }
+  .gantt-tool-row > button,.gantt-tool-row > div > button { padding-inline:4px; }
+}
+@container gantt-tools (min-width: 501px) {
+  .gantt-tool-row[data-compact] .chart-more-tools span,.gantt-tool-row[data-compact] > .workspace-filter > button > span { display:inline; }
+  .gantt-tool-row[data-compact] .workspace-filter b { position:static; }
+  .gantt-tool-row[data-compact] .timeline-zoom input[type=range] { width:min(15cqi,88px); }
+}
+@container gantt-tools (max-width: 390px) {
+  .gantt-tool-row > .toolbar-divider { display:none; }
+  .gantt-tool-row > button { width:28px; }
+  .gantt-tool-row .timeline-zoom { gap:1px; }
+  .gantt-tool-row > div > button[aria-label="显示设置"] { gap:2px; }
+}
+@container gantt-tools (max-width: 350px) {
+  .gantt-tool-row .timeline-zoom input[type=range] { width:36px; }
+}
+
+/* Popovers stay inside the workspace. Nested choices expand inside the scroll area. */
+.chart-extra-tools {
+  position:absolute; top:calc(100% + 4px); right:8px; z-index:50;
+  width:min(330px,calc(100% - 16px)); overflow-y:auto; overscroll-behavior:contain;
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center;
+  gap:4px; padding:8px; font-size:13px; border:1px solid #dce3e8;
+  border-radius:9px; background:white; box-shadow:0 8px 28px #1c355521;
+}
+.chart-extra-tools > div,.chart-extra-tools > span,.chart-extra-tools .workspace-analysis-menu,
+.chart-extra-tools > .chart-share-link { grid-column:1 / -1; }
+.chart-extra-tools > button,.chart-extra-tools button[aria-haspopup=menu],.workspace-analysis-menu > summary,
+.workspace-analysis-options button,.compact-task-commands > button,.compact-task-commands [aria-label="任务层级"] button {
+  display:flex; align-items:center; justify-content:flex-start; height:32px; padding:0 10px;
+  color:#30404c; font-size:13px; border:0; background:transparent; border-radius:4px;
+}
+.chart-extra-tools button:disabled { opacity:.45; }
+.chart-extra-tools button:enabled:hover,.workspace-analysis-menu > summary:hover { background:#edf4fb; }
+.chart-extra-tools button[aria-pressed=true] { color:#ba3232; background:#fff1f1; }
+.chart-extra-tools button[aria-expanded=true] { color:#185fae; background:#edf4fb; }
+.chart-extra-tools button[aria-haspopup=menu],.workspace-analysis-menu > summary { width:100%; justify-content:space-between; list-style:none; }
+.workspace-analysis-menu > summary::-webkit-details-marker { display:none; }
+.workspace-analysis-options { padding-left:8px; }
+.chart-extra-tools [role=menu] { position:static; width:100%; max-width:none; border:0; box-shadow:none; padding:0; }
+.compact-task-commands { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; border-bottom:1px solid #e5eaee; padding-bottom:6px; margin-bottom:4px; }
+.compact-task-commands .toolbar-divider { display:none; }
+.compact-task-commands > div { grid-column:1 / -1; }
+.compact-task-commands [aria-label="任务层级"] { display:grid; grid-template-columns:1fr 1fr; }
+.compact-task-commands > button[title] { width:auto; }
+.compact-task-commands > button[title="编辑任务"]::after,.compact-task-commands > button[title="删除选中任务"]::after { content:attr(title); margin-left:6px; }

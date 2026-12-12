@@ -1,6 +1,55 @@
 // Uses the disposable plan created by test-team-directory.cjs.
 const assert = require('node:assert/strict')
 
+async function checkGanttRows(page) {
+  const viewport = page.viewport()
+  const menu = '.project-view-bar'
+  const tools = '[data-toolbar-row=tasks]'
+  const more = tools + ' .chart-more-tools'
+  const popup = '[data-toolbar-row=extra]'
+  const chartTop = () => page.$eval('[data-gantt-grid]', el => el.getBoundingClientRect().top)
+  for (const width of [1728, 1500, 1366, 1024, 780, 390, 320]) {
+    await page.setViewport({ width, height: 720 })
+    // Wait for the workspace ResizeObserver to move compact controls.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const layout = await page.evaluate((menu, tools) => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect()
+      const tabs = rect(menu)
+      const commands = rect(tools)
+      const sameLine = (selector, row) => [...document.querySelectorAll(selector)].every(el => {
+        const box = el.getBoundingClientRect()
+        return !box.width || Math.abs(box.top + box.height / 2 - row.top - row.height / 2) < 2
+      })
+      return {
+        adjacent: Math.abs(tabs.bottom - commands.top) <= 1,
+        oneMenu: sameLine(menu + ' button', tabs),
+        oneToolbar: sameLine(tools + ' button', commands),
+        fits: document.querySelector(tools).scrollWidth <= commands.width + 1,
+        dateVisible: rect(menu + ' [data-toolbar-row=progress] input[type=text]').width > 0,
+        zoomVisible: rect(tools + ' input[aria-label="时间轴缩放"]').width > 0,
+      }
+    }, menu, tools)
+    for (const [key, value] of Object.entries(layout)) assert.ok(value, key + ' at ' + width + 'px')
+    const before = await chartTop()
+    await page.click(more)
+    await page.waitForSelector(popup, { visible: true })
+    assert.equal(await chartTop(), before, 'More tools must not move the chart')
+    const bounds = await page.$eval(popup, el => el.getBoundingClientRect().toJSON())
+    assert.ok(bounds.left >= 0 && bounds.right <= width && bounds.bottom <= 720)
+    assert.equal(await page.$$eval(tools + ' [aria-label="级联排序"]', els => els.length), 1)
+    if (width === 390) {
+      await page.click(popup + ' button[aria-label="任务操作"]')
+      await page.waitForSelector(popup + ' [role=menu]')
+      await page.keyboard.press('Escape')
+      await page.waitForSelector(popup + ' [role=menu]', { hidden: true })
+      assert.ok(await page.$(popup), 'Escape closes the nested menu first')
+    }
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(popup, { hidden: true })
+  }
+  await page.setViewport(viewport)
+}
+
 module.exports = async function checkProjectGuide(browser, url) {
   const page = await browser.newPage()
   const errors = []
@@ -15,6 +64,7 @@ module.exports = async function checkProjectGuide(browser, url) {
     await page.setViewport({width: 1500, height: 900})
     await page.goto(url)
     await page.waitForSelector('[data-gantt-grid] [data-task-row]')
+    await checkGanttRows(page)
     await page.click('.project-guide-entry button')
     assert.match(await page.$eval('.project-guide', el => el.textContent), /视频 2:13.*分步教程 5 步/)
     await page.setRequestInterception(true)
