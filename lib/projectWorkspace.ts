@@ -17,7 +17,8 @@ export type TaskPriority = keyof typeof TASK_PRIORITIES
 export interface PersonAllocation { userId:string; username:string; hours:number }
 export interface TaskMeta { color?:string|null; virtualNames?:string[]; people?:PersonAllocation[]; stage?: BoardStage; priority?: TaskPriority; effortHours?: number | null }
 export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
-  return meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
+  const people=meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
+  return [...new Set([...people,...(meta?.virtualNames ?? [])])]
 }
 export interface Resource { workdays?:number[]; name: string; hoursPerDay: number }
 export interface WorkspaceData { revision: number; taskMeta: Record<string, TaskMeta>; resources: Resource[] }

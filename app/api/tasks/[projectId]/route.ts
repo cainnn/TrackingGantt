@@ -1,3 +1,5 @@
+import { applyImportedDetails } from '@/lib/server/importWorkspace'
+import { InputError } from '@/lib/server/teamApi'
 import { validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { hasProjectAccess } from '@/lib/projectAccess'
@@ -30,8 +32,8 @@ type Params = { params: Promise<{ projectId: string }> }
 async function nextTaskCode(client: PoolClient, projectId: string): Promise<string> {
   const res = await client.query(
     `SELECT COALESCE(MAX(
-       CASE WHEN task_code ~ '^\\d+$' THEN CAST(task_code AS INTEGER)
-            WHEN task_code ~ '^T-' THEN CAST(SUBSTRING(task_code FROM 3) AS INTEGER)
+       CASE WHEN task_code ~ '^\\d+$' THEN CAST(task_code AS NUMERIC)
+            WHEN task_code ~ '^T-\\d+$' THEN CAST(SUBSTRING(task_code FROM 3) AS NUMERIC)
             ELSE 0 END
      ), 0) + 1 AS seq
      FROM tasks WHERE project_id = $1 AND task_code IS NOT NULL`,
@@ -851,10 +853,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
       )
     }
 
+    if (taskInputs.some(t=>t.imported!==undefined)) {
+      await applyImportedDetails(client,projectId,auth.value,taskInputs.map(t=>({id:t.id,imported:t.imported})))
+    }
     revisionHeaders = await planRevisionHeaders(client, projectId, req.headers)
     await client.query('COMMIT')
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
+    if (err instanceof InputError) return NextResponse.json(failure(err.message,err.status),{status:err.status})
     if (err instanceof PlanSaveConflict) return NextResponse.json(failure(err.message, 409), { status: 409 })
     const msg = err instanceof Error ? err.message : 'Unknown error'
     console.error('PUT /api/tasks error:', msg)

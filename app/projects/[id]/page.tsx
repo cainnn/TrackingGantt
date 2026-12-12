@@ -468,6 +468,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         remotePlan={livePlan.pending}
         projectId={projectId}
         readOnly={isViewOnly}
+        shared={layouts.readOnly || layouts.loading}
         isMinute={isMinute}
         colW={colW}
         onExpandAll={() => setExpandAllSignal(n => n + 1)}

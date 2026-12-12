@@ -10,9 +10,7 @@ module.exports = async function checkScheduleImports(page, originalBar) {
   const dialogs = []
   const confirmImport = async dialog => {
     dialogs.push(dialog.message())
-    if (dialog.type() === 'prompt' && dialog.message().includes('替换导入')) await dialog.accept('1')
-    else if (dialog.type() === 'confirm' && dialog.message().includes('替换导入')) await dialog.accept()
-    else await dialog.dismiss()
+    await dialog.dismiss()
   }
   const importDraft = async (title, file) => {
     dialogs.length = 0
@@ -22,11 +20,11 @@ module.exports = async function checkScheduleImports(page, originalBar) {
       .find(button => button.textContent.trim() === title), {}, title)
     const [chooser] = await Promise.all([page.waitForFileChooser(), entry.asElement().click()])
     await chooser.accept([file])
+    await require('./import-wizard-ui.cjs').applyFile(page,'replace')
     await page.waitForSelector(originalBar, {hidden: true, timeout: 30000}).catch(error => {
       throw new Error(title + ' ' + dialogs.join(' / '), {cause: error})
     })
-    assert.equal(dialogs.length, 3)
-    assert.match(dialogs[2], /导入成功/)
+    assert.deepEqual(dialogs, [],'No prompt, confirm or alert during the wizard')
     assert.ok(await page.$('[data-action=save-plan]:enabled'))
   }
   const undo = async () => {

@@ -5,8 +5,8 @@ import { saveAs } from 'file-saver'
 import type { Task, Dependency, ProjectLine, TaskCustomField, PlanBaseline } from '@/types'
 import { prepareTaskAttributeTransfer, TASK_FIELDS_SHEET } from '../taskAttributeTransfer'
 import { CUSTOM_FIELDS_SHEET, customFieldExportColumns } from '../taskCustomFields'
-import { computeTaskStatus, STATUS_META } from '@/lib/taskStatus'
-import { formatMinDuration, MIN_PER_DAY, toDateTimeStr } from '@/lib/clientTime'
+import { computeTaskStatus, STATUS_META } from '../taskStatus'
+import { formatMinDuration, MIN_PER_DAY, toDateTimeStr } from '../clientTime'
 
 import { baselineVariance, formatBaselineDuration } from '../planBaseline'
 
@@ -301,7 +301,7 @@ function filterWithHierarchy(
 }
 
 // ── Main export ────────────────────────────────────────────────────────
-export async function exportToExcel(
+export async function buildExcelFile(
   tasks: Task[],
   dependencies: Dependency[],
   projectName: string,
@@ -435,8 +435,12 @@ export async function exportToExcel(
     }
   }
 
-  // ── Save ───────────────────────────────────────────────────────────
-  const buf = await wb.xlsx.writeBuffer()
+  return wb.xlsx.writeBuffer()
+}
+
+export async function exportToExcel(...args:Parameters<typeof buildExcelFile>) {
+  const buf = await buildExcelFile(...args)
+  const projectName=args[2]
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   saveAs(blob, `${projectName || '甘特图'}_${new Date().toISOString().split('T')[0]}.xlsx`)
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
@@ -15,6 +16,8 @@ import Activity from '@/components/TeamWorkspace/Activity'
 import Overview from '@/components/TeamWorkspace/Overview'
 import {TEAM_SECTIONS,isTeamSection} from '@/lib/teamWorkspace'
 import WorkspaceShell, {type DashboardSection} from '@/components/WorkspaceShell'
+
+const ImportWizard = dynamic(() => import('@/components/ProjectImport/ImportWizard'), {ssr:false})
 
 export default function DashboardPage() {
   const dispatch = useAppDispatch()
@@ -45,6 +48,7 @@ export default function DashboardPage() {
   const [sort, setSort] = useState('recent')
   const [loadError, setLoadError] = useState('')
   const visibleProjects = projects.filter(p => p.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN') : sort === 'progress' ? (b.progress ?? 0) - (a.progress ?? 0) : b.created_at.localeCompare(a.created_at))
+  const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newProjectName, setNewProjectName] = useState('')
   const [newGranularity, setNewGranularity] = useState<'day' | 'hour'>('day')
@@ -185,20 +189,28 @@ export default function DashboardPage() {
           <UserManagement key={user.teamId} teamId={user.teamId!} teamName={user.teamName || ''} projects={projects.length} onProjects={()=>navigate('projects')} />
         ) : (
         <>
-        <div className="flex items-center justify-between mb-6">
+        {isAdministrator && importing && <ImportWizard onClose={()=>setImporting(false)} onCreated={project=>{
+          dispatch(addProject(project)); setCreating(false); router.push(`/projects/${project.id}`)
+        }}/>}
+        <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
           <div><h2 className="text-lg font-semibold text-gray-800">{isAdministrator ? '全部项目' : '我的项目'} <span className="project-count">{projects.length}</span></h2><p className="mt-1 text-sm text-gray-500">查看计划，推进任务，按状态日期跟踪项目进展。</p></div>
           {isAdministrator && (
+          <div className="flex gap-2">
+          <button type="button" className="px-4 py-2 text-sm text-blue-700 bg-white rounded border border-blue-300 hover:bg-blue-50" onClick={()=>setImporting(true)}>导入项目</button>
           <button
             onClick={() => setCreating(true)}
             className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700"
           >
             + 新建项目
-          </button>
+          </button></div>
           )}
         </div>
 
         {creating && isAdministrator && (
           <form onSubmit={handleCreate} className="mb-6 p-4 bg-white rounded-lg border border-gray-200 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2"><strong className="text-sm">创建新项目</strong>
+              <button type="button" className="text-sm text-blue-700 hover:underline" onClick={()=>setImporting(true)}>从文件导入</button>
+            </div>
             <div className="flex gap-2">
               <input
                 autoFocus

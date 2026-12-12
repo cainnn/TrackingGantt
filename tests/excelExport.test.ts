@@ -31,10 +31,10 @@ function loadExporter() {
     Blob,
     require: (name: string) => {
       if (name === 'file-saver') return { saveAs: (blob: Blob) => saved.push(blob) }
-      if (name === '@/lib/clientTime') return clientTime
+      if (name === '../clientTime') return clientTime
       if (name === '../taskCustomFields') return taskCustomFields
       if (name === '../taskAttributeTransfer') return taskAttributeTransfer
-      if (name === '@/lib/taskStatus') return taskStatus
+      if (name === '../taskStatus') return taskStatus
       if (name === '../planBaseline') return planBaseline
       return requireActual(name)
     },

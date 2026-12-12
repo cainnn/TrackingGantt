@@ -97,11 +97,17 @@ async function loginAndOpen() {
   await page.waitForFunction(() => { const form = document.querySelector('form'); return form && Object.keys(form).some(k => k.startsWith('__reactProps$')); });
   await fill('input[type="text"]', login); await fill('input[type="password"]', password);
   await click('登录');
+  await page.waitForSelector('.workspace-sidebar');
+  await click('所有项目','.workspace-sidebar');
   await page.waitForSelector(`a[href="/projects/${project.id}"]`, { visible: true });
   await page.click(`a[href="/projects/${project.id}"]`);
   await page.waitForSelector(`[data-task-cell="${task.id}"][data-col="name"]`);
 }
 async function main() {
+  assert.ok(['127.0.0.1','localhost'].includes(new URL(base).hostname),'Use a local isolated development database');
+  const viewLogin=process.env.ATTR_UI_VIEW_USER || 'view';
+  const viewPassword=process.env.ATTR_UI_VIEW_PASSWORD;
+  assert.ok(viewPassword,'Set ATTR_UI_VIEW_PASSWORD for a read-only account in this test workspace');
   token = (await api('/auth/login', 'POST', { login, password })).token;
   project = await api('/projects', 'POST', { name: `属性点击验收-${randomUUID().slice(0, 8)}`, start_date: '2026-11-01',
     status_date: null, planning_status: 'draft', time_granularity: 'day', use_template: false });
@@ -112,7 +118,7 @@ async function main() {
     start_date: '2026-11-01', end_date: '2026-11-06', duration: 7200, auto_schedule: false, assignee: '验收人员' })));
   report.taskCount = taskCount;
   report.fixture = { id: project.id, name: project.name };
-  browser = await puppeteer.launch({ headless: process.env.ATTR_UI_HEADLESS === '1',
+  browser = await puppeteer.launch({ headless: process.env.ATTR_UI_HEADLESS !== '0',
     ...(process.env.ATTR_UI_CHROME ? { executablePath: process.env.ATTR_UI_CHROME } : {}),
     args: ['--window-size=1480,1080', '--no-first-run', '--disable-default-apps'] });
   await browser.defaultBrowserContext().setDownloadBehavior({ policy: 'allow', downloadPath: output });
@@ -128,7 +134,6 @@ async function main() {
     if (expectSaveFailure && dialog.message().startsWith('保存失败：')) {
       expectedSaveFailures.push(dialog.message()); expectSaveFailure = false;
     } else if (/失败|error/i.test(dialog.message())) report.pageErrors.push(dialog.message());
-    if (dialog.message().includes('导入成功')) report.imports.push(dialog.message());
     await dialog.accept(dialog.type() === 'prompt' ? '2' : undefined);
   });
   await page.setRequestInterception(true);
@@ -139,6 +144,7 @@ async function main() {
     }
     if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && pathname !== '/api/auth/login') {
       if (!pathname.includes(project.id)) { report.pageErrors.push(`Blocked mutation outside fixture: ${pathname}`); return request.abort(); }
+      if (pathname === '/api/projects/'+project.id+'/view-preferences') return request.continue();
       report.writes.push({ method: request.method(), path: pathname });
       if (failDraftUpdate && pathname === `/api/tasks/${project.id}` && request.method() === 'PUT') {
         failDraftUpdate = false; return request.abort('internetdisconnected');
@@ -205,28 +211,30 @@ async function main() {
   });
   failDraftUpdate = true; expectSaveFailure = true;
   await click('保存', '[data-toolbar-row="progress"]');
+  await click('确认并保存');
   await until(() => expectedSaveFailures.length === 1, 'injected draft save failure');
   assert.equal(failDraftUpdate, false, 'Only the intended task update was aborted');
   await page.waitForFunction(() => !document.querySelector('[data-action="save-plan"]').disabled);
   assert.deepEqual((await persisted()).task.custom_values, {}, 'Failed write must leave database unchanged');
+  if (await page.$('[aria-label="变更审核"]')) await click('取消','[aria-label="变更审核"]');
   await openValues();
   assert.equal(await page.$eval(`${modal} input[aria-label="支出金额"]`, e => e.value), exact, 'Failed save retains local edits');
   await closeEditor();
-  pass('草稿态直接保存遇到断网时保留修改并允许重试，不弹审核窗口');
-  await click('保存', '[data-toolbar-row="progress"]'); await waitSave();
-  assert.equal(await page.evaluate(() => { window.__draftReviewObserver.disconnect(); return window.__draftReviewSeen; }), false, 'Draft save/retry must never open change review');
-  await screenshot('04-draft-direct-save');
+  pass('审核保存时遇到断网会保留修改并允许重试');
+  await click('保存', '[data-toolbar-row="progress"]'); await click('确认并保存'); await waitSave();
+  assert.equal(await page.evaluate(() => { window.__draftReviewObserver.disconnect(); return window.__draftReviewSeen; }), true, 'Saving must pass through change review');
+  await screenshot('04-confirmed-save');
   let saved = await persisted();
   const money = saved.task.custom_fields.find(f => f.name === '支出金额');
   const contract = saved.task.custom_fields.find(f => f.name === '合同编号');
   assert.deepEqual(saved.p.custom_fields, [], 'Task configuration must not create project-wide properties');
   assert.equal(saved.task.custom_values[money.id], exact); assert.equal(saved.task.custom_values[contract.id], 'HT-000123');
-  assert.equal(saved.versions.length, 0); assert.equal(saved.p.planning_status, 'draft');
+  assert.equal(saved.versions.length, 1); assert.equal(saved.p.planning_status, 'draft');
   assert.equal(saved.task.start_date, task.start_date); assert.equal(saved.task.end_date, task.end_date);
   assert.equal(saved.p.status_date, null, 'Draft saves do not require a status date');
-  pass('草稿态点击顶部保存直接入库：无审核、无原因、无需状态日期、不生成版本，金额精度正确');
+  pass('首次确认保存无需填写原因和状态日期，生成一个版本并保留金额精度');
   // Prepare the independent stable-state scenario; only this fixture is changed.
-  await api(`/projects/${project.id}`, 'PUT', { status_date: '2026-11-03' });
+  await api(`/projects/${project.id}`, 'PUT', { status_date: '2026-11-03', planning_status:'stable' });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => location.pathname === '/login' || document.querySelector('[data-task-row]'));
   if (new URL(page.url()).pathname === '/login') await loginAndOpen();
@@ -236,41 +244,48 @@ async function main() {
   assert.equal(await page.$eval(`${modal} input[aria-label="支出金额"]`, e => e.value), exact);
   await closeEditor(); pass('刷新后属性可读取；取消编辑不改动已保存金额');
 
-  // macOS native popup selections do not consume CDP arrow keys even on a
-  // plain HTML fixture. Use Puppeteer's select helper to run the real change handler.
-  await page.select('select[aria-label="计划状态"]', 'stable');
-  await page.waitForFunction(() => document.querySelector('select[aria-label="计划状态"]').value === 'stable');
-  await click('确认变更'); await click('确认并保存'); await waitSave();
+  assert.equal(await page.$('select[aria-label="计划状态"]'), null, 'Planning status is no longer an editor control');
   const versionsBefore = (await persisted()).versions.length;
-  assert.equal(versionsBefore, 1, 'Entering stable state creates the status-date snapshot');
+  assert.equal(versionsBefore,1,'Opening the dated plan never changes versions');
   await openValues(); await fill(`${modal} input[aria-label="支出金额"]`, '0'); await click('保存', modal);
-  await page.waitForSelector(modal, { hidden: true }); await click('确认变更');
+  await page.waitForSelector(modal, { hidden: true }); await page.click('[data-action=save-plan]');
   const required = await button('确认并保存', 'body', false);
-  assert.equal(await required.evaluate(e => e.disabled), true); await required.dispose();
-  await screenshot('05-stable-reason-required');
+  assert.equal(await required.evaluate(e => e.disabled), false, 'Reasons are optional for all planning states'); await required.dispose();
+  await screenshot('05-review-optional-reason');
   await fill('textarea[aria-label="任务 31 的变更原因"]', '界面验收：核对金额零值和稳定态原因');
   await click('确认并保存'); await waitSave(); saved = await persisted();
   assert.equal(saved.task.custom_values[money.id], '0.00');
   // The established application policy retains one version per status date.
   // Verify its actual snapshot, not an invented version-per-click policy.
-  assert.equal(saved.versions.length, versionsBefore);
+  assert.equal(saved.versions.length, versionsBefore+1);
   const version = await api(`/versions/${project.id}?id=${saved.versions[0].id}`);
   assert.equal(version.snapshot.tasks.find(t => t.id === task.id).custom_values[money.id], '0.00');
-  pass('稳定态要求原因；填写后保存零金额，并更新对应状态日期的版本快照');
+  pass('已有计划允许选填原因，保存零金额并创建对应状态日期的版本快照');
   await openValues(); await fill(`${modal} input[aria-label="支出金额"]`, ''); await click('保存', modal);
-  await page.waitForSelector(modal, { hidden: true }); await click('确认变更');
+  await page.waitForSelector(modal, { hidden: true }); await page.click('[data-action=save-plan]');
   await fill('textarea[aria-label="任务 31 的变更原因"]', '界面验收：清空金额，与零值区分');
   await click('确认并保存'); await waitSave();
   assert.equal((await persisted()).task.custom_values[money.id], '');
+  assert.equal((await persisted()).versions.length,versionsBefore+1,'The same status date is updated in place');
   pass('金额可明确清空，后台空值与零金额分别保存');
 
   const writesBeforeFiles = report.writes.length;
   await openValues(); await fill(`${modal} input[aria-label="支出金额"]`, '50.00'); await click('保存', modal);
   await page.waitForSelector(modal, { hidden: true });
-  for (const [label, extension] of [['Excel', '.xlsx'], ['MS Project (.mpp)', '.mpp']]) {
-    await page.click('button[title="导出"]'); await click(`导出 ${label}`);
-    await until(() => fs.readdirSync(output).some(n => n.endsWith(extension)), `download ${label}`);
-    const file = path.join(output, fs.readdirSync(output).find(n => n.endsWith(extension)));
+  // Exports are no longer toolbar actions. Generate both real files from this
+  // fixture using the production Excel writer and the licensed MPP endpoint.
+  assert.equal(await page.$('button[title="导出"]'),null);
+  const originalTasks=(await api('/tasks/'+project.id)).tasks;
+  const fileTasks=originalTasks.map(t=>t.id===task.id?{...t,custom_values:{...t.custom_values,[money.id]:'50.00'}}:t);
+  const {buildExcelFile}=require('../.test-dist/lib/client/excelExport.js');
+  const excel=await buildExcelFile(fileTasks,[],project.name,'2026-11-03');
+  const mpp=await fetch(base+'/api/mpp/build',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:JSON.stringify({name:project.name,time_granularity:'day',start_date:'2026-11-01',status_date:'2026-11-03',
+      tasks:fileTasks.map(t=>({...t,parent_task_code:null})),dependencies:[]})});
+  assert.equal(mpp.status,200);
+  for(const [name,bytes] of [['属性.xlsx',excel],['属性.mpp',await mpp.arrayBuffer()]]) {
+    const file=path.join(output,name);
+    fs.writeFileSync(file,Buffer.from(bytes));
     assert.ok(fs.statSync(file).size > 1000); report.files.push(file);
   }
   const XLSX = require('xlsx');
@@ -280,11 +295,12 @@ async function main() {
   assert.equal(row['工期(天)'], 5);
   await page.click('button[title^="撤销"]');
   for (const [i, label] of ['Excel', 'MS Project (.mpp)'].entries()) {
-    const before = report.imports.length;
-    await page.click('button[title="导入"]');
+    if(!await page.$('[data-toolbar-row=extra] button[aria-label="导入"]')) await page.click('.chart-more-tools');
+    await page.click('[data-toolbar-row=extra] button[aria-label="导入"]');
     const [chooser] = await Promise.all([page.waitForFileChooser(), click(`导入 ${label}`)]);
     await chooser.accept([report.files[i]]);
-    await until(() => report.imports.length > before, `import ${label}`);
+    await require('./import-wizard-ui.cjs').applyFile(page,'merge');
+    report.imports.push(label+' draft imported');
     await openValues();
     assert.equal(await page.$eval(`${modal} input[aria-label="支出金额"]`, e => e.value), '50.00');
     assert.equal(await page.$eval(`${modal} input[aria-label="合同编号"]`, e => e.value), 'HT-000123');
@@ -299,12 +315,22 @@ async function main() {
     await closeEditor();
   }
   assert.equal(report.writes.length, writesBeforeFiles);
-  pass('通过菜单导出 Excel/MPP 并重新导入：属性保留、Excel 工期按天、导入可撤销且未写入后台');
+  pass('实际 Excel 和 MPP 经向导合并，属性保留、Excel 工期按天、导入可撤销且未写入后台');
 
+  async function column(label,visible) {
+    await page.click('[aria-label="添加或隐藏任务列"]');
+    const control=await page.evaluateHandle(name=>[...document.querySelectorAll('.task-column-menu label')]
+      .find(l=>l.textContent.trim()===name),label);
+    assert.ok(control.asElement(),label);
+    if (await control.evaluate(l=>l.querySelector('input').checked)!==visible) await control.asElement().click();
+    await page.click('[aria-label="关闭任务显示列"]');
+  }
+  assert.deepEqual(await page.$$eval('[data-task-cell][data-col]',cells=>[...new Set(cells.map(c=>c.dataset.col))]),['name']);
+  await column('开始时间',true);
   const startCell = `[data-task-cell="${task.id}"][data-col="start"]`;
   const expectStart = value => page.waitForFunction((selector, expected) => document.querySelector(selector)?.textContent.trim() === expected, {}, startCell, value);
   const writesBeforeBar = report.writes.length;
-  await expectStart('11-01'); await click('显示全部');
+  await expectStart('26-11-01'); await click('显示全部');
   let point = await barPoint();
   await page.mouse.move(point.x, point.y); await page.mouse.down(); await waitFrames();
   // Send a real browser input event with no held button, as can happen when a
@@ -312,21 +338,21 @@ async function main() {
   const pointer = await page.createCDPSession();
   await pointer.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + point.step, y: point.y, buttons: 0 });
   await waitFrames();
-  assert.equal(await page.$eval(startCell, e => e.textContent.trim()), '11-01', 'An unpressed pointer must not move the task');
+  assert.equal(await page.$eval(startCell, e => e.textContent.trim()), '26-11-01', 'An unpressed pointer must not move the task');
   await page.mouse.up(); await pointer.detach(); await waitFrames();
   assert.equal(await page.$eval('button[title^="撤销"]', e => e.disabled), true, 'Hover must not create an undo step');
 
   point = await barPoint();
   await page.mouse.move(point.x, point.y); await page.mouse.down(); await waitFrames();
-  await page.mouse.move(point.x + point.step, point.y, { steps: 5 }); await expectStart('11-02');
+  await page.mouse.move(point.x + point.step, point.y, { steps: 5 }); await expectStart('26-11-02');
   await page.mouse.up(); await waitFrames();
-  await page.click('button[title^="撤销"]'); await expectStart('11-01');
+  await page.click('button[title^="撤销"]'); await expectStart('26-11-01');
   for (let i = 0; i < 3; i++) {
     await click('显示全部'); point = await barPoint();
     await page.mouse.click(point.x, point.y, { count: 2, delay: 60 });
     await page.waitForSelector(modal, { visible: true });
     assert.equal((await page.$$(modal)).length, 1);
-    await button('编辑属性', modal); await closeEditor(); await expectStart('11-01');
+    await button('编辑属性', modal); await closeEditor(); await expectStart('26-11-01');
   }
   assert.equal(report.writes.length, writesBeforeBar);
   assert.equal((await persisted()).task.start_date.slice(0, 10), '2026-11-01');
@@ -347,36 +373,55 @@ async function main() {
 
   const settings = '[role="dialog"][aria-label="显示设置"]';
   const writesBeforeSettings = report.writes.length;
+  if (!await page.$('[data-toolbar-row=extra]')) await page.click('.chart-more-tools');
   await click('清除选择'); await screenshot('07-toolbar');
   assert.equal(await page.$eval('[data-toolbar-row="tasks"]', e => e.textContent.includes('已选 0')), false);
   await click('任务操作');
   assert.equal(await page.$eval('[role="menu"] button', e => e.disabled), true);
   await page.keyboard.press('Escape'); await page.waitForSelector('[role="menu"]', { hidden: true });
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '任务操作');
-  await fill('input[placeholder="搜索任务..."]', '采购');
-  await click('显示设置'); await click('显示内容', settings);
-  const toggleAssignee = async () => {
-    const label = await page.evaluateHandle(selector => [...document.querySelectorAll(`${selector} label`)].find(e => e.textContent.trim() === '责任人'), settings);
-    assert.ok(label.asElement()); await label.asElement().click(); await label.dispose();
-  };
-  await toggleAssignee(); await click('常用布局', settings); await click('保存当前布局', settings);
-  await fill('input[aria-label="布局名称"]', '采购跟踪'); await click('保存布局', settings);
-  const layouts = await page.evaluate(id => JSON.parse(localStorage.getItem(`gantt-saved-views-v1-${id}`)), project.id);
-  assert.equal(layouts[0].search, '采购'); assert.equal(layouts[0].columns.includes('assignee'), false); assert.equal('tasks' in layouts[0], false);
-  assert.equal((await page.$$('[role="dialog"]')).length, 1, 'Saving a layout must not stack dialogs');
+  async function filterTasks(query) {
+    await page.click('[aria-controls="workspace-filter-panel"]');
+    await fill('input[aria-label="筛选任务名称"]',query);
+    await click('完成','#workspace-filter-panel');
+    await page.waitForSelector('#workspace-filter-panel',{hidden:true});
+  }
+  await filterTasks('采购');
+  await column('分配',true);
+  await page.waitForSelector('[data-col="assigned"]');
+  await column('分配',false);
+  await click('显示设置'); await click('常用布局',settings); await click('另存为常用布局',settings);
+  await fill('input[aria-label="布局名称"]','采购跟踪');
+  const preferencePath='/projects/'+project.id+'/view-preferences';
+  const preferenceWrite=()=>page.waitForResponse(r=>r.url().endsWith(preferencePath)&&r.request().method()==='PUT');
+  const [stored]=await Promise.all([preferenceWrite(),click('保存布局',settings)]);
+  assert.ok(stored.ok());
+  const layouts=(await api(preferencePath)).views;
+  assert.equal(layouts[0].search,'采购');
+  assert.ok(!layouts[0].columns.includes('assigned') && layouts[0].columns.includes('start'));
+  assert.equal('tasks' in layouts[0],false);
+  assert.equal((await page.$$('[role="dialog"]')).length,1,'Saving a layout must not stack dialogs');
   await screenshot('08-layout-settings'); await page.keyboard.press('Escape');
-  await fill('input[placeholder="搜索任务..."]', '');
-  await click('显示设置'); await click('显示内容', settings); await toggleAssignee(); await click('常用布局', settings);
-  await page.select('select[aria-label="已保存布局"]', layouts[0].id);
-  await page.waitForFunction(() => document.querySelector('input[placeholder="搜索任务..."]').value === '采购');
-  assert.equal(await page.$(`[data-task-cell="${task.id}"][data-col="assignee"]`), null);
-  await page.keyboard.press('Escape'); await fill('input[placeholder="搜索任务..."]', '');
-  await page.setViewport({ width: 1024, height: 800 }); await click('显示设置'); await click('显示内容', settings); await toggleAssignee();
-  assert.equal(await page.$eval(settings, e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }), true);
-  await screenshot('09-narrow-settings'); await page.keyboard.press('Escape'); await page.setViewport({ width: 1440, height: 1000 });
+  await filterTasks(''); await column('分配',true);
+  await click('显示设置'); await click('常用布局',settings);
+  await page.select('select[aria-label="已保存布局"]',layouts[0].id);
+  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.innerText==='应用布局' && !b.disabled));
+  const [restored]=await Promise.all([preferenceWrite(),click('应用布局',settings)]);
+  assert.ok(restored.ok());
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-task-cell][data-col="assigned"]',{hidden:true});
+  await page.click('[aria-controls="workspace-filter-panel"]');
+  await page.waitForFunction(()=>document.querySelector('input[aria-label="筛选任务名称"]')?.value==='采购');
+  await click('完成','#workspace-filter-panel');
+  await filterTasks('');
+  await page.setViewport({width:1024,height:800});
+  await click('显示设置'); await click('显示内容',settings);
+  assert.ok(await page.$eval(settings,e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}));
+  await screenshot('09-narrow-settings'); await page.keyboard.press('Escape'); await page.setViewport({width:1440,height:1000});
+  await column('前置',true); await column('后继',true);
   assert.equal(report.writes.length, writesBeforeSettings);
   assert.equal(await page.$eval('button[title^="撤销"]', e => e.disabled), true);
-  pass('任务操作按选中状态启用；显示设置统一管理列和布局，保存/恢复不改任务；1024 宽度无弹层越界');
+  pass('任务操作按选中状态启用；加号管理列、显示设置管理布局，保存/恢复不改任务；1024 宽度无弹层越界');
 
   await click('任务操作');
   assert.equal(await page.$eval('[role="menu"]', e => /批量填报属性|属性配置/.test(e.textContent)), false);
@@ -407,7 +452,7 @@ async function main() {
       await click('后续', modal); await fill(`${modal} input[aria-label="后续任务编号"]`, '2'); await page.keyboard.press('Enter');
       await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('循环依赖'), {}, modal);
     }
-    await closeEditor(); await page.click('button[title^="撤销"]'); await expectStart('11-01');
+    await closeEditor(); await page.click('button[title^="撤销"]'); await expectStart('26-11-01');
     assert.equal(await page.$eval('button[title^="撤销"]', e => e.disabled), true);
   }
   for (const [col, direction] of [['pred', '前置'], ['succ', '后续']]) {
@@ -417,7 +462,7 @@ async function main() {
     await page.waitForSelector(`${popup} [role="option"][aria-selected="true"]`);
     await fill(input, '2'); await page.keyboard.press('Enter');
     await page.waitForFunction(selector => document.querySelectorAll(`${selector} [role="option"][aria-selected="true"]`).length === 0, {}, popup);
-    await page.keyboard.press('Escape'); await page.click('button[title^="撤销"]'); await page.click('button[title^="撤销"]'); await expectStart('11-01');
+    await page.keyboard.press('Escape'); await page.click('button[title^="撤销"]'); await page.click('button[title^="撤销"]'); await expectStart('26-11-01');
   }
   assert.equal(report.writes.length, writesBeforeSettings);
   assert.equal((await api(`/tasks/${project.id}`)).dependencies.length, 0);
@@ -425,33 +470,84 @@ async function main() {
   pass('编辑窗口及前置/后续单元格均可输入列表编号回车关联；无效编号和循环被拦截；选择列表最多 30 项且全部可撤销');
   const writesBeforeHistory = report.writes.length;
   const latest = (await persisted()).versions[0];
-  await click('查看历史');
-  const versionButton = await page.evaluateHandle(label => [...document.querySelectorAll('button')].find(b => b.getClientRects().length && b.querySelector('span.font-medium')?.textContent.trim() === label), latest.name || latest.status_date.slice(0, 10));
-  assert.ok(versionButton.asElement()); await versionButton.asElement().click({ delay: 60 }); await versionButton.dispose();
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '退出查看'));
-  await button('退出查看'); await page.click(`[data-task-cell="${task.id}"][data-col="name"]`);
-  await click('任务操作'); await click('查看任务属性');
-  const readOnlyAttributes = '[role="dialog"][aria-label="任务属性"]';
-  await page.waitForSelector(readOnlyAttributes);
-  assert.ok(await page.$eval(readOnlyAttributes, e => e.textContent.includes('HT-000123') && e.textContent.includes('只读')));
-  assert.equal((await page.$$(`${readOnlyAttributes} input, ${readOnlyAttributes} select`)).length, 0);
-  await screenshot('12-history-attributes'); await page.keyboard.press('Escape'); await click('退出查看');
-  assert.equal(report.writes.length, writesBeforeHistory);
-  assert.deepEqual(report.pageErrors, []);
-  pass('历史版本可按任务查看自定义属性，只读查看不产生后台写入');
-  const beforeDraft = await persisted();
-  await page.select('select[aria-label="计划状态"]', 'draft');
+  assert.equal(await page.$('button[title="查看历史"]'),null);
+  const snapshot=(await api('/versions/'+project.id+'?id='+latest.id)).snapshot;
+  assert.equal(snapshot.tasks.find(t=>t.id===task.id).custom_values[contract.id],'HT-000123');
+  // The toolbar history entry was retired. Check the actual snapshot above and
+  // Use a real viewer to test read-only attributes. A temporary share link
+  // allows plan edits, but has no access to team resources or file imports.
+  async function checkNoImport(tab) {
+    await tab.waitForSelector('[data-task-row]');
+    await tab.click('button[aria-label="更多工具"]');
+    await tab.waitForSelector('[data-toolbar-row="extra"]');
+    assert.equal(await tab.$('.pi-modal, [aria-label="导入"], input[type="file"][accept*=".mpp"]'),null);
+    await tab.keyboard.press('Escape');
+  }
+  const share=await api('/share-links','POST',{projectId:project.id});
+  const shared=await browser.createBrowserContext();
+  try {
+    const tab=await shared.newPage();
+    await tab.setViewport({width:1440,height:1000});
+    await tab.goto(base+'/share/'+share.code,{waitUntil:'networkidle2'});
+    await checkNoImport(tab);
+    const session=await api('/share-links/'+share.code);
+    assert.equal((await fetch(base+'/api/projects/import?project='+project.id,{headers:{Authorization:'Bearer '+session.token}})).status,403);
+  }finally{await shared.close()}
+  const context=await browser.createBrowserContext();
+  try {
+    const guest=await context.newPage();
+    await guest.setViewport({width:1440,height:1000});
+    await guest.goto(base+'/login',{waitUntil:'networkidle2'});
+    await guest.waitForSelector('form input[type="text"]',{visible:true});
+    await guest.type('input[type="text"]',viewLogin);
+    await guest.type('input[type="password"]',viewPassword);
+    const [loggedIn]=await Promise.all([guest.waitForResponse(r=>r.url().endsWith('/api/auth/login')),guest.click('button[type="submit"]')]);
+    const viewer=(await loggedIn.json()).value?.user;
+    assert.equal(viewer?.role,'view');
+    await api('/team-directory','POST',{action:'grant',project:project.id,members:[viewer.id],access:'view'});
+    await guest.waitForSelector('.workspace-sidebar');
+    const guestWrites=[];
+    guest.on('request',r=>{if(r.method()!=='GET'&&r.url().includes('/api/')) guestWrites.push(r.method())});
+    await guest.goto(base+'/projects/'+project.id,{waitUntil:'networkidle2'});
+    await checkNoImport(guest);
+    await guest.waitForSelector('.project-plan-badge');
+    const menu=await guest.waitForSelector('[data-task-row="'+task.id+'"] .task-row-menu-trigger',{visible:true});
+    await menu.click();
+    const view=await guest.waitForSelector('[role="menuitem"]',{visible:true,timeout:8000});
+    assert.equal(await view.evaluate(item=>item.textContent.trim()),'查看任务属性');
+    await view.click();
+    const readOnlyAttributes='[role="dialog"][aria-label="任务属性"]';
+    await guest.waitForSelector(readOnlyAttributes);
+    assert.ok(await guest.$eval(readOnlyAttributes,e=>e.textContent.includes('HT-000123') && e.textContent.includes('只读')));
+    assert.equal((await guest.$$(readOnlyAttributes+' input, '+readOnlyAttributes+' select')).length,0);
+    assert.equal(await guest.$('.pi-modal, [aria-label="导入"]'),null);
+    await guest.screenshot({path:path.join(output,'12-guest-attributes.png')});
+    await guest.keyboard.press('Escape');
+    assert.deepEqual(guestWrites,[]);
+  }catch(error){
+    for (const tab of await context.pages()) await tab.screenshot({path:path.join(output,'guest-failure.png')}).catch(()=>{});
+    throw error;
+  }finally{await context.close()}
+  assert.equal(report.writes.length,writesBeforeHistory);
+  assert.deepEqual(report.pageErrors,[]);
+  pass('快照保留任务属性，只读成员只能查看任务属性，分享访客和只读成员都不能导入');
+  const beforeDraft=await persisted();
+  await api('/projects/'+project.id,'PUT',{planning_status:'draft'});
+  await page.reload({waitUntil:'networkidle2'});
+  await page.waitForSelector('[data-task-row]');
   await openValues(); await fill(`${modal} input[aria-label="支出金额"]`, '77'); await click('保存', modal);
-  await page.waitForSelector(modal, { hidden: true }); await click('保存', '[data-toolbar-row="progress"]'); await waitSave();
+  await page.waitForSelector(modal, { hidden: true }); await click('保存', '[data-toolbar-row="progress"]'); await click('确认并保存'); await waitSave();
   const afterDraft = await persisted();
   assert.equal(afterDraft.p.planning_status, 'draft'); assert.equal(afterDraft.task.custom_values[money.id], '77.00');
-  assert.deepEqual(afterDraft.versions, beforeDraft.versions, 'Switching back to draft retains history without updating versions');
+  assert.deepEqual(afterDraft.versions.map(v=>v.id),beforeDraft.versions.map(v=>v.id),'Retain history and update the same dated version');
+  const finalSnapshot=await api('/versions/'+project.id+'?id='+latest.id);
+  assert.equal(finalSnapshot.snapshot.tasks.find(t=>t.id===task.id).custom_values[money.id],'77.00');
   const lifecycle = await api(`/tasks/${project.id}/${task.id}`);
   const lastAmount = lifecycle.lifecycle.find(e => e.field_name === `custom:${money.id}`);
   assert.ok(lastAmount); assert.ok(!lastAmount.reason, 'Draft direct saves must not reuse old stable-review reasons');
   assert.equal(await page.$('[role="dialog"][aria-label="变更审核"]'), null);
   assert.deepEqual(report.pageErrors, []);
-  pass('切回草稿态后直接保存，保留已有版本且不沿用上次稳定态审核原因');
+  pass('不同历史计划状态都能通过确认保存，保留已有版本且不沿用上次审核原因');
   report.expectedSaveFailures = expectedSaveFailures;
   report.trustedClicks = await page.evaluate(() => window.__trustedClicks);
   report.passed = true;

@@ -5,9 +5,9 @@ const base = process.env.CUSTOM_FIELDS_TEST_URL || process.argv[2] || 'http://12
 const projects = [];
 let token;
 let requests = 0;
-async function api(path, method = 'GET', body, expected = 200, overrideToken = token) {
+async function api(path, method = 'GET', body, expected = 200, overrideToken = token, extraHeaders = {}) {
   const r = await fetch(`${base}/api${path}`, { method, headers: { 'Content-Type': 'application/json',
-    ...(overrideToken ? { Authorization: `Bearer ${overrideToken}` } : {}), 'x-gantt-confirmed-save': '1' },
+    ...(overrideToken ? { Authorization: `Bearer ${overrideToken}` } : {}), 'x-gantt-confirmed-save': '1', ...extraHeaders },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(30000) });
   const d = await r.json(); requests++;
   assert.equal(r.status, expected, `${method} ${path}: ${JSON.stringify(d)}`);
@@ -54,7 +54,13 @@ async function main() {
   await api(`/tasks/${p.id}`, 'PUT', [{ id: t.id, custom_values: { [money.id]: '1.001' } }], 400);
   await api(`/tasks/${p.id}`, 'PUT', [{ id: t.id, custom_values: { [choice.id]: '不存在' } }], 400);
   assert.equal((await api(`/versions/${p.id}?list=1`)).length, 0, 'draft does not create versions');
-  await api(`/versions/${p.id}`, 'POST', { use_database_snapshot: true }, 409);
+  // Explicit confirmation creates snapshots regardless of the legacy planning status.
+  // A stale plan revision must still block the write, including its task attributes.
+  await api(`/versions/${p.id}`, 'POST', { use_database_snapshot: true }, 409, token, {'x-gantt-plan-revision':'stale'});
+  assert.equal((await api(`/versions/${p.id}?list=1`)).length,0);
+  const confirmed = await api(`/versions/${p.id}`, 'POST', {use_database_snapshot:true,include_snapshot:true}, 201);
+  assert.deepEqual(confirmed.snapshot.custom_fields,fields);
+  assert.equal(confirmed.snapshot.tasks.find(row=>row.id===t.id).custom_values[money.id],'');
   await api(`/projects/${p.id}`, 'PUT', { planning_status: 'stable', status_date: '2026-11-07' });
   await api(`/tasks/${p.id}`, 'PUT', [{ id: t.id, custom_values: { [money.id]: '123.45', [longField.id]: '历史任务的长名称属性' }, _reason: '补录实际支出' }]);
   const v1 = await api(`/versions/${p.id}`, 'POST', { use_database_snapshot: true, include_snapshot: true, status_date: '2026-11-02', reasons: { '1': '补录实际支出' } }, 201);
@@ -83,6 +89,8 @@ async function main() {
   assert.equal((await api(`/tasks/${p.id}`)).tasks.find(x => x.id === t.id).custom_values[money.id], '222.22', 'legacy snapshots without values preserve existing data');
   const viewToken = (await api('/auth/login', 'POST', { login: 'view', password: 'view123' })).token;
   await api(`/projects/${p.id}`, 'PUT', { custom_fields: [] }, 403, viewToken);
+  await api(`/projects/import?project=${p.id}`, 'GET', undefined, 403, viewToken);
+  await api('/projects/import', 'POST', {}, 403, viewToken);
   await api(`/tasks/${p.id}`, 'PUT', [{ id: t.id, custom_values: {} }], 403, viewToken);
   // Legacy direct import remains supported, including definitions from another
   // workbook/project with different field IDs. Old files preserve values.
@@ -102,7 +110,10 @@ async function main() {
   assert.equal((await api(`/tasks/${q.id}`)).tasks[0].custom_values[money.id], '999999999999999999.99', 'invalid import must not clear old data');
   imported = await api(`/import/${q.id}`, 'POST', { mode: 'merge', tasks: [{ ...importedTask, custom_values: { [money.id]: '' } }], dependencies: [] });
   assert.deepEqual(imported.tasks[0].custom_values, { [money.id]: '', [text.id]: '合同原值' });
-  assert.equal((await api(`/versions/${q.id}?list=1`)).length, 0, 'draft import does not create versions');
+  const versions = await api(`/versions/${q.id}?list=1`);
+  assert.equal(versions.length,4,'the four committed legacy imports each create a version, the rejected one does not');
+  const latest = await api(`/versions/${q.id}?id=${versions[0].id}`);
+  assert.deepEqual(latest.snapshot.tasks[0].custom_values,imported.tasks[0].custom_values);
   // Current UI owns both definitions and values on individual tasks.
   const owned = await create(), target = await create();
   const amount = { id: randomUUID(), name: '自行设置', type: 'money', unit: '元' };

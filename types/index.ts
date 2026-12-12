@@ -56,6 +56,8 @@ export interface Project {
 }
 
 export interface Task {
+  /** Transient workflow and resource matches, applied only by a confirmed save. */
+  imported?: import('../lib/importPlan').ImportDetails
   /** Draft creation hint, committed to project_workspace when this task is inserted. */
   initialPriority?: import('../lib/projectWorkspace').TaskPriority
   initialStage?: import('../lib/projectWorkspace').BoardStage

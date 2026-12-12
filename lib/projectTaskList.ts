@@ -14,7 +14,7 @@ export const DEFAULT_LIST_COLUMNS = ['assigned', 'start', 'stage', 'budget']
 export type ListGroup = 'stage' | 'assigned' | 'type'
 export type ListSort = 'order' | 'name' | 'end' | 'progress'
 export function listAssignees(task: Task, meta?: TaskMeta) {
-  return [...new Set([...assignedNames(task, meta), ...(meta?.virtualNames ?? [])])].sort((a,b) => a.localeCompare(b,'zh-CN'))
+  return assignedNames(task, meta).sort((a,b) => a.localeCompare(b,'zh-CN'))
 }
 
 // Each task belongs to one assignment group, including tasks shared by multiple people.

@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getAuthUser, requireWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { importMpp } from '@/lib/asposeTasksRunner'
+import { MAX_IMPORT_FILE } from '@/lib/importPlan'
 
-/** 上传 .mpp 文件上限：20MB */
-const MAX_MPP_SIZE = 20 * 1024 * 1024
+const COMPOUND_HEADER = Buffer.from('d0cf11e0a1b11ae1', 'hex')
 
 export async function POST(req: NextRequest) {
   const auth = await getAuthUser(req)
@@ -25,11 +25,14 @@ export async function POST(req: NextRequest) {
   if (file.size === 0) {
     return NextResponse.json(failure('文件为空', 400), { status: 400 })
   }
-  if (file.size > MAX_MPP_SIZE) {
-    return NextResponse.json(failure(`文件过大（>${MAX_MPP_SIZE / 1024 / 1024}MB）`, 400), { status: 400 })
+  if (file.size > MAX_IMPORT_FILE) {
+    return NextResponse.json(failure(`文件过大（>${MAX_IMPORT_FILE / 1024 / 1024}MB）`, 400), { status: 400 })
   }
 
   const buf = Buffer.from(await file.arrayBuffer())
+  if (!/\.mpp$/i.test(file.name) || !buf.subarray(0, COMPOUND_HEADER.length).equals(COMPOUND_HEADER)) {
+    return NextResponse.json(failure('请选择有效的 MS Project .mpp 文件', 400), { status: 400 })
+  }
   try {
     const parsed = await importMpp(buf)
     return NextResponse.json(success(parsed))

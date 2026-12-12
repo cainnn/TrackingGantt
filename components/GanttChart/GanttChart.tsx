@@ -264,7 +264,7 @@ export default function GanttChart({
   discardSignal = 0,
   timelineRequest, onColWChange, viewRestore, onCaptureReady,
 }: Props) {
-  const assignedLabel=useCallback((task:Task)=>[...assignedNames(task, assignmentMeta?.[task.id]),...(assignmentMeta?.[task.id]?.virtualNames??[])].join('、'),[assignmentMeta])
+  const assignedLabel=useCallback((task:Task)=>task.imported?.assignments ? task.assignee ?? '' : assignedNames(task, assignmentMeta?.[task.id]).join('、'),[assignmentMeta])
   const dispatch    = useAppDispatch()
   const realTasks   = useAppSelector(s => s.tasks.tasks)
   const realDeps    = useAppSelector(s => s.tasks.dependencies)

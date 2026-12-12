@@ -19,6 +19,7 @@ const TASK_FIELDS = [
 const DEP_FIELDS = ['type', 'lag', 'active'] as const
 
 function taskFieldsEqual(a: Task, b: Task): boolean {
+  if (a.imported !== b.imported && JSON.stringify(a.imported) !== JSON.stringify(b.imported)) return false
   if (!customValuesEqual(a.custom_values, b.custom_values) || !customFieldsEqual(a.custom_fields, b.custom_fields)) return false
   for (const f of TASK_FIELDS) {
     let av = a[f] as unknown

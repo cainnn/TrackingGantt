@@ -1,5 +1,7 @@
 'use client'
 
+import dynamic from 'next/dynamic'
+import { toast } from 'sonner'
 import { TIMELINE_ZOOM, timelineScale } from '@/lib/workspaceFilters'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react'
 import { createPortal } from 'react-dom'
@@ -13,7 +15,7 @@ import {
   markDirty, clearComparison, clearDiffFilter,
 } from '@/store/slices/tasksSlice'
 import { setStatusDate } from '@/store/slices/projectSlice'
-import { customFieldsEqual, CUSTOM_FIELD_TYPES, mergeTaskAttributes, taskCustomFields } from '@/lib/taskCustomFields'
+import { customFieldsEqual, CUSTOM_FIELD_TYPES, taskCustomFields } from '@/lib/taskCustomFields'
 import GanttDisplaySettings from './GanttDisplaySettings'
 import TaskDateFilterControls from './TaskDateFilterControls'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
@@ -38,7 +40,8 @@ import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
 import { addMinutesStr, toDateTimeStr } from '@/lib/clientTime'
 import { scheduleDurationMinutes } from '@/lib/clientTaskEdit'
 import YmdDateInput from '@/components/YmdDateInput'
-import { parseExcelFile, validateImportData, type ImportTask, type ImportDep, type ImportProjectLine } from '@/lib/client/excelImport'
+import { buildImportDraft } from '@/lib/client/importDraft'
+import type { ParseResult } from '@/lib/importPlan'
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
 import type { IndicatorsConfig } from './GanttChart'
 import TaskBaselineSummary from './TaskBaselineSummary'
@@ -56,6 +59,8 @@ import type { Dependency } from '@/types'
 import { taskBranchIds } from '@/lib/taskTree'
 
 // ── Flat tree order ───────────────────────────────────────────────────────
+const ImportWizard = dynamic(() => import('@/components/ProjectImport/ImportWizard'), {ssr:false})
+
 function getFlatOrder(tasks: Task[]): Task[] {
   const kids: Record<string, Task[]> = {}
   tasks.forEach(t => {
@@ -170,6 +175,7 @@ interface GanttToolbarProps {
   filterControls?: React.ReactNode
   onZoomChange: (width: number) => void
   readOnly?: boolean
+  shared?: boolean
   isMinute?: boolean  // 项目精度：true=分钟级，false=天级
   colW: number
   onExpandAll: () => void
@@ -203,6 +209,7 @@ export default function GanttToolbar({
   projectId,
   initialBaseline,
   readOnly,
+  shared,
   isMinute = false,
   displayStatusDate, filterControls, onZoomChange, secondaryView, onNewStagesSaved,
   colW,
@@ -570,196 +577,33 @@ export default function GanttToolbar({
     }
   }, [projectId])
 
-  // ── Import (Excel + MPP 共用流程) ─────────────────────────────────────
   const fileInputRef = useRef<HTMLInputElement>(null)
   const mppFileInputRef = useRef<HTMLInputElement>(null)
-  const [importing, setImporting] = useState(false)
-
-  const applyParsedImport = useCallback(async (
-    parsed: { tasks: ImportTask[]; dependencies: ImportDep[]; statusDate?: string | null; projectLines?: ImportProjectLine[]; customFields?: TaskCustomField[] },
-    sourceLabel: string,
-  ) => {
-      if (parsed.tasks.length === 0) { alert(`${sourceLabel} 中没有找到有效任务数据`); return }
-
-      // ── 客户端数据校验：阻止会导致渲染崩溃的数据 ──
-      const validationErrors = validateImportData(parsed.tasks, parsed.dependencies)
-      if (validationErrors.length > 0) {
-        const msgs = validationErrors.map(e => `• ${e.message}`)
-        alert(`导入数据校验失败，请修正 ${sourceLabel} 后重试：\n\n${msgs.join('\n')}`)
-        return
-      }
-
-      // Let user choose import mode
-      const choice = prompt(
-        `解析到 ${parsed.tasks.length} 个任务和 ${parsed.dependencies.length} 个依赖关系。\n` +
-        (parsed.customFields?.length ? `任务属性：${parsed.customFields.map(f => `${f.name}（${CUSTOM_FIELD_TYPES[f.type]}${f.unit ? `，${f.unit}` : ''}）`).join('、')}。\n` : '') + '\n' +
-        `请选择导入模式：\n` +
-        `  1 = 替换导入（删除所有现有数据，用 ${sourceLabel} 数据替换）\n` +
-        `  2 = 合并导入（保留现有数据，更新已有任务，新增新任务）\n\n` +
-        `输入 1 或 2：`,
-        '2'
-      )
-      if (!choice || (choice !== '1' && choice !== '2')) return
-
-      const mode = choice === '1' ? 'replace' : 'merge'
-      if (mode === 'replace') {
-        const ok = confirm('⚠️ 替换导入将替换当前未保存的修改，可以撤销；通过顶部保存操作后才会写入数据库。\n\n确认继续？')
-        if (!ok) return
-      }
-
-      setImporting(true)
-      const safeDateRe = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/
-      const safeTasks = parsed.tasks.map((t: ImportTask) => ({
-        ...t,
-        start_date: typeof t.start_date === 'string' && safeDateRe.test(t.start_date) ? t.start_date : null,
-        end_date: typeof t.end_date === 'string' && safeDateRe.test(t.end_date) ? t.end_date : null,
-      }))
-
-      // 客户端构建任务/依赖（保存版本时统一落库）
-      const codeToId = new Map<string, string>()
-      const baseOrder = mode === 'merge' ? tasks.reduce((m, t) => Math.max(m, t.order_index), -1) + 1 : 0
-
-      // 合并模式下，先按 task_code 匹配现有任务（用于覆盖更新而非新建）
-      const existingByCode = new Map<string, Task>()
-      if (mode === 'merge') for (const t of tasks) existingByCode.set(t.task_code, t)
-
-      // 第一遍：分配 ID
-      for (const it of safeTasks) {
-        const existing = existingByCode.get(it.task_code)
-        if (existing) codeToId.set(it.task_code, existing.id)
-        else codeToId.set(it.task_code, uuid())
-      }
-
-      const attributePrevious = new Map(tasks.map(t => [t.task_code, t]))
-      const importedTasks: Task[] = safeTasks.map((it, i) => {
-        const id = codeToId.get(it.task_code)!
-        const parent = it.parent_task_code ? codeToId.get(it.parent_task_code) ?? null : null
-        const existing = existingByCode.get(it.task_code)
-        return {
-          id, project_id: projectId, task_code: it.task_code,
-          name: it.name,
-          parent_id: parent,
-          assignee: it.assignee,
-          start_date: it.start_date, end_date: it.end_date,
-          duration: it.duration ?? 0, duration_unit: 'minute',
-          percent_done: it.percent_done ?? 0,
-          is_milestone: it.is_milestone,
-          note: it.note,
-          ...mergeTaskAttributes(it, attributePrevious.get(it.task_code), parsed.customFields ?? currentProject?.custom_fields ?? []),
-          order_index: existing?.order_index ?? (baseOrder + i),
-          auto_schedule: it.auto_schedule,
-          constraint_type: it.constraint_type ?? 'asap',
-          constraint_date: it.constraint_date ?? null,
-          status: it.status ?? null,
-          rollup: it.rollup ?? false,
-          inactive: it.inactive ?? false,
-          project_boundary: it.project_boundary ?? 'ask',
-          baseline_end_date: it.baseline_end_date ?? null,
-          original_start_date: null,
-          original_end_date: null,
-          deadline: it.deadline ?? null,
-          is_deleted: false,
-          deleted_at: null,
-          created_at: existing?.created_at ?? new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }
-      })
-
-      const importedDeps: Dependency[] = []
-      for (const d of parsed.dependencies as ImportDep[]) {
-        const fromId = codeToId.get(d.from_task_code)
-        const toId = codeToId.get(d.to_task_code)
-        if (!fromId || !toId) continue
-        importedDeps.push({
-          id: uuid(),
-          project_id: projectId,
-          from_task_id: fromId,
-          to_task_id: toId,
-          type: d.type, lag: d.lag,
-          active: d.active ?? true,
-        })
-      }
-
-      let nextTasks: Task[]
-      let nextDeps: Dependency[]
-      if (mode === 'replace') {
-        nextTasks = importedTasks
-        nextDeps = importedDeps
-      } else {
-        // merge：保留未在 Excel 中出现的现有任务
-        const importedIds = new Set(importedTasks.map(t => t.id))
-        const keptTasks = tasks.filter(t => !importedIds.has(t.id))
-        nextTasks = [...keptTasks, ...importedTasks]
-        nextDeps = [...dependencies, ...importedDeps]
-      }
-
-      dispatch(labelDraftStep(`${sourceLabel} ${mode === 'replace' ? '替换' : '合并'}导入`))
-      dispatch(setTasks({ tasks: nextTasks, dependencies: nextDeps }))
-      dispatch(markDirty(nextTasks.map(t => t.id)))
-
-      if (parsed.statusDate) {
-        dispatch(setStatusDate({ projectId, statusDate: parsed.statusDate }))
-      }
-      if (parsed.projectLines) {
-        const lines = parsed.projectLines.map((l: ImportProjectLine) => ({
-          id: uuid(),
-          project_id: projectId,
-          name: l.name,
-          line_date: l.line_date,
-          color: l.color,
-          visible: l.visible,
-        }))
-        dispatch(setProjectLines(lines))
-      }
-      alert(`导入成功！${nextTasks.length} 个任务、${nextDeps.length} 条依赖已加载到本地，点击顶部“保存”并确认后入库。`)
-  }, [dispatch, projectId, tasks, dependencies, currentProject?.custom_fields])
-
-  const handleImport = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    e.target.value = ''
-    setImporting(true)
-    try {
-      const parsed = await parseExcelFile(file, { isMinute, customFields: currentProject?.custom_fields })
-      await applyParsedImport(parsed, 'Excel')
-    } catch (err) {
-      alert(`解析 Excel 文件失败：${err instanceof Error ? err.message : '未知错误'}`)
-    } finally {
-      setImporting(false)
-    }
-  }, [applyParsedImport, isMinute, currentProject?.custom_fields])
-
-  const handleImportMpp = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    e.target.value = ''
-    setImporting(true)
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      const r = await authFetch('/api/mpp/parse', { method: 'POST', body: fd })
-      const d = await r.json()
-      if (!d.ok) throw new Error(d.error || `HTTP ${r.status}`)
-      const v = d.value as {
-        tasks: ImportTask[]
-        dependencies: ImportDep[]
-        status_date: string | null
-        project_lines?: ImportProjectLine[]
-        custom_fields?: TaskCustomField[]
-      }
-      await applyParsedImport({
-        tasks: v.tasks,
-        dependencies: v.dependencies,
-        statusDate: v.status_date,
-        projectLines: v.project_lines,
-        customFields: v.custom_fields,
-      }, 'MS Project')
-    } catch (err) {
-      alert(`导入 MS Project 文件失败：${err instanceof Error ? err.message : '未知错误'}`)
-    } finally {
-      setImporting(false)
-    }
-  }, [applyParsedImport])
+  const [importRequest, setImportRequest] = useState<{file?:File} | null>(null)
+  const selectableFields = useMemo(() => {
+    if (!importRequest) return []
+    const values = new Map<string,TaskCustomField>()
+    for (const t of tasks) for (const f of taskCustomFields(t,currentProject?.custom_fields)) values.set(f.id,f)
+    for (const f of currentProject?.custom_fields ?? []) values.set(f.id,f)
+    return [...values.values()]
+  },[importRequest,tasks,currentProject?.custom_fields])
+  const openFile = (e:React.ChangeEvent<HTMLInputElement>) => {
+    const file=e.target.files?.[0]
+    e.target.value=''
+    if (file) setImportRequest({file})
+  }
+  function applyParsedImport(parsed:ParseResult, mode:'merge'|'replace', source:string, mapped?:string[]) {
+    if (!currentProject || currentProject.id!==projectId || readOnly || shared || viewSnapshot) throw new Error('当前会话不能导入项目')
+    const next=buildImportDraft(currentProject,tasks,dependencies,parsed,mode,mapped)
+    dispatch(labelDraftStep(source + (mode==='merge' ? ' 合并导入' : ' 替换导入')))
+    dispatch(setTasks({tasks:next.tasks,dependencies:next.dependencies}))
+    dispatch(markDirty(next.changed))
+    dispatch(setSelectedIds([]))
+    if (parsed.statusDate) dispatch(setStatusDate({ projectId, statusDate:parsed.statusDate }))
+    if (parsed.projectLines) dispatch(setProjectLines(parsed.projectLines.map(l=>({...l,id:uuid(),project_id:projectId}))))
+    dispatch(flushDraftStep())
+    if (!reduxStore.getState().draft.pendingScheduleEdit) toast.success('已导入 '+parsed.tasks.length+' 个任务到草稿。点击「保存」后写入项目。')
+  }
 
   // ── Navigate prev/next task ───────────────────────────────────────────
   const flatOrder = getFlatOrder(tasks)
@@ -1199,7 +1043,7 @@ export default function GanttToolbar({
           status: t.status, deadline: t.deadline,
           rollup: t.rollup, inactive: t.inactive, project_boundary: t.project_boundary,
           baseline_end_date: t.baseline_end_date, task_code: t.task_code,
-          _reason: reasonByTaskId[t.id],
+          imported:t.imported, _reason: reasonByTaskId[t.id],
         }))
         const r = await saveFetch(`/api/tasks/${projectId}`, {
           method: 'PUT', headers: saveHeaders,
@@ -1299,7 +1143,7 @@ export default function GanttToolbar({
       const savedPlanningStatus = normalizePlanningStatus(confirmed.planningStatus)
       // Both save modes create an undo boundary while retaining later local edits.
       dispatch(finishDraftSave({ ...confirmed, planningStatus: savedPlanningStatus, lines: confirmedLines, descriptions: {} }))
-      if (submittedTasks.some(t => t.initialStage || t.initialPriority)) onNewStagesSaved?.()
+      if (submittedTasks.some(t => t.initialStage || t.initialPriority || t.imported)) onNewStagesSaved?.()
       setBaselineProgressMode(confirmed.progressMode ?? 'auto')
       setBaselinePlanningStatus(savedPlanningStatus)
       setBaselineCustomFields(confirmed.customFields ?? [])
@@ -1539,7 +1383,7 @@ export default function GanttToolbar({
         }}>核对后台更新</button>}
       </div>}
       <div ref={toolbar} data-secondary-toolbar={secondaryView || undefined}
-        data-plan-busy={importing || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
+        data-plan-busy={importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
         className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
         {!secondaryView && <div data-toolbar-row="tasks" role="group" aria-label="甘特图工具" className="gantt-tool-row" data-compact={compact || undefined}>
 
@@ -1612,19 +1456,23 @@ export default function GanttToolbar({
                   onClick={onToggleImpact} title="按顺序查看任务和依赖修改及固定基线偏差">变更跟踪</button>}
               </div>
             </details>
-            {!readOnly && <>
+            {!readOnly && !shared && <>
               <ToolbarActionMenu label="导入" actions={[
-                { label: '导入 Excel', disabled: importing, onSelect: () => fileInputRef.current?.click() },
-                { label: '导入 MS Project (.mpp)', disabled: importing, onSelect: () => mppFileInputRef.current?.click() },
+                { label: '从文件导入…', onSelect: () => setImportRequest({}) },
+                { label: '导入 Excel', onSelect: () => fileInputRef.current?.click() },
+                { label: '导入 MS Project (.mpp)', onSelect: () => mppFileInputRef.current?.click() },
               ]} />
               <button type="button" className="chart-share-link" onClick={handleCreateShareLink}>复制一小时分享链接</button>
             </>}
             {history.uncertain && <span className="text-xs text-amber-700">上次保存结果待核对，请重试保存或放弃全部更改</span>}
           </ToolbarMoreTools>
         </div>}
-        {!readOnly && <>
-          <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-          <input ref={mppFileInputRef} type="file" accept=".mpp" className="hidden" onChange={handleImportMpp} />
+        {!readOnly && !shared && <>
+          <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={openFile} />
+          <input ref={mppFileInputRef} type="file" accept=".mpp" className="hidden" onChange={openFile} />
+          {importRequest && currentProject && <ImportWizard current={currentProject} initialFile={importRequest.file}
+            existingFields={selectableFields} taskCodes={tasks.filter(t=>!t.is_deleted).map(t=>t.task_code)}
+            onClose={()=>setImportRequest(null)} onApply={applyParsedImport}/>}
         </>}
       </div>
 
