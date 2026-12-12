@@ -90,7 +90,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const progressStatusDate = previewStatusDate ?? effectiveStatusDate
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
-  const projectProgressPct = useMemo(() => computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode), [displayedTasks, progressStatusDate, progressMode])
+  const projectProgressPct = useMemo(() => viewSnapshot?.statusReview?.progress ??
+    computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode), [viewSnapshot, displayedTasks, progressStatusDate, progressMode])
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
@@ -117,7 +118,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
   const [filters, setFilters] = useState(emptyFilters)
-  const viewWorkspace = useMemo(() => viewSnapshot ? emptyWorkspace() : workspace.data, [viewSnapshot, workspace.data])
+  const viewWorkspace = useMemo(() => viewSnapshot ? { ...emptyWorkspace(), ...viewSnapshot.statusReview?.workspace } : workspace.data, [viewSnapshot, workspace.data])
   // 项目精度（创建时固定）
   const isMinute = isHourlyProject(currentProject?.time_granularity)
   // ── Gantt UI state ─────────────────────────────────────────────────────
@@ -244,7 +245,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     })
 
   const handleRestoreViewedSnapshot = useCallback(async () => {
-    if (!viewSnapshot) return
+    if (!viewSnapshot || viewSnapshot.statusReview) return
     if (!restoreReview || restoring || draftChanged) return
     setRestoring(true)
     dispatch(beginDraftSave())
@@ -383,7 +384,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             {(viewSnapshot || isViewOnly) && <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : '只读项目'}</span>}
           </div>
         </div>
-        {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : '项目成员'}</span>}
+        {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : currentProject.is_project_manager ? '项目经理' : '项目成员'}</span>}
         <label className="progress-mode-control">进度模式
           <select aria-label="进度模式" value={progressMode} disabled={isViewOnly || !loadedBaseline || draftHistory.saving}
             onChange={e => {
@@ -426,16 +427,18 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
 
       {viewSnapshot && (
-        <div className="flex items-center justify-between px-4 py-2 bg-amber-50 border-b border-amber-200 text-[13px] text-amber-800">
+        <div data-status-review={viewSnapshot.statusReview ? viewSnapshot.versionId : undefined}
+          className="flex flex-wrap gap-2 items-center justify-between px-4 py-2 bg-amber-50 border-b border-amber-200 text-[13px] text-amber-800">
           <span className="flex items-center gap-2">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <circle cx="8" cy="8" r="6" />
               <path d="M8 5v3l2 1" />
             </svg>
-            正在查看历史版本「<span className="font-semibold">{viewSnapshot.versionName}</span>」（只读，不影响当前工作状态）
+            {viewSnapshot.statusReview ? <strong>{viewSnapshot.versionName} · 只读</strong> :
+              <>正在查看历史版本「<span className="font-semibold">{viewSnapshot.versionName}</span>」（只读，不影响当前工作状态）</>}
           </span>
           <div className="flex items-center gap-2">
-            {user?.role !== 'view' && (
+            {user?.role !== 'view' && !viewSnapshot.statusReview && (
               <button
                 onClick={() => setRestoreReview(true)}
                 disabled={draftChanged || draftHistory.saving || draftHistory.uncertain}
@@ -455,7 +458,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      {restoreReview && viewSnapshot && <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40" role="dialog" aria-modal="true" aria-label="恢复历史版本确认">
+      {restoreReview && viewSnapshot && !viewSnapshot.statusReview && <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40" role="dialog" aria-modal="true" aria-label="恢复历史版本确认">
         <div className="bg-white rounded-lg p-6 w-[480px] space-y-4">
           <h2 className="font-semibold">恢复历史版本：{viewSnapshot.versionName}</h2>
           <p className="text-sm">当前 {tasks.filter(t => !t.is_deleted).length} 个任务将恢复为 {viewSnapshot.tasks.filter(t => !t.is_deleted).length} 个任务。状态日期也将恢复。</p>

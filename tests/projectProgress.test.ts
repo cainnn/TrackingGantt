@@ -143,3 +143,9 @@ test('reported completion accepts only whole percentages including zero and one 
   for (const p of [0, 1, 99, 100]) assert.equal(validReportedPercent(p), true)
   for (const p of [-1, 101, 10.5, null, '', '10', NaN]) assert.equal(validReportedPercent(p), false)
 })
+
+test('a long automatic task with one hour remaining is still incomplete', () => {
+  const t = task({ id: 'long', start_date: '2026-12-01T00:00:00', end_date: '2026-12-20T00:00:00' })
+  assert.equal(computeTaskProgress(t, '2026-12-19T23:00:00'), 99)
+  assert.equal(computeTaskProgress(t, '2026-12-20T00:00:00'), 100)
+})

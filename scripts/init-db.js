@@ -62,6 +62,7 @@ async function initDatabase() {
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-project-start-from-tasks.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-status-date-precision.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-plan-baseline.sql'), 'utf8'));
+    await client.query(fs.readFileSync(path.join(__dirname, 'migrate-status-versions.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-project-workspace.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-workspace-team.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-workspace-tenants.sql'), 'utf8'));

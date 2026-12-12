@@ -12,6 +12,7 @@ interface ProjectMember {
   role:string
   access:'edit'|'view'
   super:boolean
+  projectManager:boolean
 }
 
 // Project administration and participation are independent. Even a system
@@ -19,6 +20,7 @@ interface ProjectMember {
 export async function projectMembers(db:Pick<PoolClient,'query'>,project:string,includeEmail=false) {
   const result=await db.query<ProjectMember>(`SELECT u.id,u.username,CASE WHEN $2 THEN u.email END AS email,
     coalesce(tm.role,'owner') AS role,u.role='administrator' AS super,
+    EXISTS (SELECT 1 FROM project_status_managers sm WHERE sm.project_id=pm.project_id AND sm.user_id=pm.user_id) AS "projectManager",
     CASE WHEN u.role='administrator' THEN 'edit' WHEN tm.role='viewer' THEN 'view' ELSE pm.access_mode END AS access
     FROM project_memberships pm JOIN projects p ON p.id=pm.project_id JOIN users u ON u.id=pm.user_id
     LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=pm.user_id

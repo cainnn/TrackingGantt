@@ -34,10 +34,11 @@ import TaskRepairPanel from './TaskRepairPanel'
 import SaveConflictDialog from './SaveConflictDialog'
 import SaveStartAlignmentDialog from './SaveStartAlignmentDialog'
 import ScheduleIssuesPanel from './ScheduleIssuesPanel'
+import { canRecordStatus } from '@/lib/statusVersion'
 import PlanBaselinePanel from './PlanBaselinePanel'
 import { baselinesEqual } from '@/lib/planBaseline'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
-import { addMinutesStr, toDateTimeStr } from '@/lib/clientTime'
+import { toDateTimeStr } from '@/lib/clientTime'
 import { scheduleDurationMinutes } from '@/lib/clientTaskEdit'
 import YmdDateInput from '@/components/YmdDateInput'
 import { buildImportDraft } from '@/lib/client/importDraft'
@@ -51,7 +52,7 @@ import { buildSaveDiff, type SaveBaseline } from '@/lib/clientSave'
 import { findPlanSaveConflicts, findPlanSaveMismatches } from '@/lib/planSaveVerification'
 import { findPlanScheduleConflicts } from '@/lib/planScheduleValidation'
 import { planUnlinkedTaskStarts } from '@/lib/unlinkedTaskSchedule'
-import { getTodayYmd } from '@/lib/statusDatePolicy'
+import { getNowYmdHm, getTodayYmd } from '@/lib/statusDatePolicy'
 import { newRootTask } from '@/lib/newRootTask'
 import { uuid } from '@/lib/uuid'
 import { buildTaskCopies } from '@/lib/clientTaskCopy'
@@ -162,7 +163,7 @@ async function copyText(text: string): Promise<boolean> {
   return copied
 }
 
-// YmdDateInput 提取到 components/YmdDateInput.tsx 复用
+const StatusVersionDialog = dynamic(() => import('./StatusVersionDialog'), { ssr: false })
 
 // ── Props ─────────────────────────────────────────────────────────────────
 interface GanttToolbarProps {
@@ -239,15 +240,6 @@ export default function GanttToolbar({
     if (!dt) return ''
     return isMinute ? dt.slice(0, 16).replace('T', ' ') : dt.slice(0, 10)
   }, [isMinute])
-  const statusDateRange = React.useMemo(() => {
-    if (!isMinute) return { min: undefined, max: undefined }
-    const firstTask = getFlatOrder(tasks).find(t => t.start_date)
-    const min = toDateTimeStr(firstTask?.start_date ?? null)?.slice(0, 16)
-    return {
-      min,
-      max: min ? addMinutesStr(min, 24 * 60)?.slice(0, 16) : undefined,
-    }
-  }, [isMinute, tasks])
   const normalizeStatusDate = useCallback((value: string | null) => {
     if (!value) return null
     const normalized = isMinute
@@ -263,6 +255,12 @@ export default function GanttToolbar({
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [taskRepairOpen, setTaskRepairOpen] = useState(false)
   const [scheduleIssuesOpen, setScheduleIssuesOpen] = useState(false)
+  const user = useAppSelector(s => s.auth.user)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const returnToStatus = useRef(false)
+  const statusAllowed = !!user && !!currentProject && !shared && !viewSnapshot
+  const canSaveStatus = statusAllowed && !readOnly && canRecordStatus(user, currentProject)
+  const openStatus = () => { dispatch(flushDraftStep()); setStatusOpen(true) }
   const [baselinePanelOpen, setBaselinePanelOpen] = useState(false)
   const [openFieldEditor, setOpenFieldEditor] = useState(false)
   const toolbar = useRef<HTMLDivElement>(null)
@@ -840,6 +838,22 @@ export default function GanttToolbar({
     return data.value
   }, [projectId])
 
+  const rememberPlan = useCallback((latest: SaveBaseline) => {
+    setBaseline(latest.tasks.map(t => ({ ...t })))
+    setBaselineTasks(latest.tasks)
+    setBaselineDeps(latest.dependencies)
+    setBaselineStatusDate(latest.statusDate)
+    setBaselineProgressMode(latest.progressMode ?? 'auto')
+    setBaselinePlanningStatus(normalizePlanningStatus(latest.planningStatus))
+    setBaselineCustomFields(latest.customFields ?? [])
+    setSavedPlanBaseline(latest.planBaseline ?? null)
+    setBaselineLines(latest.lines ?? [])
+    attemptedSaveIds.current = { taskIds: new Set(), dependencyIds: new Set() }
+    attemptedLineIds.current.clear()
+    saveAttempts.current = []
+    setSaveIncomplete(false)
+  }, [])
+
   const handleApplyReconciliation = useCallback(async (plan: SaveBaseline, reviewed: SaveBaseline, continueSaving = false) => {
     if (!saveConflict || reconcileBusy || readOnly || viewSnapshot) return
     setReconcileBusy(true)
@@ -858,19 +872,7 @@ export default function GanttToolbar({
       }
       dispatch(reconcileDraft({ baseline: { ...latest, lines: latest.lines ?? [], descriptions: {} },
         current: { ...plan, lines: plan.lines ?? [], descriptions: current.descriptions } }))
-      setBaseline(latest.tasks.map(t => ({ ...t })))
-      setBaselineTasks(latest.tasks)
-      setBaselineDeps(latest.dependencies)
-      setBaselineStatusDate(latest.statusDate)
-      setBaselineProgressMode(latest.progressMode ?? 'auto')
-      setBaselinePlanningStatus(normalizePlanningStatus(latest.planningStatus))
-      setBaselineCustomFields(latest.customFields ?? [])
-      setSavedPlanBaseline(latest.planBaseline ?? null)
-      setBaselineLines(latest.lines ?? [])
-      attemptedSaveIds.current = { taskIds: new Set(), dependencyIds: new Set() }
-      attemptedLineIds.current.clear()
-      saveAttempts.current = []
-      setSaveIncomplete(false)
+      rememberPlan(latest)
       setSaveConflict(null)
       setReviewOpen(false)
       if (findPlanScheduleConflicts(plan.tasks, plan.dependencies).length) setScheduleIssuesOpen(true)
@@ -878,7 +880,7 @@ export default function GanttToolbar({
     } catch (error) {
       setReconcileError(error instanceof Error ? error.message : '无法核对最新后台内容，请重试；当前草稿仍保留。')
     } finally { setReconcileBusy(false) }
-  }, [saveConflict, reconcileBusy, readOnly, viewSnapshot, readPersistedState, reduxStore, dispatch])
+  }, [saveConflict, reconcileBusy, readOnly, viewSnapshot, readPersistedState, reduxStore, dispatch, rememberPlan])
 
   // 状态日期仅改 Redux，用户通过顶部工具栏保存时才入库。
   // 允许任意日期时间以便预览进展；确认保存时创建版本快照，
@@ -1164,6 +1166,10 @@ export default function GanttToolbar({
       setBaselineTasks(livingTasks.map(t => ({ ...t })))
       setBaselineDeps(savedDeps.map(d => ({ ...d })))
       setBaselineStatusDate(confirmed.statusDate)
+      if (returnToStatus.current) {
+        returnToStatus.current = false
+        setStatusOpen(true)
+      }
       if (saveWarnings.length) alert(`所有任务修改已保存。以下无效父级关联已修正，并记入任务历史：\n${saveWarnings.map(w => `${w.taskName}：${w.message}`).join('\n')}`)
       setSaveIncomplete(false)
       attemptedSaveIds.current = { taskIds: new Set(), dependencyIds: new Set() }
@@ -1202,6 +1208,12 @@ export default function GanttToolbar({
     if (preserveReasons) setReviewOpen(true)
     else openReview()
   }, [dispatch, reduxStore, readOnly, statusDateSaving, isMinute, openReview])
+
+  useEffect(() => {
+    if (!startAlignment && !reviewOpen && !statusDateSaving && !continueAfterReview && !saveConflict) {
+      returnToStatus.current = false
+    }
+  }, [startAlignment, reviewOpen, statusDateSaving, continueAfterReview, saveConflict])
 
   const confirmStartAlignment = useCallback(() => {
     if (!startAlignment || readOnly || reduxStore.getState().draft.saving) return
@@ -1373,6 +1385,12 @@ export default function GanttToolbar({
 
   return (
     <>
+      {statusOpen && statusAllowed && <StatusVersionDialog projectId={projectId} projectName={currentProject.name}
+        initialDate={toDateTimeStr(displayStatusDate ?? currentProject.status_date) ?? (isMinute ? getNowYmdHm() : getTodayYmd())}
+        mode={progressMode} canSave={canSaveStatus} saveIncomplete={saveIncomplete}
+        onSaved={plan => { rememberPlan(plan); onNewStagesSaved?.() }}
+        reviewDraft={() => { setStatusOpen(false); returnToStatus.current = true; requestSave() }}
+        close={() => setStatusOpen(false)} />}
       {remotePlan && <div role="status" data-remote-plan-notice className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
         <span>{viewSnapshot ? '后台计划有更新，退出历史查看后同步。' : '后台计划有更新，当前编辑和草稿已保留。完成编辑后可保存合并，或先核对更新。'}</span>
         {!readOnly && <button type="button" disabled={history.saving || reconcileBusy} className="shrink-0 text-blue-600 disabled:opacity-40" onClick={() => {
@@ -1383,7 +1401,7 @@ export default function GanttToolbar({
         }}>核对后台更新</button>}
       </div>}
       <div ref={toolbar} data-secondary-toolbar={secondaryView || undefined}
-        data-plan-busy={importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
+        data-plan-busy={statusOpen || importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
         className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
         {!secondaryView && <div data-toolbar-row="tasks" role="group" aria-label="甘特图工具" className="gantt-tool-row" data-compact={compact || undefined}>
 
@@ -1436,6 +1454,8 @@ export default function GanttToolbar({
             </div>}
             <button type="button" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
             <button type="button" onClick={() => setScheduleIssuesOpen(true)}>排程检查</button>
+            {statusAllowed && <button type="button" data-action="status-versions-menu" disabled={history.saving}
+              onClick={openStatus}>状态日期版本</button>}
             <button type="button" data-keep-open disabled={!!viewSnapshot} aria-expanded={baselinePanelOpen}
               onClick={() => setBaselinePanelOpen(v => !v)} title="设定或更换项目的固定基线">基线设置</button>
             {baselinePanelOpen && !viewSnapshot && <div data-keep-open>
@@ -1488,7 +1508,6 @@ export default function GanttToolbar({
               ariaLabel="状态日期"
               value={displayStatusDate ?? currentProject?.status_date ?? ''}
               onChange={handleStatusDatePick} includeTime={isMinute}
-              min={statusDateRange.min} max={statusDateRange.max}
             />}
           </>}
           {!readOnly && (
@@ -1512,6 +1531,15 @@ export default function GanttToolbar({
               )}
             </div>
           )}
+
+          {!secondaryView && statusAllowed && <button type="button" className="toolbar-status-version"
+            data-action="status-versions" disabled={history.saving} aria-label="状态日期版本" aria-haspopup="dialog"
+            title={canSaveStatus ? '核对到期任务，保存或查看状态日期版本' : '查看状态日期版本'} onClick={openStatus}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+              strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 8h16M7 13l2 2 4-4"/>
+            </svg><span>状态日期版本</span>
+          </button>}
 
           {/* Diff filter indicator */}
           {diffFilter && (

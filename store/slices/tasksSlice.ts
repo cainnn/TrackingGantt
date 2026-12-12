@@ -1,6 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import type { Task, Dependency, ProjectLine, PlanningStatus, TaskCustomField, PlanBaseline } from '@/types'
 import { deletionAnchor, planTaskDeletion } from '../../lib/taskDeletion'
+import type { StatusSnapshot } from '../../lib/statusVersion'
 import { uuid } from '../../lib/uuid'
 
 interface Comparison {
@@ -14,6 +15,7 @@ interface DiffFilter {
 }
 
 interface ViewSnapshot {
+  statusReview?: Pick<StatusSnapshot, 'workspace' | 'records'> & { progress: number }
   statusDate?: string | null
   planBaseline?: PlanBaseline | null
   tasks: Task[]

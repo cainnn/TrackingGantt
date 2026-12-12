@@ -1,32 +1,36 @@
 import type { Task, ProgressMode } from '@/types'
-import { parseLocal } from './clientTime'
+import { toDateTimeStr } from './clientTime'
+import { scheduleMinute } from './scheduleAnalysis'
 
 export function validReportedPercent(value: unknown): boolean {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100
 }
 
 /** 保留原始精度，汇总后再取整。 */
-function progressRatio(task: Task, sd: Date | null, mode: ProgressMode): number {
+function progressRatio(task: Task, sd: number | null, mode: ProgressMode): number {
   if (mode === 'manual') return (task.percent_done ?? 0) / 100
-  if (!sd || !task.start_date || !task.end_date) return (task.percent_done ?? 0) / 100
-  const start = parseLocal(task.start_date)!
-  const end   = parseLocal(task.end_date)!
-  if (!start || !end) return (task.percent_done ?? 0) / 100
+  if (sd == null || !task.start_date || !task.end_date) return (task.percent_done ?? 0) / 100
+  // Match PostgreSQL TIMESTAMP arithmetic even when the browser observes DST.
+  const start = scheduleMinute(task.start_date)
+  const end = scheduleMinute(task.end_date)
+  if (start == null || end == null) return (task.percent_done ?? 0) / 100
   if (sd >= end)   return 1
   if (sd <= start) return 0
-  return (sd.getTime() - start.getTime()) / (end.getTime() - start.getTime())
+  return (sd - start) / (end - start)
 }
 
 /** 按项目模式计算叶子任务完成百分比 (0-100 整数) */
 export function computeTaskProgress(task: Task, statusDate?: string | Date | null, mode: ProgressMode = 'auto'): number {
-  const sd = parseLocal(statusDate)
-  return Math.round(progressRatio(task, sd, mode) * 100)
+  const sd = scheduleMinute(toDateTimeStr(statusDate))
+  const ratio = progressRatio(task, sd, mode)
+  // A small positive remainder in a long project must not close a task.
+  return mode === 'auto' && ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : Math.round(ratio * 100)
 }
 
 /** 摘要任务进度：所有后代叶子任务按工期加权的完成度。 */
 export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto'): Map<string, number> {
   const result = new Map<string, number>()
-  const sd = parseLocal(statusDate)
+  const sd = scheduleMinute(toDateTimeStr(statusDate))
   const activeTasks = tasks.filter(t => !t.is_deleted)
   const taskById = new Map(activeTasks.map(t => [t.id, t]))
   const childrenByParent = new Map<string, Task[]>()
@@ -78,7 +82,7 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
 /** SUM(工期×完成比例) / SUM(工期)，仅统计叶子任务，与后端 SQL 保持一致 */
 export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto'): number {
   if (tasks.length === 0) return 0
-  const sd = parseLocal(statusDate)
+  const sd = scheduleMinute(toDateTimeStr(statusDate))
   const parentIds = new Set<string>()
   for (const t of tasks) { if (!t.is_deleted && t.parent_id) parentIds.add(t.parent_id) }
   let totalWork = 0

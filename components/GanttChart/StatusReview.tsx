@@ -1,0 +1,221 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import YmdDateInput from '@/components/YmdDateInput'
+import { computeTaskProgress } from '@/lib/projectProgress'
+import { BOARD_STAGES } from '@/lib/projectWorkspace'
+import {
+  buildStatusProposal, dueStatusTasks, forecastFinish, reusableChecks, statusCutoff, statusDateLabel, suggestedCompletion, validateStatusRequest,
+  type StatusCheck, type StatusProposal, type StatusRequest, type StatusSource, type StatusVersionInfo,
+} from '@/lib/statusVersion'
+import { uuid } from '@/lib/uuid'
+import type { ProgressMode, Task } from '@/types'
+import { matchTask, PAGE_SIZE, PageButtons, StatusTaskName, StatusVersionTable } from './StatusVersionTable'
+
+export type SubmitStatus = (source: StatusSource, request: StatusRequest) => Promise<StatusVersionInfo>
+export type RetryStatus = { source: StatusSource; request: StatusRequest }
+interface Props {
+  source: StatusSource
+  initialDate: string
+  mode: ProgressMode
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  save: SubmitStatus
+  saved: (info: StatusVersionInfo) => void
+  close: () => void
+  retry?: RetryStatus
+  reload: (previous: RetryStatus) => void
+}
+interface Entry {
+  choice: 'yes' | 'no' | ''
+  remaining: string
+  progress: string
+  note: string
+}
+
+function initialEntry(task: Task, source: StatusSource, mode: ProgressMode): Entry {
+  const fallback = suggestedCompletion(task, source.stages[task.id], mode)
+  return { choice: fallback === undefined ? '' : fallback ? 'yes' : 'no', remaining: '',
+    progress: task.percent_done === 100 ? '' : String(task.percent_done ?? 0), note: '' }
+}
+
+function decision(task: Task, entry: Entry, manual: boolean): StatusCheck | null {
+  if (entry.choice === 'yes') return { taskId: task.id, completed: true }
+  if (entry.choice !== 'no' || !/^\d+$/.test(entry.remaining) || Number(entry.remaining) < 1) return null
+  if (manual && (!/^\d+$/.test(entry.progress) || Number(entry.progress) >= 100)) return null
+  return { taskId: task.id, completed: false, remaining: Number(entry.remaining), note: entry.note,
+    ...(manual && { percent: Number(entry.progress) }) }
+}
+
+export function StatusReview({ source, mode, initialDate, busy, setBusy, save, saved, close, retry, reload }: Props) {
+  const { hourly, plan } = source
+  const manual = mode === 'manual'
+  const unit = hourly ? '小时' : '天'
+  const cutoff = retry?.request.statusDate ?? initialDate
+  const [day, setDay] = useState(cutoff.slice(0, 10))
+  const [hour, setHour] = useState(cutoff.slice(11, 13) || '00')
+  const [retained] = useState(() => retry ? reusableChecks(retry.source, retry.request, source, mode) : [])
+  const [entries, setEntries] = useState<Record<string, Entry>>(() => Object.fromEntries(retained.map(r => [
+    cutoff + r.taskId, { choice: r.completed ? 'yes' : 'no', remaining: String(r.remaining ?? ''),
+      progress: String(r.percent ?? ''), note: r.note ?? '' } satisfies Entry,
+  ])))
+  const [note, setNote] = useState(retry?.request.note ?? '')
+  const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState('')
+  const [dateValid, setDateValid] = useState(true)
+  const [page, setPage] = useState(0)
+  const [problem, setProblem] = useState('')
+  const [stale, setStale] = useState(false)
+  const [preview, setPreview] = useState<{ proposal: StatusProposal; request: StatusRequest } | null>(null)
+  const date = useMemo(() => {
+    try { return statusCutoff(hourly ? day + 'T' + hour + ':00' : day, hourly) }
+    catch { return '' }
+  }, [day, hour, hourly])
+  const due = useMemo(() => date ? dueStatusTasks(plan.tasks, date, hourly) : [], [date, hourly, plan.tasks])
+  const all = useMemo(() => due.map(task => {
+    // Edits belong to exactly one cutoff. Going back to that date restores them.
+    const key = date + task.id
+    const entry = entries[key] ?? initialEntry(task, source, mode)
+    const names = source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : [])
+    return { task, key, names, entry, check: decision(task, entry, manual) }
+  }), [due, source, date, entries, mode, manual])
+  const incomplete = all.filter(r => r.entry.choice === 'no').length
+  const unanswered = all.filter(r => !r.entry.choice)
+  const pending = all.filter(r => !r.check).length
+  const rows = all.filter(r => matchTask(r.task, r.names, query) &&
+    (filter === 'pending' ? !r.check || editing === r.key : filter === 'unfinished' ? r.entry.choice === 'no' : true))
+  const pageIndex = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1))
+  const changeDate = () => { setPage(0); setProblem(''); setFilter('all'); setQuery('') }
+  const confirmPending = () => {
+    const changes = Object.fromEntries(unanswered.map(({ key, entry }) => [key, { ...entry, choice: 'yes' as const }]))
+    setEntries(prev => ({ ...prev, ...changes }))
+    setFilter('all')
+    setProblem('')
+  }
+  const showPreview = () => {
+    setProblem('')
+    if (pending) {
+      setQuery(''); setEditing(''); setFilter('pending'); setPage(0)
+      setProblem('请核实每项到期任务，为未完成项填写正整数剩余工期' + (manual ? '和 0 到 99 的完成百分比。' : '。'))
+      return
+    }
+    try {
+      const request = validateStatusRequest({
+        id: uuid(), statusDate: date, progressMode: mode, latestId: source.latestId,
+        workspaceRevision: source.workspaceRevision, note, checks: all.map(r => r.check),
+      }, hourly)
+      setPreview({ proposal: buildStatusProposal(source, request), request })
+    } catch (err) { setProblem(err instanceof Error ? err.message : '无法预览变更') }
+  }
+  const submit = async () => {
+    if (!preview || busy || stale) return
+    setBusy(true)
+    setProblem('')
+    try { saved(await save(source, preview.request)) }
+    catch (err) {
+      if ((err as { status?: number })?.status === 409) setStale(true)
+      setProblem(err instanceof Error ? err.message : '保存失败，请重试')
+    } finally { setBusy(false) }
+  }
+  const issue = problem && <div className="sv-issue" role="alert">{problem}</div>
+  if (preview) {
+    const { proposal } = preview
+    return <>
+      <div className="sv-lead"><strong>预览更新</strong><span>{statusDateLabel(date, hourly)}</span>
+        <span>保存将同步更新当前计划和看板，保留固定基线和此前版本。</span></div>
+      {plan.statusDate && statusDateLabel(date, hourly) < statusDateLabel(plan.statusDate, hourly) &&
+        <div role="status" className="sv-warning">保存将把当前计划的状态日期从 {statusDateLabel(plan.statusDate, hourly)} 调回 {statusDateLabel(date, hourly)}。如只想查看以前的进度，请打开「已存版本」。</div>}
+      {preview.request.note && <div className="sv-description">{preview.request.note}</div>}
+      <StatusVersionTable preview summary={proposal.summary}
+        snapshot={{ tasks: proposal.tasks, records: proposal.records, dependencies: plan.dependencies, planBaseline: plan.planBaseline }} />
+      {proposal.warnings.length > 0 && <details className="sv-warning" open>
+        <summary>有 {proposal.warnings.length} 项排程提醒，请核实后保存</summary>
+        {proposal.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
+      </details>}
+      {issue}
+      <footer>
+        {stale ? <button type="button" onClick={close}>取消</button> :
+          <button type="button" disabled={busy} onClick={() => { setProblem(''); setPreview(null) }}>返回核对</button>}
+        <span className="sv-spacer" />
+        {stale ? <button type="button" className="sv-primary" onClick={() => reload({ source, request: preview.request })}>重新读取</button> :
+          <button type="button" className="sv-primary" disabled={busy} data-action="save-status-version" onClick={submit}>
+            {busy ? '正在保存…' : '保存状态日期版本'}</button>}
+      </footer>
+    </>
+  }
+  return <>
+    <div className="sv-lead">
+      <div className="sv-date"><span>状态日期</span><YmdDateInput ariaLabel="版本状态日期" value={day} onValidityChange={setDateValid}
+        onChange={e => { setDay(e.target.value); changeDate() }} /></div>
+      {hourly && <select aria-label="状态日期整点" value={hour} onChange={e => { setHour(e.target.value); changeDate() }}>
+        {Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0')).map(h => <option key={h} value={h}>{h}:00</option>)}
+      </select>}
+      <span className="sv-mode">{manual ? '手工填报' : '自动计算'}</span>
+      <span>{hourly ? '截至该整点' : '含当天到期'}，按{hourly ? '整小时' : '自然天'}估算剩余工期。{manual ? '未完成请填实际进度。' : '请核实自动算出的完成状态。'}</span>
+    </div>
+    {retry && date === cutoff && <div role="status" className="sv-warning">
+      已读取最新数据，保留了 {retained.length} 项核对结果。请重新核实有变动的任务。
+    </div>}
+    <div className="sv-tools">
+      <select aria-label="核对范围" value={filter} onChange={e => { setFilter(e.target.value); setEditing(''); setPage(0) }}>
+        <option value="all">全部到期 {all.length}</option>
+        <option value="pending">待处理 {pending}</option>
+        <option value="unfinished">未完成 {incomplete}</option>
+      </select>
+      <input type="search" aria-label="搜索核对任务" placeholder="搜索任务或分配人员" value={query}
+        onChange={e => { setQuery(e.target.value); setPage(0) }} />
+      <PageButtons size={rows.length} index={pageIndex} change={setPage} />
+      <span className="sv-spacer" />
+      {unanswered.length > 0 && <button type="button" className="sv-text" data-action="confirm-status-pending"
+        disabled={!!query || filter === 'unfinished'} title="确认全部待核实项，保留已选的未完成项。请先清空搜索。"
+        onClick={confirmPending}>确认其余 {unanswered.length} 项已完成</button>}
+    </div>
+    <div className="sv-scroll" key={date + pageIndex}>
+      {!!rows.length && <table className="sv-table sv-review-table">
+        <thead><tr><th>任务名称</th><th>原完成日期</th><th>核实结果</th><th>剩余工期</th>
+          <th>进度</th><th>预计完成</th><th>延期说明</th></tr></thead>
+        <tbody>{rows.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE).map(({ task, names, entry, key }) => {
+          const update = (patch: Partial<Entry>) => {
+            setEntries(prev => ({ ...prev, [key]: { ...entry, ...patch } })); setProblem('')
+          }
+          const late = entry.choice === 'no'
+          let end = task.end_date
+          if (late) {
+            try { end = forecastFinish(date, Number(entry.remaining), hourly) }
+            catch { end = null }
+          }
+          const stage = source.stages[task.id]
+          const progress = !entry.choice || !end ? '—' : !late ? '100%' :
+            Math.min(99, computeTaskProgress({ ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode)) + '%'
+          return <tr key={task.id} data-status-task={task.id} onFocusCapture={() => { if (filter === 'pending') setEditing(key) }}>
+            <td><StatusTaskName task={task} names={names} detail={[
+              task.is_milestone && '里程碑', stage && '看板 ' + BOARD_STAGES[stage],
+            ].filter(Boolean).join(' · ')} /></td>
+            <td data-title="原完成日期">{statusDateLabel(task.end_date, hourly)}</td>
+            <td data-title="核实结果"><select aria-label={'核实 ' + task.name} value={entry.choice} data-choice={entry.choice}
+              onChange={e => update({ choice: e.target.value as Entry['choice'] })}>
+              <option value="">待核实</option><option value="yes">已完成</option><option value="no">未完成</option>
+            </select></td>
+            <td data-title="剩余工期" data-collapse={!late || undefined}>{late ? <label className="sv-quantity"><input type="number" min="1" step="1" placeholder="工期"
+              aria-label={'剩余工期 ' + task.name} value={entry.remaining} onChange={e => update({ remaining: e.target.value })} />{unit}</label> : '—'}</td>
+            <td data-title="进度">{late && manual ? <label className="sv-quantity"><input type="number" min="0" max="99" step="1" placeholder="0–99"
+              aria-label={'实际进度 ' + task.name} value={entry.progress} onChange={e => update({ progress: e.target.value })} />%</label> : progress}</td>
+            <td data-title="预计完成" data-collapse={!late || undefined} className={late ? 'sv-updated' : ''}>{entry.choice ? statusDateLabel(end, hourly) : '—'}</td>
+            <td data-title="延期说明" data-collapse={!late || undefined}>{late ? <input type="text" maxLength={500} placeholder="选填" value={entry.note}
+              aria-label={'延期说明 ' + task.name} onChange={e => update({ note: e.target.value })} /> : '—'}</td>
+          </tr>
+        })}</tbody>
+      </table>}
+      {!rows.length && <div className="sv-empty">{!date ? '请选择有效的状态日期' : !plan.tasks.length ? '项目还没有任务' :
+        !all.length ? '截至此时没有到期任务，仍可保存当前全部任务的快照。' : '当前筛选下没有任务'}</div>}
+    </div>
+    {issue}
+    <footer>
+      <input type="text" className="sv-note" value={note} maxLength={1000} placeholder="版本说明（选填）" aria-label="版本说明" onChange={e => setNote(e.target.value)} />
+      <span aria-live="polite">已核实 {all.length - pending} / {all.length} · 未完成 {incomplete}</span>
+      <button type="button" onClick={close}>取消</button>
+      <button type="button" data-action="preview-status-version" disabled={!date || !dateValid || !plan.tasks.length} className="sv-primary" onClick={showPreview}>预览更新</button>
+    </footer>
+  </>
+}

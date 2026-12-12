@@ -80,10 +80,21 @@ export function POST(req:NextRequest) {
     if(data.action==='grant'){
       if(!project||!Array.isArray(data.members)||!data.members.length||data.members.length>500) throw new InputError('请选择项目和成员')
       const ids=[...new Set(data.members.map(id))]
+      if (data.projectManager !== undefined && typeof data.projectManager !== 'boolean') throw new InputError('项目经理设置无效')
+      if (data.projectManager && access !== 'edit') throw new InputError('项目经理需要项目编辑权限')
       const result=await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode)
         SELECT $2,user_id,$4 FROM team_members WHERE team_id=$1 AND user_id=ANY($3::uuid[])
         ON CONFLICT(project_id,user_id) DO UPDATE SET access_mode=excluded.access_mode`,[team,project,ids,access])
       if(result.rowCount!==ids.length) throw new InputError('请选择本团队的成员')
+      if (data.projectManager) {
+        const granted = await db.query(`INSERT INTO project_status_managers(project_id,user_id,assigned_by)
+          SELECT $2,user_id,$4 FROM team_members WHERE team_id=$1 AND user_id=ANY($3::uuid[]) AND role<>'viewer'
+          ON CONFLICT(project_id,user_id) DO UPDATE SET assigned_by=excluded.assigned_by, assigned_at=NOW()`,
+        [team,project,ids,user.userId])
+        if (granted.rowCount !== ids.length) throw new InputError('只读成员不能设为项目经理')
+      } else if (access === 'view' || data.projectManager === false) {
+        await db.query('DELETE FROM project_status_managers WHERE project_id=$1 AND user_id=ANY($2::uuid[])',[project,ids])
+      }
       return true
     }
     let emails:string[],role=data.role??'member',mode=access,target=project

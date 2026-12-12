@@ -12,7 +12,7 @@ import { parseDateInput } from '@/lib/clientDateInput'
  *   彻底回避原生 datetime-local 在英语 locale 下变 12h AM/PM。
  */
 export default function YmdDateInput({
-  value, max, min, onChange, includeTime = false, size = 'normal', ariaLabel,
+  value, max, min, onChange, includeTime = false, size = 'normal', ariaLabel, onValidityChange,
 }: {
   value: string
   max?: string
@@ -21,6 +21,7 @@ export default function YmdDateInput({
   includeTime?: boolean
   size?: 'normal' | 'compact'
   ariaLabel?: string
+  onValidityChange?: (valid: boolean) => void
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const pickerRef = useRef<HTMLDivElement>(null)
@@ -48,6 +49,7 @@ export default function YmdDateInput({
     : 'pl-2 pr-7 h-8 text-[13px]'
   const [draft, setDraft] = useState(dispVal)
   const [invalid, setInvalid] = useState(false)
+  useEffect(() => { onValidityChange?.(!invalid) }, [invalid, onValidityChange])
   useEffect(() => { setDraft(dispVal); setInvalid(false) }, [dispVal])
 
   const emit = (next: string) => {

@@ -17,6 +17,7 @@
     "test:attributes": "node scripts/test-custom-fields.cjs",
     "test:project-import": "node scripts/test-project-import.cjs",
     "test:fullscreen": "node scripts/test-project-fullscreen.cjs",
+    "test:status-versions": "node scripts/test-status-versions.cjs",
     "start": "next start",
     "db:init": "node scripts/init-db.js",
     "db:access": "node scripts/migrate-project-access.js",

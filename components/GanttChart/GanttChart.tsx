@@ -287,6 +287,14 @@ export default function GanttChart({
   // 否则 = 最近一次非自动保存的状态日期版本。
   const filledReasonByCode = useMemo(() => {
     const m = new Map<string, string>()
+    if (viewSnapshot?.statusReview) {
+      const reasons = new Map(viewSnapshot.statusReview.records.map(r => [r.taskId, r.check?.note]))
+      for (const task of viewSnapshot.tasks) {
+        const reason = reasons.get(task.id)
+        if (reason) m.set(task.task_code, reason)
+      }
+      return m
+    }
     const snapshotsDesc = versions.filter(v => !v.is_autosave && v.status_date)
     const current = viewSnapshot
       ? snapshotsDesc.find(v => v.id === viewSnapshot.versionId)
@@ -848,8 +856,10 @@ export default function GanttChart({
   // ── Display rows: apply previewMap + search filter ──────────────────────
   const statusDateObj = useMemo(() => parseLocal(effectiveChartStatusDate), [effectiveChartStatusDate])
   const summaryProgressMap = useMemo(
-    () => computeSummaryProgressMap(analysisTasks, effectiveChartStatusDate, progressMode),
-    [analysisTasks, effectiveChartStatusDate, progressMode]
+    () => viewSnapshot?.statusReview
+      ? new Map(viewSnapshot.statusReview.records.map(r => [r.taskId, r.percent]))
+      : computeSummaryProgressMap(analysisTasks, effectiveChartStatusDate, progressMode),
+    [viewSnapshot, analysisTasks, effectiveChartStatusDate, progressMode]
   )
 
   const { displayRows, includedTaskIds } = useMemo(() => {
@@ -2792,7 +2802,7 @@ export default function GanttChart({
           case 'duration': return task.duration == null ? '' : isMinute
             ? task.duration >= 60 && task.duration % 60 === 0 ? `${task.duration / 60}小时` : `${task.duration}分钟`
             : `${Math.round(task.duration / 1440)}天`
-          case 'pct': return `${summary ? summaryProgressMap.get(id) ?? 0 : computeTaskProgress(task, statusDateObj, progressMode)}%`
+          case 'pct': return `${summaryProgressMap.get(id) ?? (summary ? 0 : computeTaskProgress(task, statusDateObj, progressMode))}%`
           case 'pred': case 'succ': return summary ? '—' : (col === 'pred' ? incoming : dependencyIndex.outgoing.get(id) ?? [])
             .map(dep => flatRowIdx[col === 'pred' ? dep.from_task_id : dep.to_task_id]).filter(Boolean).join(',')
           case 'lag': return summary || !incoming.length ? '—' : String(depLagToInput(incoming[0].lag))
@@ -3186,9 +3196,9 @@ export default function GanttChart({
 
                   {(['slack', 'freeSlack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).filter(key => visibleColWidths[key] > 0).map(key => {
                     const value = metricValue(t, key)
-                    const reason = key === 'slack' || key === 'freeSlack' ? scheduleAnalysis?.tasks.get(t.id)?.reason ?? (row.hasChildren ? '摘要任务不单独计算' : '停用任务不参与计算') : !currentProject?.plan_baseline ? '尚未设置固定项目基线' : '此任务不在固定基线中'
+                    const reason = key === 'slack' || key === 'freeSlack' ? scheduleAnalysis?.tasks.get(t.id)?.reason ?? (row.hasChildren ? '摘要任务不单独计算' : '停用任务不参与计算') : !statusBaseline ? '尚未设置固定项目基线' : '此任务不在固定基线中'
                     return <div key={key} data-task-cell={t.id} data-col={key} style={{ width: visibleColWidths[key], order: colOrderOf(key) }}
-                      title={value == null ? reason : key === 'freeSlack' ? '保持后续任务日期及项目期限时，可推迟的时间' : key === 'slack' ? '按当前计划计算的可延迟时间；负值表示需提前' : `相对固定基线「${currentProject?.plan_baseline?.sourceVersionName}」，正值为延后或增加`}
+                      title={value == null ? reason : key === 'freeSlack' ? '保持后续任务日期及项目期限时，可推迟的时间' : key === 'slack' ? '按当前计划计算的可延迟时间；负值表示需提前' : `相对固定基线「${statusBaseline?.sourceVersionName}」，正值为延后或增加`}
                       className={`flex h-full flex-none items-center justify-end border-r border-gray-100 px-2 text-[11px] ${cellRing(key)} ${value != null && (key === 'slack' || key === 'freeSlack' ? value < 0 : value > 0) ? 'text-red-700' : 'text-gray-600'}`}
                       onClick={pickCell(key)}>{metricText(t, key)}</div>
                   })}
@@ -3529,7 +3539,7 @@ export default function GanttChart({
                       <button type="button" className="text-xs text-blue-700 hover:underline" aria-label={`填报 ${t.name} 完成比例`}
                         onClick={e => { e.stopPropagation(); setEditModalTaskId(t.id) }}>{t.percent_done ?? 0}%</button> :
                     <span className="text-[11px] text-gray-600">
-                      {row.hasChildren ? (summaryProgressMap.get(t.id) ?? 0) : computeTaskProgress(t, statusDateObj, progressMode)}%
+                      {summaryProgressMap.get(t.id) ?? (row.hasChildren ? 0 : computeTaskProgress(t, statusDateObj, progressMode))}%
                     </span>}
                   </div>
                   )}
@@ -3846,7 +3856,8 @@ export default function GanttChart({
                 const badgeWidth = 66
                 const badgeX = x + badgeWidth > Math.min(totalW, viewport.left + viewport.width) ? Math.max(0, x - badgeWidth) : x
                 nodes.push(<g key="status-marker" data-status-date-handle="label" data-date={effectiveChartStatusDate}
-                  transform={`translate(${x} ${HDR_H})`} style={{cursor:'col-resize'}} onMouseDown={startStatusDateDrag}>
+                  transform={`translate(${x} ${HDR_H})`} style={{cursor:viewSnapshot?.statusReview ? 'default' : 'col-resize'}}
+                  onMouseDown={viewSnapshot?.statusReview ? undefined : startStatusDateDrag}>
                   <title>{`状态日期 · ${statusMarker.label}`}</title>
                   <rect x={badgeX-x} width={badgeWidth} height={MARKER_H} rx={2} fill="#ce4b55" />
                   <text x={badgeX-x+badgeWidth/2} y={14} textAnchor="middle" fontSize={12} fill="white">状态日期</text>
@@ -4037,7 +4048,7 @@ export default function GanttChart({
 
           {/* Keep the wide drag target behind the interactive bars and links.
               Draw the visible status line last so it still crosses the bars. */}
-          {statusMarker && <line
+          {statusMarker && !viewSnapshot?.statusReview && <line
             x1={statusMarker.x} y1={0} x2={statusMarker.x} y2={plotHeight}
             stroke="transparent" strokeWidth={14}
             style={{ cursor: viewSnapshot ? 'ew-resize' : 'col-resize' }}
@@ -4198,7 +4209,7 @@ export default function GanttChart({
               )
             }
 
-            const pct   = Math.max(0, Math.min(1, computeTaskProgress(t, statusDateObj, progressMode) / 100))
+            const pct   = Math.max(0, Math.min(1, (summaryProgressMap.get(t.id) ?? computeTaskProgress(t, statusDateObj, progressMode)) / 100))
             const doneW = w * pct
             const timing = scheduleAnalysis?.tasks.get(t.id)
             const shadow = Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0) * pxPerMin

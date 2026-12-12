@@ -5,7 +5,8 @@ import { isUuid, projectAccessSql } from './projectAccessPolicy'
 /** Select the same per-project grant for directory cards and individual projects. */
 export function projectAccessModeSql(auth: JwtPayload, parameter: number) {
   return {
-    sql: `CASE WHEN $${parameter} THEN 'edit' ELSE COALESCE((SELECT m.access_mode FROM project_memberships m WHERE m.project_id=p.id AND m.user_id=$${parameter + 1}::uuid),'view') END AS project_access`,
+    sql: `CASE WHEN $${parameter} THEN 'edit' ELSE COALESCE((SELECT m.access_mode FROM project_memberships m WHERE m.project_id=p.id AND m.user_id=$${parameter + 1}::uuid),'view') END AS project_access,
+      EXISTS (SELECT 1 FROM project_status_managers sm WHERE sm.project_id = p.id AND sm.user_id = $${parameter + 1}::uuid) AS is_project_manager`,
     values: [auth.role === 'administrator' || !!auth.shareProjectId, auth.userId],
   }
 }
