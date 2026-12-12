@@ -1,5 +1,5 @@
 import type { Task, Dependency } from '../types'
-import { toDateTimeStr } from './clientTime'
+import { MIN_PER_DAY, MIN_PER_HOUR, toDateTimeStr } from './clientTime'
 
 // Schedule values are wall-clock minutes, not UTC instants. Calendar-day plans
 // must not gain/lose an hour when the browser's local zone crosses DST.
@@ -7,8 +7,19 @@ export function scheduleMinute(value: string | null | undefined): number | null 
   const s = toDateTimeStr(value)
   if (!s) return null
   const [y, m, d, h, min] = s.split(/[-T:]/).map(Number)
-  const n = Date.UTC(y, m - 1, d, h, min) / 60000
-  return Number.isFinite(n) ? n : null
+  const date = new Date(Date.UTC(y, m - 1, d, h, min))
+  // Date.UTC silently rolls malformed imported dates into a different month.
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 ||
+    date.getUTCDate() !== d || date.getUTCHours() !== h || date.getUTCMinutes() !== min) return null
+  return date.getTime() / 60000
+}
+
+/** Day projects also support hourly links. Never round an hour of slack to zero. */
+export function formatSlack(minutes: number | null, hourly: boolean): string {
+  if (minutes == null) return '—'
+  const prefix = minutes > 0 ? '+' : ''
+  if (!hourly && minutes % MIN_PER_DAY === 0) return prefix + minutes / MIN_PER_DAY + '天'
+  return prefix + Number((minutes / MIN_PER_HOUR).toFixed(2)) + '小时'
 }
 
 export function activeScheduleTasks(tasks: Task[]) {
@@ -34,6 +45,8 @@ export interface TaskTiming {
 }
 export interface ScheduleAnalysis {
   tasks: Map<string, TaskTiming>
+  criticalTasks: Set<string>
+  criticalSummaries: Set<string>
   criticalDependencies: Set<string>
   warnings: string[]
 }
@@ -42,12 +55,22 @@ export interface ScheduleAnalysis {
  * an earlier hard limit. Manual tasks are fixed anchors, never re-scheduled.
  * This is read-only analysis; it never changes dates or task modes. */
 export function analyzeSchedule(tasks: Task[], dependencies: Dependency[], projectFinish?: string | null): ScheduleAnalysis {
-  const result: ScheduleAnalysis = { tasks: new Map(), criticalDependencies: new Set(), warnings: [] }
+  const result: ScheduleAnalysis = {
+    tasks: new Map(), criticalTasks: new Set(), criticalSummaries: new Set(),
+    criticalDependencies: new Set(), warnings: [],
+  }
   const active = activeScheduleTasks(tasks)
-  const activeIds = new Set(active.map(t => t.id))
-  const summaryIds = new Set(active.map(t => t.parent_id).filter(Boolean))
+  const byId = new Map(active.map(t => [t.id, t]))
+  // A summary with only inactive children must not become a new leaf and
+  // extend the project horizon with the dates of those inactive children.
+  const summaryIds = new Set(tasks.filter(t => !t.is_deleted).map(t => t.parent_id).filter(Boolean))
+  const childrenByParent = new Map<string, string[]>()
   const nodes = new Map<string, { task: Task; start: number; duration: number; latest: number }>()
   for (const task of active) {
+    if (task.parent_id) {
+      if (!childrenByParent.has(task.parent_id)) childrenByParent.set(task.parent_id, [])
+      childrenByParent.get(task.parent_id)!.push(task.id)
+    }
     if (summaryIds.has(task.id)) continue
     const start = scheduleMinute(task.start_date), end = scheduleMinute(task.end_date)
     if (start == null || end == null || end < start) {
@@ -56,25 +79,30 @@ export function analyzeSchedule(tasks: Task[], dependencies: Dependency[], proje
     }
     nodes.set(task.id, { task, start, duration: end - start, latest: Infinity })
   }
+  if (result.tasks.size) result.warnings.push('部分任务的日期缺失或无效，已从关键路径计算中排除。')
   if (!nodes.size) return result
   const finish = scheduleMinute(projectFinish) ?? [...nodes.values()].reduce((max, n) => Math.max(max, n.start + n.duration), -Infinity)
   const edges: { dep: Dependency; from: string; to: string; weight: number }[] = []
   const unavailable = new Set<string>()
+  const leafCache = new Map<string, string[]>()
   const children = (id: string): string[] => {
+    const cached = leafCache.get(id)
+    if (cached) return cached
     const seen = new Set<string>(), pending = [id], leaves: string[] = []
     for (let i = 0; i < pending.length; i++) {
       const current = pending[i]
       if (seen.has(current)) continue
       seen.add(current)
-      for (const child of active.filter(t => t.parent_id === current)) {
-        if (summaryIds.has(child.id)) pending.push(child.id)
-        else leaves.push(child.id)
+      for (const child of childrenByParent.get(current) ?? []) {
+        if (summaryIds.has(child)) pending.push(child)
+        else leaves.push(child)
       }
     }
+    leafCache.set(id, leaves)
     return leaves
   }
   for (const dep of dependencies) {
-    if (dep.active === false || !activeIds.has(dep.from_task_id) || !activeIds.has(dep.to_task_id)) continue
+    if (dep.active === false || !byId.has(dep.from_task_id) || !byId.has(dep.to_task_id)) continue
     const from = nodes.get(dep.from_task_id), to = nodes.get(dep.to_task_id)
     if (to?.task.auto_schedule === false) continue
     if (summaryIds.has(dep.from_task_id) && children(dep.from_task_id).includes(dep.to_task_id)
@@ -100,14 +128,6 @@ export function analyzeSchedule(tasks: Task[], dependencies: Dependency[], proje
     const weight = (type & 2 ? from.duration : 0) - (type & 1 ? to.duration : 0) + (dep.lag ?? 0)
     edges.push({ dep, from: from.task.id, to: to.task.id, weight })
   }
-  // Uncertain aggregate endpoints invalidate their connected component only.
-  for (let changed = true; changed;) {
-    changed = false
-    for (const e of edges) if (unavailable.has(e.from) || unavailable.has(e.to)) {
-      for (const id of [e.from, e.to]) if (!unavailable.has(id)) { unavailable.add(id); changed = true }
-    }
-  }
-  if (unavailable.size) result.warnings.push('涉及摘要依赖或无效日期的任务链暂不计算总时差；其余任务正常分析。')
   const inconsistent = new Set<string>()
   for (const [id, node] of nodes) {
     if (node.task.auto_schedule === false) continue
@@ -115,20 +135,29 @@ export function analyzeSchedule(tasks: Task[], dependencies: Dependency[], proje
     if (date != null && ((['muststarton', 'startnoearlierthan'].includes(type ?? '') && node.start < date)
       || (['mustfinishon', 'finishnoearlierthan'].includes(type ?? '') && node.start + node.duration < date))) inconsistent.add(id)
   }
-  for (const e of edges) if (nodes.get(e.to)!.start < nodes.get(e.from)!.start + e.weight) { inconsistent.add(e.from); inconsistent.add(e.to) }
-  for (let changed = true; changed;) {
-    changed = false
-    for (const e of edges) if (inconsistent.has(e.from) || inconsistent.has(e.to)) for (const id of [e.from, e.to]) {
-      if (!inconsistent.has(id)) { inconsistent.add(id); changed = true }
-    }
-  }
-  if (inconsistent.size) result.warnings.push('部分任务日期早于前置或限制要求，相关任务链需先修正冲突，再计算总时差。')
   const outgoing = new Map<string, typeof edges>()
+  const incoming = new Map<string, string[]>()
   const degree = new Map([...nodes.keys()].map(id => [id, 0]))
   for (const e of edges) {
-    outgoing.set(e.from, [...(outgoing.get(e.from) ?? []), e])
+    if (nodes.get(e.to)!.start < nodes.get(e.from)!.start + e.weight) inconsistent.add(e.from)
+    if (!outgoing.has(e.from)) outgoing.set(e.from, [])
+    outgoing.get(e.from)!.push(e)
+    if (!incoming.has(e.to)) incoming.set(e.to, [])
+    incoming.get(e.to)!.push(e.from)
     degree.set(e.to, degree.get(e.to)! + 1)
   }
+  // Visit each connected component once, even when a long chain was imported
+  // in reverse order. A conflict must not hide unrelated, valid paths.
+  function markConnected(affected: Set<string>) {
+    for (const id of affected) {
+      for (const edge of outgoing.get(id) ?? []) affected.add(edge.to)
+      for (const from of incoming.get(id) ?? []) affected.add(from)
+    }
+  }
+  markConnected(unavailable)
+  markConnected(inconsistent)
+  if (unavailable.size) result.warnings.push('涉及摘要依赖或无效日期的任务链暂不计算总时差。')
+  if (inconsistent.size) result.warnings.push('部分任务早于前置任务或限制要求，请先修正排程冲突。')
   const queue = [...degree].filter(([, n]) => n === 0).map(([id]) => id)
   const order: string[] = []
   for (let i = 0; i < queue.length; i++) {
@@ -158,12 +187,31 @@ export function analyzeSchedule(tasks: Task[], dependencies: Dependency[], proje
     for (const e of outgoing.get(order[i]) ?? []) node.latest = Math.min(node.latest, nodes.get(e.to)!.latest - e.weight)
   }
   for (const [id, node] of nodes) {
-    const reason = cyclic.has(id) ? '循环依赖' : unavailable.has(id) ? '摘要依赖或无效日期' : node.task.auto_schedule === false ? '手动任务日期固定' : inconsistent.has(id) ? '请先修正排程冲突' : undefined
+    const reason = cyclic.has(id) ? '循环依赖' : unavailable.has(id) ? '摘要依赖或无效日期' : inconsistent.has(id) ? '请先修正排程冲突' : node.task.auto_schedule === false ? '手动任务日期固定' : undefined
     const slack = reason ? null : Math.round(node.latest - node.start)
     const successorGap = (outgoing.get(id) ?? []).reduce((min, edge) =>
       Math.min(min, nodes.get(edge.to)!.start - node.start - edge.weight), Infinity)
     const freeSlack = slack === null ? null : Math.max(0, Math.min(slack, successorGap))
-    result.tasks.set(id, { freeSlack, totalSlack: slack, critical: slack != null && slack <= 0, reason })
+    if (slack != null && slack <= 0) result.criticalTasks.add(id)
+    result.tasks.set(id, { freeSlack, totalSlack: slack, critical: result.criticalTasks.has(id), reason })
+  }
+  // A fixed task has no editable float. It can still be the last activity,
+  // or drive a critical automatic successor when its own dates are edited.
+  for (const [id, node] of nodes) {
+    if (node.task.auto_schedule !== false || cyclic.has(id) || unavailable.has(id) || inconsistent.has(id)) continue
+    const drives = (outgoing.get(id) ?? []).some(e =>
+      result.criticalTasks.has(e.to) && nodes.get(e.to)!.start === node.start + e.weight)
+    if (node.start + node.duration >= finish || drives) {
+      result.tasks.get(id)!.critical = true
+      result.criticalTasks.add(id)
+    }
+  }
+  for (const id of result.criticalTasks) {
+    let parent = byId.get(id)?.parent_id
+    while (parent && byId.has(parent) && !result.criticalSummaries.has(parent)) {
+      result.criticalSummaries.add(parent)
+      parent = byId.get(parent)?.parent_id
+    }
   }
   for (const e of edges) {
     const from = nodes.get(e.from)!, to = nodes.get(e.to)!

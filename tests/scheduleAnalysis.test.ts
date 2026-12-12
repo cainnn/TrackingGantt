@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Task, Dependency } from '../types'
-import { analyzeSchedule, scheduleMinute } from '../lib/scheduleAnalysis'
+import { analyzeSchedule, formatSlack, scheduleMinute } from '../lib/scheduleAnalysis'
+import { runFullCascade } from '../lib/clientScheduling'
+import { buildTaskScheduleEdit } from '../lib/clientTaskEdit'
 import { getPlanScheduleIssues, findPlanScheduleConflicts } from '../lib/planScheduleValidation'
 import { addMinutesStr } from '../lib/clientTime'
 
@@ -111,4 +113,75 @@ test('free slack respects the earliest successor gap and available project slack
   assert.equal(analyzeSchedule(tasks, links, date(120)).tasks.get('a')?.freeSlack, 10)
   tasks[0].deadline = date(34)
   assert.equal(analyzeSchedule(tasks, links, date(120)).tasks.get('a')?.freeSlack, 4)
+})
+
+test('extending the equipment order from 5 to 15 days moves opening and replaces the driving branch', () => {
+  const day = 1440
+  const activity = (id: string, start: number, duration: number) =>
+    task(id, start * day - 540, duration * day, { duration_unit: 'day', auto_schedule: true, is_milestone: duration === 0 })
+  const order = activity('order', 0, 5)
+  const tasks = [
+    activity('permits', 0, 10), order, activity('demolition', 10, 4), activity('plumbing', 14, 6),
+    activity('decor', 20, 4), activity('install', 20, 5), activity('prepare', 25, 5), activity('open', 30, 0),
+  ]
+  const links = [dep('permits', 'demolition'), dep('demolition', 'plumbing'), dep('order', 'plumbing'),
+    dep('plumbing', 'decor'), dep('plumbing', 'install'), dep('decor', 'prepare'), dep('install', 'prepare'), dep('prepare', 'open')]
+  const before = analyzeSchedule(tasks, links)
+  assert.deepEqual([...before.criticalTasks], ['permits', 'demolition', 'plumbing', 'install', 'prepare', 'open'])
+  assert.equal(before.tasks.get('order')?.freeSlack, 9 * day)
+  assert.equal(before.tasks.get('order')?.totalSlack, 9 * day)
+  assert.equal(before.tasks.get('decor')?.freeSlack, day)
+  assert.equal(before.tasks.get('decor')?.totalSlack, day)
+  assert.ok(before.criticalDependencies.has('demolitionplumbing'))
+  assert.ok(!before.criticalDependencies.has('orderplumbing'))
+  const edited = { ...order, ...buildTaskScheduleEdit(order, links, 'duration', '15', false) }
+  const updated = tasks.map(t => t === order ? edited : t)
+  const shifted = new Map(runFullCascade(updated, links, { isMinute: false }).map(t => [t.id, t]))
+  assert.equal(shifted.get('open')?.start_date, activity('open', 31, 0).start_date)
+  const after = analyzeSchedule(updated.map(t => shifted.get(t.id) ?? t), links)
+  assert.deepEqual([...after.criticalTasks], ['order', 'plumbing', 'install', 'prepare', 'open'])
+  assert.equal(after.tasks.get('permits')?.freeSlack, 0)
+  assert.equal(after.tasks.get('permits')?.totalSlack, day)
+  assert.equal(after.tasks.get('decor')?.freeSlack, day)
+  assert.equal(after.tasks.get('order')?.totalSlack, 0)
+  assert.ok(after.criticalDependencies.has('orderplumbing'))
+  assert.ok(!after.criticalDependencies.has('demolitionplumbing'))
+  assert.deepEqual(after.warnings, [])
+})
+
+test('tied branches include driving manual anchors and milestones but never assign float to fixed tasks', () => {
+  const tasks = [task('p', 0, 60), task('nested', 0, 60, { parent_id: 'p' }),
+    task('fixed', 0, 60, { parent_id: 'nested', auto_schedule: false }),
+    task('early', 0, 45, { auto_schedule: false }), task('parallel', 15, 45),
+    task('gate', 60, 0, { is_milestone: true })]
+  const result = analyzeSchedule(tasks, [dep('fixed', 'gate'), dep('early', 'gate'), dep('parallel', 'gate')])
+  assert.deepEqual(result.criticalTasks, new Set(['fixed', 'parallel', 'gate']))
+  assert.deepEqual(result.criticalSummaries, new Set(['p', 'nested']))
+  assert.equal(result.tasks.get('fixed')?.totalSlack, null)
+  assert.equal(result.tasks.get('fixed')?.critical, true)
+  assert.deepEqual(result.criticalDependencies, new Set(['fixedgate', 'parallelgate']))
+  const later = analyzeSchedule([...tasks, task('until', 0, 70)], [dep('fixed', 'gate')])
+  assert.deepEqual(later.criticalTasks, new Set(['until']))
+  assert.equal(later.criticalSummaries.size, 0)
+})
+
+test('independent tasks use the latest active leaf date, even with inactive children and bad imports', () => {
+  const result = analyzeSchedule([task('a', 0, 60), task('b', 30, 30), task('c', 0, 59),
+    task('p', 0, 100), task('child', 0, 100, { parent_id: 'p', inactive: true }),
+    task('invalid', 0, 90, { start_date: '2030-02-31' })], [])
+  assert.deepEqual(result.criticalTasks, new Set(['a', 'b']))
+  assert.equal(result.tasks.has('p'), false)
+  assert.equal(result.tasks.get('invalid')?.totalSlack, null)
+  assert.match(result.warnings.join(''), /日期/)
+  assert.equal(scheduleMinute('2030-01-01T25:00'), null)
+})
+
+test('slack formatting preserves sub-day differences in daily plans and uses hours in hourly plans', () => {
+  assert.equal(formatSlack(null, false), '—')
+  assert.equal(formatSlack(0, false), '0天')
+  assert.equal(formatSlack(9 * 1440, false), '+9天')
+  assert.equal(formatSlack(60, false), '+1小时')
+  assert.equal(formatSlack(-120, false), '-2小时')
+  assert.equal(formatSlack(72 * 60, true), '+72小时')
+  assert.equal(formatSlack(15, true), '+0.25小时')
 })
