@@ -13,11 +13,12 @@ const icons:Record<TeamSection,string>={mine:'M8 6h13M8 12h13M8 18h13M3 6h1M3 12
 
 
 /** Shared navigation shell. Navigation stays separate from plan state and saving. */
-export default function WorkspaceShell({ children, section, username, administrator, teamName, projectTeam, createLink, onSectionChange, onCreate, onLeave, onLogout }: {
+export default function WorkspaceShell({ children, section, username, administrator, teamName, projectTeam, projectFullscreen, createLink, onSectionChange, onCreate, onLeave, onLogout }: {
   children: ReactNode
   section: WorkspaceSection
   username: string
   projectTeam?: {name:string;open:()=>void}
+  projectFullscreen?: boolean
   teamName?: string
   createLink?: boolean
   administrator?: boolean
@@ -49,7 +50,8 @@ export default function WorkspaceShell({ children, section, username, administra
     const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMobile(false);setDirectory(false)}}
     window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)
   },[])
-  return <div className={`workspace-shell ${projectTeam?'project-shell':''} ${mobile?'nav-open':''} ${collapsed ? 'is-collapsed' : ''}`}>
+  return <div data-project-fullscreen={projectFullscreen || undefined}
+    className={`workspace-shell ${projectTeam?'project-shell':''} ${mobile?'nav-open':''} ${collapsed ? 'is-collapsed' : ''}`}>
     <button className="mobile-workspace-toggle" onClick={()=>{setMobile(!mobile);setCollapsed(false)}} aria-expanded={mobile} aria-label="工作区导航">☰</button>
     {mobile&&<button className="workspace-scrim" aria-label="关闭菜单" onClick={()=>setMobile(false)}/>}
     <aside className="workspace-sidebar" aria-label="工作区导航">

@@ -478,10 +478,19 @@ async function main() {
   // allows plan edits, but has no access to team resources or file imports.
   async function checkNoImport(tab) {
     await tab.waitForSelector('[data-task-row]');
+    const fullscreen='[data-action="toggle-fullscreen"]';
+    await tab.click(fullscreen);
+    await tab.waitForSelector('.project-shell[data-project-fullscreen]');
+    await tab.waitForSelector('.workspace-sidebar',{hidden:true});
     await tab.click('button[aria-label="更多工具"]');
     await tab.waitForSelector('[data-toolbar-row="extra"]');
     assert.equal(await tab.$('.pi-modal, [aria-label="导入"], input[type="file"][accept*=".mpp"]'),null);
     await tab.keyboard.press('Escape');
+    await tab.waitForSelector('[data-toolbar-row="extra"]',{hidden:true});
+    assert.equal(await tab.$eval(fullscreen,el=>el.getAttribute('aria-pressed')),'true');
+    await tab.click(fullscreen);
+    await tab.waitForSelector('.project-workspace-header',{visible:true});
+    assert.equal(await tab.$('.pi-modal, [aria-label="导入"], input[type="file"][accept*=".mpp"]'),null);
   }
   const share=await api('/share-links','POST',{projectId:project.id});
   const shared=await browser.createBrowserContext();

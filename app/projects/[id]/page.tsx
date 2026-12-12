@@ -27,6 +27,7 @@ import type { ChartViewState, SavedGanttView } from '@/lib/clientViewState'
 import { getTodayYmd } from '@/lib/statusDatePolicy'
 import { resolveTaskDateFilter, type TaskDateFilter } from '@/lib/taskDateFilter'
 import { useProjectViews } from '@/lib/client/useProjectViews'
+import { useProjectFullscreen } from '@/lib/client/useProjectFullscreen'
 import { useLivePlan } from '@/lib/client/useLivePlan'
 import Link from 'next/link'
 import WorkspaceShell from '@/components/WorkspaceShell'
@@ -93,6 +94,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
+  const { fullscreen, toggleFullscreen } = useProjectFullscreen()
   const [progressHost, setProgressHost] = useState<HTMLDivElement | null>(null)
   const viewNav = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -364,7 +366,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   if (!user) return null
 
   return (
-    <WorkspaceShell projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:()=>{setResourceTab('people');setWorkspaceView('people')}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
+    <WorkspaceShell projectFullscreen={fullscreen}
+      projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:()=>{setResourceTab('people');setWorkspaceView('people')}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
     }}>
       <header className="project-workspace-header">
@@ -407,6 +410,17 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>}
         <div className="project-progress-slot" ref={setProgressHost} />
         <ProjectGuide key={workspaceView} view={workspaceView} />
+        <button type="button" className="project-fullscreen-toggle" data-action="toggle-fullscreen"
+          aria-label={fullscreen ? '退出全屏' : '全屏'} aria-pressed={fullscreen}
+          title={fullscreen ? '退出全屏（Esc）' : '全屏'} onClick={toggleFullscreen}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d={fullscreen
+              ? 'M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6'
+              : 'M9 3H3v6m18 0V3h-6M3 15v6h6m6 0h6v-6'}/>
+          </svg>
+          <span>{fullscreen ? '退出全屏' : '全屏'}</span>
+        </button>
       </div>
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}

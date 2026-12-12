@@ -579,3 +579,34 @@ button.dashboard-bar:not(:disabled):hover { background:#f2f7fb; }
     scroll-padding-inline:8px 18px;
   }
 }
+
+/* Keep the same project and navigation mounted while the chart fills the screen. */
+.project-shell[data-project-fullscreen] {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+.project-shell[data-project-fullscreen] > :is(.workspace-sidebar, .workspace-scrim, .mobile-workspace-toggle),
+.project-shell[data-project-fullscreen] > .workspace-main > .project-workspace-header { display:none; }
+
+.project-fullscreen-toggle {
+  flex:none; display:inline-flex; align-items:center; justify-content:center;
+  white-space:nowrap; gap:6px; height:32px; padding-inline:8px; margin-right:10px;
+  border-radius:5px; color:#435362; font-size:13px; font-weight:500; cursor:pointer;
+}
+.project-fullscreen-toggle:hover, .project-fullscreen-toggle[aria-pressed=true] { background:#edf4fb; color:#1764bc; }
+.project-fullscreen-toggle:focus-visible { outline:2px solid #1764bc; outline-offset:1px; }
+@container project-menu (max-width: 1030px) {
+  .project-fullscreen-toggle { width:32px; padding:0; margin-right:6px; }
+  .project-fullscreen-toggle span { display:none; }
+}
+@container project-menu (max-width: 440px) {
+  .project-fullscreen-toggle { margin-right:3px; }
+  .project-shell .project-view-bar .project-guide-entry { margin-inline:4px; }
+}
+@container project-menu (max-width: 360px) {
+  .project-shell .project-view-nav {
+    padding-inline:4px 8px; scroll-padding-inline:4px 8px;
+    mask-image:linear-gradient(to left, transparent, black 6px);
+  }
+  .project-shell .project-view-nav > button { font-size:12px; }
+  .project-shell .project-view-bar .project-guide-entry { margin-inline:2px; }
+}

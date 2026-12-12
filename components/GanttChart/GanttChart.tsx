@@ -2721,6 +2721,8 @@ export default function GanttChart({
       e.preventDefault(); e.stopPropagation(); handleGridFillDown(); return
     }
     if (e.key === 'Escape') {
+      // With no editor or range to dismiss, Esc can leave in-page fullscreen.
+      if (!editing && !cellRangeEnd && !gridError && !cellRangeDrag.current && e.currentTarget.closest('[data-project-fullscreen]')) return
       e.preventDefault(); e.stopPropagation()
       cancelEditorRef.current = true; cellCommittedRef.current = true; nameCommittedRef.current = true
       setEditId(null); setCellEdit(null); setActiveEditor(null); setGridError('')
@@ -2929,6 +2931,7 @@ export default function GanttChart({
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col h-full overflow-hidden select-none"
+         data-gantt-gesture={!!(drag || connect || depDrag || rowDrag || statusDateDrag || splitterDrag || nameDrag || colResizeDrag) || undefined}
          style={{ fontFamily:'system-ui,sans-serif', fontSize:13,
                   cursor: (splitterDrag || nameDrag) ? 'col-resize' : undefined }}>
       {connect?.target && connect.target.taskId !== connect.fromTaskId && svgRef.current && ReactDOM.createPortal(
@@ -2976,9 +2979,12 @@ export default function GanttChart({
         </div>, document.body)
       })()}
 
-      {/* ── Left panel ───────────────────────────────────────────────── */}
+      {/* Keep the splitter and timeline reachable on narrow screens without
+          changing the panel width saved for the user's larger workspace. */}
       <div className={`${rightCollapsed ? 'flex-1' : 'flex-none'} bg-white`}
-           style={{ width: rightCollapsed ? undefined : effectivePanelW, minWidth: 0, overflowX: 'scroll', overflowY: 'hidden', transition: splitterDrag || restoringView ? undefined : 'width 0.15s ease' }}>
+           style={{ width: rightCollapsed ? undefined : effectivePanelW,
+                    maxWidth: rightCollapsed ? undefined : 'max(60%, calc(100% - 184px))',
+                    minWidth: 0, overflowX: 'scroll', overflowY: 'hidden', transition: splitterDrag || restoringView ? undefined : 'width 0.15s ease' }}>
        <div className="flex flex-col h-full" style={{ width: leftInnerW }}>
         {/* Column headers */}
         <div className="flex-none flex items-end border-b border-gray-300 bg-gray-50
@@ -2999,7 +3005,7 @@ export default function GanttChart({
           </div>
           <div style={{ width: nameColW - actionWidth, paddingLeft: 4, minWidth: MIN_NAME_W - actionWidth, position: 'relative' }}
                className="h-full flex items-center border-r border-gray-200 flex-none">
-            <span className="flex-1 text-center self-center">任务名称</span>
+            <span className="flex-1 text-center self-center max-sm:pl-6 max-sm:text-left">任务名称</span>
 
             {/* Name column resize handle — wider grab zone with hover highlight */}
             <div

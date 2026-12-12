@@ -15,6 +15,7 @@ async function checkGanttRows(page) {
     const layout = await page.evaluate((menu, tools) => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect()
       const tabs = rect(menu)
+      const fullscreen = rect(menu + ' [data-action="toggle-fullscreen"]')
       const commands = rect(tools)
       const sameLine = (selector, row) => [...document.querySelectorAll(selector)].every(el => {
         const box = el.getBoundingClientRect()
@@ -25,6 +26,7 @@ async function checkGanttRows(page) {
         oneMenu: sameLine(menu + ' button', tabs),
         oneToolbar: sameLine(tools + ' button', commands),
         fits: document.querySelector(tools).scrollWidth <= commands.width + 1,
+        fullscreenVisible: fullscreen.width >= 28 && fullscreen.left >= tabs.left && fullscreen.right <= tabs.right + 1,
         dateVisible: rect(menu + ' [data-toolbar-row=progress] input[type=text]').width > 0,
         zoomVisible: rect(tools + ' input[aria-label="时间轴缩放"]').width > 0,
         criticalVisible: rect(tools + ' > button[aria-label="关键路径"]').width > 0,

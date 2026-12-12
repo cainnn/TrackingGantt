@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dependencyRoute, downstreamLookup, rangeIndices, routeIntersects, viewportRange } from '../lib/ganttViewport'
+import { dependencyRoute, downstreamLookup, measureScrollAxis, rangeIndices, routeIntersects, viewportRange } from '../lib/ganttViewport'
 import type { Dependency } from '../types'
 
 test('virtual rows retain global indices, overscan and clamp after filtering', () => {
@@ -36,4 +36,27 @@ test('lazy downstream traversal handles long chains, branching, inactive links a
   assert.equal(lookup('0').length, 9999)
   assert.deepEqual(lookup('missing'), [])
   assert.equal(lookup('9999').includes('9999'), false)
+})
+
+test('fullscreen returns to the original task or date after one or more viewport clamps', () => {
+  const initial = measureScrollAxis(undefined, 1131, 660, 1800)
+  const wide = measureScrollAxis(initial, 1090, 710, 1800)
+  const taller = measureScrollAxis(wide, 1000, 800, 1800)
+  const restored = measureScrollAxis(taller, 1000, 660, 1800)
+  assert.equal(wide.position, 1090)
+  assert.equal(taller.position, 1000)
+  assert.deepEqual(restored, initial)
+  const fits = measureScrollAxis(initial, 0, 2000, 2000)
+  assert.deepEqual(measureScrollAxis(fits, 0, 660, 1800), initial)
+})
+
+test('fullscreen respects manual scrolling, filtering and changes to the timeline scale', () => {
+  const initial = measureScrollAxis(undefined, 500, 500, 1000)
+  const wide = measureScrollAxis(initial, 300, 700, 1000)
+  const moved = measureScrollAxis(wide, 42, 700, 1000)
+  assert.equal(measureScrollAxis(moved, 42, 500, 1000).position, 42)
+  const filtered = measureScrollAxis(wide, 160, 700, 860)
+  assert.equal(measureScrollAxis(filtered, 160, 500, 860).position, 160)
+  const zoomed = measureScrollAxis(wide, 300, 700, 2000)
+  assert.equal(measureScrollAxis(zoomed, 300, 500, 2000).position, 300)
 })
