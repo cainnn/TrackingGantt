@@ -460,8 +460,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         }}
         showCriticalPath={showCriticalPath}
         onToggleCriticalPath={() => { setWorkspaceView('gantt'); setShowCriticalPath(v => !v) }}
-        visibleCols={visibleCols}
-        onVisibleColsChange={handleVisibleColsChange}
         indicators={indicators}
         onIndicatorsChange={handleIndicatorsChange}
         onDiscardChanges={() => {

@@ -35,7 +35,7 @@ import { scheduleDurationMinutes } from '@/lib/clientTaskEdit'
 import YmdDateInput from '@/components/YmdDateInput'
 import { parseExcelFile, validateImportData, type ImportTask, type ImportDep, type ImportProjectLine } from '@/lib/client/excelImport'
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
-import type { OptionalCol, IndicatorsConfig } from './GanttChart'
+import type { IndicatorsConfig } from './GanttChart'
 import TaskBaselineSummary from './TaskBaselineSummary'
 import { diffSnapshots, type SnapshotTask, type DiffItem } from '@/lib/versionDiff'
 import { runFullCascade } from '@/lib/clientScheduling'
@@ -186,8 +186,6 @@ interface GanttToolbarProps {
   onToggleTrace?: () => void
   onDrivingPath?: () => void
   onAllPredecessors?: () => void
-  visibleCols?: OptionalCol[]
-  onVisibleColsChange?: (cols: OptionalCol[]) => void
   indicators?: IndicatorsConfig
   onIndicatorsChange?: (next: IndicatorsConfig) => void
   onDiscardChanges?: () => void
@@ -207,8 +205,6 @@ export default function GanttToolbar({
   onAutoAI,
   showCriticalPath,
   onToggleCriticalPath,
-  visibleCols,
-  onVisibleColsChange,
   indicators,
   onIndicatorsChange,
   onDiscardChanges,
@@ -1537,14 +1533,6 @@ export default function GanttToolbar({
             关键路径
           </button>
         )}
-        {onVisibleColsChange && <button type="button" className="chart-float-toggle"
-          title="查看总时差和自由时差，以及任务条右侧的可延迟时间" aria-pressed={visibleCols?.includes('slack') && visibleCols.includes('freeSlack')}
-          onClick={() => {
-            const cols = visibleCols ?? []
-            onVisibleColsChange(cols.includes('slack') && cols.includes('freeSlack')
-              ? cols.filter(col => col !== 'slack' && col !== 'freeSlack')
-              : [...new Set<OptionalCol>([...cols, 'slack', 'freeSlack'])])
-          }}>浮动</button>}
         <button type="button" onClick={() => setScheduleIssuesOpen(true)} className="h-8 whitespace-nowrap rounded border border-gray-300 bg-white px-2.5 text-[13px] text-gray-700 hover:bg-gray-50">排程检查</button>
         <button type="button" disabled={!!viewSnapshot} aria-expanded={baselinePanelOpen} onClick={() => setBaselinePanelOpen(v => !v)}
           title="设定或更换项目的固定基线"
