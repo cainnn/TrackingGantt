@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { Task, Dependency } from '../types'
 import { analyzeSchedule, formatSlack, scheduleMinute } from '../lib/scheduleAnalysis'
 import { runFullCascade } from '../lib/clientScheduling'
-import { buildTaskScheduleEdit } from '../lib/clientTaskEdit'
+import { buildTaskScheduleEdit, resizeTaskSchedule } from '../lib/clientTaskEdit'
 import { getPlanScheduleIssues, findPlanScheduleConflicts } from '../lib/planScheduleValidation'
 import { addMinutesStr } from '../lib/clientTime'
 
@@ -113,6 +113,35 @@ test('free slack respects the earliest successor gap and available project slack
   assert.equal(analyzeSchedule(tasks, links, date(120)).tasks.get('a')?.freeSlack, 10)
   tasks[0].deadline = date(34)
   assert.equal(analyzeSchedule(tasks, links, date(120)).tasks.get('a')?.freeSlack, 4)
+})
+
+test('a daily duration edit and a bar resize retain hourly dependency anchors on the critical path', () => {
+  const day = 1440
+  const predecessor = task('a', -540, day)
+  const dependent = task('b', day - 540 + 180, day, { auto_schedule: true })
+  const link = dep('a', 'b', 2, 180)
+  const changed = { ...dependent, ...buildTaskScheduleEdit(dependent, [link], 'duration', '2', false) }
+  assert.equal(changed.start_date, '2030-01-02T03:00:00')
+  assert.equal(changed.end_date, '2030-01-04T03:00:00')
+  const dragged = resizeTaskSchedule(dependent, 'end', changed.end_date!, false)
+  assert.deepEqual(dragged, changed)
+  const analysis = analyzeSchedule([predecessor, dragged], [link])
+  assert.deepEqual(analysis.warnings, [])
+  assert.deepEqual(analysis.criticalDependencies, new Set([link.id]))
+
+  const finishLink = dep('a', 'b', 3, -180)
+  const finishAnchored = task('b', -540 - 180, day, { auto_schedule: true })
+  const extended = { ...finishAnchored, ...buildTaskScheduleEdit(finishAnchored, [finishLink], 'duration', '2', false) }
+  assert.equal(extended.end_date, '2030-01-01T21:00:00')
+  assert.equal(extended.start_date, '2029-12-30T21:00:00')
+  assert.deepEqual(resizeTaskSchedule(finishAnchored, 'start', extended.start_date!, false), extended)
+  // A three-hour lead leaves b with spare time until it gains a successor
+  // whose finish determines the project end.
+  assert.equal(analyzeSchedule([predecessor, extended], [finishLink]).tasks.get('b')?.totalSlack, 180)
+  const handoff = task('c', day - 540 - 180, day)
+  const next = dep('b', 'c')
+  const withHandoff = analyzeSchedule([predecessor, extended, handoff], [finishLink, next])
+  assert.deepEqual(withHandoff.criticalDependencies, new Set([finishLink.id, next.id]))
 })
 
 test('extending the equipment order from 5 to 15 days moves opening and replaces the driving branch', () => {

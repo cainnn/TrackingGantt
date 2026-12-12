@@ -12,13 +12,17 @@ export function normalizeScheduleDate(date: string | null | undefined, isMinute:
   return toDateTimeStr(isMinute ? date : date?.slice(0, 10))
 }
 
+// Both endpoints are normalized local calendar values. Count wall-clock
+// hours so a clock change does not add or remove an hour from a day plan.
+function calendarSpan(start: string, end: string) {
+  return (Date.parse(end + 'Z') - Date.parse(start + 'Z')) / 60_000
+}
+
 export function scheduleDurationMinutes(startDate: string | null, endDate: string | null, isMinute: boolean): number | null {
   const start = normalizeScheduleDate(startDate, isMinute)
   const end = normalizeScheduleDate(endDate, isMinute)
   if (!start || !end) return null
-  // Day inputs represent calendar dates, independent of UTC offsets or DST.
-  return isMinute ? diffMinutesStr(start, end)
-    : (Date.parse(`${end.slice(0, 10)}T00:00:00Z`) - Date.parse(`${start.slice(0, 10)}T00:00:00Z`)) / 60_000
+  return isMinute ? diffMinutesStr(start, end) : calendarSpan(start, end)
 }
 
 export function defaultTaskSchedule(startDate: string | null, isMinute: boolean, isMilestone = false): Pick<Task, 'start_date' | 'end_date' | 'duration'> {
@@ -29,11 +33,13 @@ export function defaultTaskSchedule(startDate: string | null, isMinute: boolean,
 
 /** Clamp the resized edge and duration together so the stored span stays consistent. */
 export function resizeTaskSchedule(task: Task, edge: 'start' | 'end', value: string, isMinute: boolean): Task {
-  let start = normalizeScheduleDate(edge === 'start' ? value : task.start_date, isMinute)
-  let end = normalizeScheduleDate(edge === 'end' ? value : task.end_date, isMinute)
-  if (isMinute) { start = alignHour(start); end = alignHour(end, 'end') }
-  const span = scheduleDurationMinutes(start, end, isMinute)
-  if (span == null) return task
+  // A day-scale drag changes whole days, but the dependency can anchor the
+  // original endpoint at any whole hour. Do not erase that offset on drop.
+  let start = alignHour(edge === 'start' ? value : task.start_date)
+  let end = alignHour(edge === 'end' ? value : task.end_date, 'end')
+  if (!start || !end) return task
+  const span = isMinute ? diffMinutesStr(start, end) : calendarSpan(start, end)
+  if (!Number.isFinite(span)) return task
   const minimum = task.is_milestone ? 0 : isMinute ? SNAP_INTERVAL : MIN_PER_DAY
   const duration = task.is_milestone ? 0 : Math.max(minimum, span)
   if (duration !== span) {
@@ -78,11 +84,11 @@ export function buildTaskScheduleEdit(
     const duration = input * (isMinute ? MIN_PER_HOUR : MIN_PER_DAY)
     if (!Number.isSafeInteger(duration)) return {}
     const previous = anchoredToEnd ? task.end_date : task.start_date
-    const anchor = isMinute ? alignHour(previous, anchoredToEnd ? 'end' : 'start') : normalizeDate(previous)
+    const anchor = alignHour(previous, anchoredToEnd ? 'end' : 'start')
     if (!anchor) return {}
     const date = addMinutesStr(anchor, anchoredToEnd ? -duration : duration)
     if (!date) return {}
-    const aligned = anchor !== normalizeDate(previous) ? { [anchoredToEnd ? 'end_date' : 'start_date']: anchor } : {}
+    const aligned = anchor !== toDateTimeStr(previous) ? { [anchoredToEnd ? 'end_date' : 'start_date']: anchor } : {}
     return { ...aligned, ...(anchoredToEnd ? { duration, start_date: date } : { duration, end_date: date }) }
   }
 
