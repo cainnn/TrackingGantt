@@ -9,7 +9,8 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
   const page = await browser.newPage()
   const errors = []
   page.on('pageerror', err => errors.push(err.message))
-  page.on('dialog', async dialog => { errors.push(dialog.message()); await dialog.dismiss() })
+  const unexpectedDialog = async dialog => { errors.push(dialog.message()); await dialog.dismiss() }
+  page.on('dialog', unexpectedDialog)
   page.setDefaultTimeout(10000)
   const { id } = await api('/projects', {
     name: '关键路径验收 ' + Date.now(), start_date: day(0), status_date: day(5), time_granularity: 'day',
@@ -100,11 +101,13 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
     await page.click('button[title="全部折叠"]')
     await page.waitForSelector(bar('order'), {hidden: true})
     assert.ok(await page.$(bar('phase') + '[data-critical-summary=true]'))
+    assert.equal((await page.$$('[data-dependency-id]')).length, 0, 'collapsed groups have no self-links')
     await page.click('button[title="全部展开"]')
     await assertPath(permitPath)
     await toggleFilter()
     await page.waitForSelector(bar('order'), {hidden: true})
     assert.equal((await page.$$('[data-task-row]')).length, permitPath.length + 1)
+    assert.equal((await page.$$('[data-dependency-id]')).length, permitPath.length - 1, 'filtered links do not attach to a parent')
     await page.click(toggle)
     assert.equal(await page.$('[data-critical=true]'), null)
     assert.equal((await page.$$('[data-task-row]')).length, permitPath.length + 1)
@@ -124,6 +127,13 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
       .find(el => el.textContent.trim() === '持续时间'))
     await duration.asElement().click()
     await page.keyboard.press('Escape')
+    // Column changes animate the split pane. Wait until the resize handle
+    // has reached its actual screen position before measuring the drag.
+    await page.$eval('[data-gantt-grid]', async grid => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      const panel = grid.parentElement.parentElement
+      await Promise.all(panel.getAnimations().map(animation => animation.finished))
+    })
     await showPlan()
     const positions = await page.$eval(cell('order', 'duration'), el => {
       const actions = el.parentElement.querySelector('.task-action-cell').getBoundingClientRect()
@@ -144,10 +154,42 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
     const box = await (await page.$(bar('order') + ' [data-link-body]')).boundingBox()
     const x = box.x + box.width - 5
     const y = box.y + box.height / 2
+    const marker = '[data-status-date-handle=label]'
+    const status = '[data-status-date-handle=body]'
+    const handle = await page.$eval(status, el => el.getBoundingClientRect().toJSON())
+    assert.ok(Math.abs(handle.x - (x + 5)) < 1, 'status date coincides with equipment delivery')
+    // Dates remain draggable from either the label or an empty part of the line.
+    const badge = await (await page.$(marker)).boundingBox()
+    for (const [left, top] of [[handle.x, handle.bottom - 34], [badge.x + badge.width / 2, badge.y + badge.height / 2]]) {
+      await page.mouse.move(left, top)
+      await page.mouse.down()
+      await page.mouse.move(left + colWidth, top, {steps: 3})
+      await page.waitForSelector(marker + '[data-date^="' + day(6) + '"]')
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await page.waitForSelector(marker + '[data-date^="' + day(5) + '"]')
+    }
     await page.mouse.move(x, y)
+    const hit = await page.evaluate((x, y) => {
+      const el = document.elementFromPoint(x, y)
+      return el.closest('[data-task-bar]')?.dataset.taskBar ?? el.outerHTML.slice(0, 160)
+    }, x, y)
+    assert.equal(hit, ids.order, 'the status marker must not intercept a bar resize')
     await page.mouse.down()
-    await page.mouse.move(x + 10 * colWidth, y, {steps: 8})
+    // At exactly nine days both branches drive the finish. A throttled
+    // preview may still show that tie when the pointer reaches day ten.
+    const dragDays = async days => {
+      await page.mouse.move(x + days * colWidth, y, {steps: 4})
+      await page.waitForFunction((selector, width) => document.querySelector(selector)?.width.baseVal.value === width,
+        {}, bar('order') + ' [data-link-body]', (days + 5) * colWidth)
+    }
+    await dragDays(9)
+    assert.ok(await page.$(bar('order') + '[data-critical=true]'))
+    assert.ok(await page.$(bar('permits') + '[data-critical=true]'))
+    assert.equal(await milestoneX(), initialX)
+    await dragDays(10)
     await assertPath(orderPath)
+    assert.ok(await page.$(marker + '[data-date^="' + day(5) + '"]'))
     assert.equal(await milestoneX(), initialX + colWidth)
     await page.keyboard.press('Escape')
     await page.mouse.up()
@@ -195,8 +237,12 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
     assert.equal(await page.$('[data-col="freeSlack"]'), null)
     assert.ok(await page.$(cell('order', 'duration')))
     await assertPath(orderPath)
+    console.log('PASS critical branch ties, status drag, hidden links, filter, float overlays, 5→15 days, undo, redo and save')
+    page.off('dialog', unexpectedDialog)
+    await require('./check-schedule-import-ui.cjs')(page, bar('order'))
+    assert.deepEqual((await saved()).map(t => t.id).sort(), tasks.map(t => t.id).sort(), 'imports stay in the draft')
+    await assertPath(orderPath)
     assert.deepEqual(errors, [])
-    console.log('PASS critical branches, summary, filter, float overlays, 5→15 days, undo, redo and save')
     await require('./check-project-guide-ui.cjs')(browser, url)
     console.log('PASS responsive commands and guided tours')
   } finally {

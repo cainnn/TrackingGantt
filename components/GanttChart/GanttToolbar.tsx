@@ -175,7 +175,7 @@ interface GanttToolbarProps {
   onExpandAll: () => void
   onCascadeSort: (column: 'start' | 'end' | 'duration' | null) => void
   onCollapseAll: () => void
-  onFocusTask: () => void
+  onFocusTask: (id?: string) => void
   onTimelineNavigate?: (kind: 'all' | 'selection' | 'status') => void
   viewControls?: (saveRequest: number) => React.ReactNode
   remotePlan?: SaveBaseline | null
@@ -980,7 +980,7 @@ export default function GanttToolbar({
     if (cascaded.length) dispatch(updateTasks(cascaded))
     dispatch(markDirty([...result.tasksToAdd, ...result.tasksToUpdate, ...cascaded].map(t => t.id)))
     dispatch(setSelectedIds(result.tasksToAdd.map(t => t.id)))
-    requestAnimationFrame(() => onFocusTask())
+    requestAnimationFrame(() => onFocusTask(result.tasksToAdd[0].id))
     if (result.skippedDependencies?.length) alert(`任务已复制，${result.skippedDependencies.length} 条依赖无法保留：\n${[...new Set(result.skippedDependencies.map(w => w.reason))].join('\n')}`)
   }, [dispatch, tasks, dependencies, clipboard, clipboardDeps, selectedIds, isMinute, readOnly, onFocusTask])
 
@@ -1467,7 +1467,7 @@ export default function GanttToolbar({
           { label: '提升任务层级', disabled: !hasSelection, divider: true, onSelect: handlePromote },
           { label: '降为子任务', disabled: !hasSelection, onSelect: handleDemote },
         ] : []),
-        { label: '定位到选中任务', disabled: !hasSelection, onSelect: onFocusTask },
+        { label: '定位到选中任务', disabled: !hasSelection, onSelect: () => onFocusTask() },
         ...(!readOnly ? [{ label: '仅删除父任务（保留子任务）', disabled: !selectedParent, danger: true, divider: true, onSelect: handleDeleteParentOnly }] : []),
       ]} />
 
@@ -1692,7 +1692,7 @@ export default function GanttToolbar({
         isMinute={isMinute}
         onRepair={!readOnly && !viewSnapshot && !history.saving && !history.uncertain ? () => { setScheduleIssuesOpen(false); setTaskRepairOpen(true) } : undefined}
         onClose={() => setScheduleIssuesOpen(false)}
-        onLocate={id => { dispatch(setSelectedIds([id])); onExpandAll(); onFocusTask(); setScheduleIssuesOpen(false) }}
+        onLocate={id => { dispatch(setSelectedIds([id])); onExpandAll(); onFocusTask(id); setScheduleIssuesOpen(false) }}
         onEdit={!readOnly && !history.saving ? id => { dispatch(setSelectedIds([id])); setScheduleIssuesOpen(false); setEditModalOpen(true) } : undefined}
         onUndo={!readOnly && history.past.length > 0 && !history.saving && !history.uncertain ? () => dispatch(undoDraft()) : undefined} />}
       {/* Edit Task Modal */}

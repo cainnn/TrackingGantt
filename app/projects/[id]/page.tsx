@@ -341,6 +341,22 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const handleCaptureReady = useCallback((capture: (() => ChartViewState) | null) => { chartCapture.current = capture }, [])
 
+  // Diagnostics cover the entire plan. Reveal a target outside the current
+  // filters, but keep a useful filter when the requested row already matches.
+  const focusTask = (id = selectedIds[0]) => {
+    const target = displayedTasks.find(t => t.id === id)
+    if (!target || !taskPredicate(target)) setFilters(emptyFilters())
+    if (traceOnly && !traceHighlight?.taskIds.has(id)) setTraceOnly(false)
+    setWorkspaceView('gantt')
+    setDateFilter(null)
+    setSearchQuery('')
+    setFocusSignal(n => n + 1)
+  }
+  const locateTask = (id: string) => {
+    dispatch(setSelectedIds([id]))
+    focusTask(id)
+  }
+
   const confirmLeave = () => !(draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) || confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')
 
   const filterControls = <WorkspaceFilter meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />
@@ -463,7 +479,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           }
         }}
         onCollapseAll={() => setCollapseAllSignal(n => n + 1)}
-        onFocusTask={() => { setWorkspaceView('gantt'); setDateFilter(null); setSearchQuery(''); setFocusSignal(n => n + 1) }}
+        onFocusTask={focusTask}
         onTimelineNavigate={kind => { setWorkspaceView('gantt'); setTimelineRequest(prev => ({ kind, id: (prev?.id ?? 0) + 1 })) }}
         viewControls={saveRequest => <SavedViewsMenu projectId={projectId} layouts={layouts} saveRequest={saveRequest} capture={() => {
           const chart = chartCapture.current?.()
@@ -534,12 +550,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           /> : <div role="status" className="flex h-64 items-center justify-center text-sm text-gray-500">正在加载项目布局…</div>}
         </div>
         {impactOpen && <ScheduleImpactPanel readOnly={isViewOnly} isMinute={isMinute}
-          onClose={() => setImpactOpen(false)} onLocate={id => {
-            setSearchQuery('')
-            setDateFilter(null)
-            dispatch(setSelectedIds([id]))
-            setFocusSignal(n => n + 1)
-          }} />}
+          onClose={() => setImpactOpen(false)} onLocate={locateTask} />}
         {showAI && (
           <AIChatPanel
             projectId={projectId}
@@ -557,7 +568,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
         baseline={viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline} onSave={workspace.save}
         onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
-        onLocate={id => { setWorkspaceView('gantt'); setSearchQuery(''); setDateFilter(null); setFilters(emptyFilters()); dispatch(setSelectedIds([id])); setFocusSignal(n => n + 1) }} /></div>}
+        onLocate={locateTask} /></div>}
       </div>
       <PlanningWizard />
       {traceOpen && traceGraph && <DependencyTracePanel key={viewSnapshot?.versionId ?? 'current'} graph={traceGraph}
@@ -567,7 +578,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onOnlyPathChange={setTraceOnly} onClose={() => setTraceOpen(false)}
         onClear={() => { setTraceMode('direct'); setTraceOnly(false) }}
         onFit={() => setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...(tracePath?.taskIds ?? [])], id: (prev?.id ?? 0) + 1 }))}
-        onLocate={id => { dispatch(setSelectedIds([id])); setSearchQuery(''); setDateFilter(null); setFocusSignal(n => n + 1) }} />}
+        onLocate={locateTask} />}
       {allocation&&!isViewOnly&&['gantt','board','list','workload'].includes(workspaceView)&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
         members={workspace.members} meta={workspace.data.taskMeta[allocation.task.id]} busy={workspace.saving||workspace.loading} error={workspace.error}
         canAdd={user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'} onReload={workspace.reload} onClose={()=>setAllocation(null)}

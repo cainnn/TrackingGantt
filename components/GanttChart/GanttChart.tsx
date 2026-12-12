@@ -852,11 +852,12 @@ export default function GanttChart({
     [analysisTasks, effectiveChartStatusDate, progressMode]
   )
 
-  const displayRows = useMemo((): FlatRow[] => {
+  const { displayRows, includedTaskIds } = useMemo(() => {
     const withPreview = Object.keys(previewMap).length
       ? flatRows.map(r => previewMap[r.task.id] ? { ...r, task: previewMap[r.task.id] } : r)
       : flatRows
     let rows = withPreview
+    let includedTaskIds: Set<string> | undefined
 
     // 安全地向上遍历祖先链并加入 matched，防止循环引用
     const addAncestors = (t: Task, matched: Set<string>) => {
@@ -873,6 +874,7 @@ export default function GanttChart({
       const direct = new Set(tasks.filter(matches).map(task => task.id))
       const matched = new Set(direct)
       tasks.forEach(task => { if (direct.has(task.id)) addAncestors(task, matched) })
+      includedTaskIds = matched
       // Ancestors remain visible for orientation, but are not fill targets.
       rows = rows.filter(row => matched.has(row.task.id)).map(row => ({ ...row, contextOnly: row.contextOnly || !direct.has(row.task.id) }))
     }
@@ -975,10 +977,10 @@ export default function GanttChart({
         }
       }
       emit(null)
-      return rebuilt
+      rows = rebuilt
     }
 
-    return rows
+    return { displayRows: rows, includedTaskIds }
   }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
 
@@ -1022,6 +1024,8 @@ export default function GanttChart({
 
   const dependencyGeometry = useMemo(() => {
     const resolveRow = (id: string) => {
+      // Only collapsed children may route through a visible ancestor.
+      if (includedTaskIds && !includedTaskIds.has(id)) return undefined
       const seen = new Set<string>()
       let current: string | null = id
       while (current && !seen.has(current)) {
@@ -1032,7 +1036,7 @@ export default function GanttChart({
     }
     return deps.flatMap(dep => {
       const fi = resolveRow(dep.from_task_id), ti = resolveRow(dep.to_task_id)
-      if (fi === undefined || ti === undefined) return []
+      if (fi === undefined || ti === undefined || fi === ti) return []
       const from = displayRows[fi].task, to = displayRows[ti].task
       if (!from.start_date || !from.end_date || !to.start_date || !to.end_date) return []
       const fromStart = dateToX(new Date(from.start_date)), toStart = dateToX(new Date(to.start_date))
@@ -1042,7 +1046,7 @@ export default function GanttChart({
       const y1 = fi * ROW_H + ROW_H / 2, y2 = ti * ROW_H + ROW_H / 2
       return [{ dep, x1, x2, y1, y2, ...dependencyRoute(x1, y1, x2, y2, type) }]
     })
-  }, [deps, displayRows, rowIdx, taskById, dateToX])
+  }, [deps, displayRows, includedTaskIds, rowIdx, taskById, dateToX])
   const visibleDependencies = useMemo(() => dependencyGeometry.filter(item => item.dep.id === selectedDep || item.dep.id === depDrag?.depId || routeIntersects(item.points, {
     left: viewport.left - 160, right: viewport.left + viewport.width + 160,
     top: rowWindow.start * ROW_H, bottom: rowWindow.end * ROW_H,
@@ -2351,6 +2355,10 @@ export default function GanttChart({
   const totalW = Math.max(totalDays * colW, rightW + 100)
   const totalH = displayRows.length * ROW_H
   const plotHeight = Math.max(totalH + 8, viewport.height)
+  const statusMarker = effectiveChartStatusDate ? {
+    x: dateToX(new Date(effectiveChartStatusDate)),
+    label: fmtStatusLineLabel(effectiveChartStatusDate, isMinute),
+  } : null
 
   // ── Dynamic panel sizing ─────────────────────────────────────────────────
   const effectivePanelW = panelCollapsed ? 0 : panelW
@@ -3827,13 +3835,13 @@ export default function GanttChart({
                         fill={pl.color} fontWeight={600}>{pl.name}</text>
                 )
               }
-              if (effectiveChartStatusDate) {
-                const x = dateToX(new Date(effectiveChartStatusDate))
+              if (statusMarker) {
+                const { x } = statusMarker
                 const badgeWidth = 66
                 const badgeX = x + badgeWidth > Math.min(totalW, viewport.left + viewport.width) ? Math.max(0, x - badgeWidth) : x
                 nodes.push(<g key="status-marker" data-status-date-handle="label" data-date={effectiveChartStatusDate}
                   transform={`translate(${x} ${HDR_H})`} style={{cursor:'col-resize'}} onMouseDown={startStatusDateDrag}>
-                  <title>{`状态日期 · ${fmtStatusLineLabel(effectiveChartStatusDate, isMinute)}`}</title>
+                  <title>{`状态日期 · ${statusMarker.label}`}</title>
                   <rect x={badgeX-x} width={badgeWidth} height={MARKER_H} rx={2} fill="#ce4b55" />
                   <text x={badgeX-x+badgeWidth/2} y={14} textAnchor="middle" fontSize={12} fill="white">状态日期</text>
                 </g>)
@@ -4020,6 +4028,18 @@ export default function GanttChart({
                 fill={total ? '#688695' : 'url(#gantt-slack-hatch)'} stroke="#688695" strokeWidth={total ? 0 : 0.7} data-float="free" />}
             </g>
           })}
+
+          {/* Keep the wide drag target behind the interactive bars and links.
+              Draw the visible status line last so it still crosses the bars. */}
+          {statusMarker && <line
+            x1={statusMarker.x} y1={0} x2={statusMarker.x} y2={plotHeight}
+            stroke="transparent" strokeWidth={14}
+            style={{ cursor: viewSnapshot ? 'ew-resize' : 'col-resize' }}
+            data-status-date-handle="body"
+            role="slider" tabIndex={0} aria-label="状态日期线" aria-valuetext={statusMarker.label}
+            onKeyDown={handleStatusDateKey}
+            onMouseDown={startStatusDateDrag}
+          />}
 
           {/* Dependency arrows — 渲染在 bar 之前，避免 10px 命中带覆盖任务条阻挡拖拽 */}
           {visibleDependencies.map(({ dep, x1, x2, y1, y2, path: d }) => {
@@ -4317,21 +4337,11 @@ export default function GanttChart({
             )
           })}
           {/* Status date */}
-          {effectiveChartStatusDate && (() => {
-            const sx = dateToX(new Date(effectiveChartStatusDate))
-            const label = fmtStatusLineLabel(effectiveChartStatusDate, isMinute)
+          {statusMarker && (() => {
+            const { x: sx, label } = statusMarker
             const badgeW = Math.max(92, label.length * 7 + 16)
             return (
               <g>
-                <line
-                  x1={sx} y1={0} x2={sx} y2={plotHeight}
-                  stroke="transparent" strokeWidth={14}
-                  style={{ cursor: viewSnapshot ? 'ew-resize' : 'col-resize' }}
-                  data-status-date-handle="body"
-                  role="slider" tabIndex={0} aria-label="状态日期线" aria-valuetext={label}
-                  onKeyDown={handleStatusDateKey}
-                  onMouseDown={startStatusDateDrag}
-                />
                 <line x1={sx} y1={0} x2={sx} y2={plotHeight}
                       stroke="#e65460" strokeWidth={statusDateDrag ? 2.5 : 1.5}
                       pointerEvents="none" />
