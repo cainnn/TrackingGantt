@@ -15,7 +15,16 @@ export type BoardStage = keyof typeof BOARD_STAGES
 export const TASK_PRIORITIES = { urgent: '紧急', high: '高', normal: '普通', low: '低' } as const
 export type TaskPriority = keyof typeof TASK_PRIORITIES
 export interface PersonAllocation { userId:string; username:string; hours:number }
-export interface TaskMeta { color?:string|null; virtualNames?:string[]; people?:PersonAllocation[]; stage?: BoardStage; priority?: TaskPriority; effortHours?: number | null }
+export interface TaskMeta {
+  /** Derived from dependencies for live views and snapshots, never accepted in a patch. */
+  waitingFor?: string[]
+  color?: string | null
+  virtualNames?: string[]
+  people?: PersonAllocation[]
+  stage?: BoardStage
+  priority?: TaskPriority
+  effortHours?: number | null
+}
 export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
   const people=meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
   return [...new Set([...people,...(meta?.virtualNames ?? [])])]

@@ -5,6 +5,8 @@ import { getAccessibleProject } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
 import { isProjectHealth, validateTaskMeta, validateResources } from '@/lib/projectWorkspace'
+import { isHourlyProject } from '@/lib/projectPrecision'
+import { waitingForPredecessors } from '@/lib/statusScheduling'
 
 import {saveTaskResources,withResourceNames} from '@/lib/server/taskResourceAssignments'
 import {InputError} from '@/lib/server/teamApi'
@@ -49,13 +51,28 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     await client.query('BEGIN')
     const access = projectAccessSql(auth.value, 2)
-    const project = (await client.query(`SELECT p.id FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE`, [id, ...access.values])).rows[0]
+    const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.time_granularity
+      FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE`, [id, ...access.values])).rows[0]
     if (!project) { await client.query('ROLLBACK'); return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 }) }
     await client.query('INSERT INTO project_workspace(project_id) VALUES($1) ON CONFLICT DO NOTHING', [id])
     const current = (await client.query('SELECT * FROM project_workspace WHERE project_id=$1 FOR UPDATE', [id])).rows[0]
     if (current.revision !== body.revision) { await client.query('ROLLBACK'); return NextResponse.json(failure('工作区已被其他人修改，请重新加载后重试', 409), { status: 409 }) }
     if (body.action === 'task') {
       if (!(await client.query('SELECT id FROM tasks WHERE id=$1 AND project_id=$2 AND is_deleted=false', [body.taskId, id])).rows.length) { await client.query('ROLLBACK'); return NextResponse.json(failure('请先保存新建任务，或重新加载已删除的任务', 409), { status: 409 }) }
+      if (patch?.stage && patch.stage !== 'open' && project.progress_mode !== 'manual' && project.status_date) {
+        const links = await client.query(`SELECT from_task_id, to_task_id, type, lag FROM dependencies
+          WHERE project_id = $1 AND active IS DISTINCT FROM false AND type = 2`, [id])
+        if (links.rowCount) {
+          const tasks = await client.query(`SELECT id, name, parent_id, end_date, inactive FROM tasks
+            WHERE project_id = $1 AND NOT is_deleted`, [id])
+          const waiting = waitingForPredecessors(tasks.rows, links.rows, project.status_date,
+            isHourlyProject(project.time_granularity), current.task_meta).get(body.taskId)
+          if (waiting) {
+            await client.query('ROLLBACK')
+            return NextResponse.json(failure('请等待前置「' + waiting.join('、') + '」完成并满足间隔后，再更新后续任务状态。', 409), { status: 409 })
+          }
+        }
+      }
       current.task_meta[body.taskId] = { ...current.task_meta[body.taskId], ...patch }
     }
     if(body.action==='people'){

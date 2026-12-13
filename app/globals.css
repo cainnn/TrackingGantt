@@ -202,6 +202,8 @@ button.workspace-team { text-align:left; cursor:pointer; }
 .board-task[draggable="true"] { cursor: grab; }
 .board-task-title { font-size: 13px; font-weight: 500; text-align: left; display: block; margin-bottom: 12px; color: #2c4157; }
 .board-task small { font-size: 10px; color: #8a99a8; }
+.board-task .board-waiting { display: block; margin-top: 5px; font-size: 11px; color: #175d91; line-height: 1.5; overflow-wrap: anywhere; }
+.board-task-footer select:disabled { cursor: not-allowed; }
 .board-task-progress { height: 4px; border-radius: 3px; background: #eff3f7; margin: 12px 0; overflow: hidden; }
 .board-task-progress i { display: block; height: 100%; background: #61a0c8; }
 .board-task-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; color: #7c8997; }
@@ -497,6 +499,8 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
 .list-stage.stage-in_progress { background:#236fab; }
 .list-stage.stage-done { background:#327b56; }
 .list-stage.stage-closed { background:#595e6b; }
+.list-stage.stage-waiting { background:#e6f2ff; color:#155d91; cursor:help; }
+.project-task-list .list-stage select:disabled { opacity:0; pointer-events:none; }
 .list-stage select,.list-actions select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .list-stage:focus-within,.list-actions:focus-within { outline:2px solid #2673bc; outline-offset:2px; }
 .list-actions { width:32px; justify-content:center; color:#6c757b; font-weight:bold; }

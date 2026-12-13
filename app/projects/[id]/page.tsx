@@ -38,6 +38,7 @@ import ProjectGuide from '@/components/ProjectViews/ProjectGuide'
 import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
 import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
+import { waitingForPredecessors } from '@/lib/statusScheduling'
 import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom } from '@/lib/workspaceFilters'
 import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
@@ -118,9 +119,17 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
   const [filters, setFilters] = useState(emptyFilters)
-  const viewWorkspace = useMemo(() => viewSnapshot ? { ...emptyWorkspace(), ...viewSnapshot.statusReview?.workspace } : workspace.data, [viewSnapshot, workspace.data])
   // 项目精度（创建时固定）
   const isMinute = isHourlyProject(currentProject?.time_granularity)
+  const viewWorkspace = useMemo(() => {
+    if (viewSnapshot) return { ...emptyWorkspace(), ...viewSnapshot.statusReview?.workspace }
+    if (progressMode !== 'auto' || !progressStatusDate) return workspace.data
+    const blocked = waitingForPredecessors(displayedTasks, dependencies, progressStatusDate, isMinute, workspace.data.taskMeta)
+    if (!blocked.size) return workspace.data
+    const taskMeta = { ...workspace.data.taskMeta }
+    for (const [id, waitingFor] of blocked) taskMeta[id] = { ...taskMeta[id], stage: 'open', waitingFor }
+    return { ...workspace.data, taskMeta }
+  }, [viewSnapshot, workspace.data, progressMode, progressStatusDate, displayedTasks, dependencies, isMinute])
   // ── Gantt UI state ─────────────────────────────────────────────────────
   const [colW,              setColW]              = useState(28)
   const [searchQuery,       setSearchQuery]       = useState('')

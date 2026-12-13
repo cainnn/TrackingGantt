@@ -83,7 +83,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
     if (key==='end') return day(t.end_date)
     if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate,progressMode)]
     if (key==='budget') return budgets ? (budgets.get(t.id)??0)/100 : '—'
-    if (key==='progress') return computeTaskProgress(t,statusDate,progressMode)+'%'
+    if (key==='progress') return (workspace.taskMeta[t.id]?.waitingFor ? 0 : computeTaskProgress(t,statusDate,progressMode))+'%'
     const field=attributes.byKey.get(key)?.byTask.get(t.id)
     return field ? formatCustomValue(t.custom_values?.[field.id],field) : ''
   }
@@ -105,8 +105,9 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
     const canChange = !disabled && !shared && savedIds.has(t.id)
     if (key==='stage') {
       const stage=boardStage(t,workspace.taskMeta,statusDate,progressMode)
-      return <label className={'list-stage stage-'+stage}><span aria-hidden="true">●</span>{LIST_STAGES[stage]}
-        <select aria-label={t.name+'的流程状态'} disabled={!canChange} value={stage}
+      const waiting = workspace.taskMeta[t.id]?.waitingFor
+      return <label className={'list-stage stage-'+(waiting ? 'waiting' : stage)} title={waiting ? '等待前置「'+waiting.join('、')+'」' : undefined}><span aria-hidden="true">●</span>{waiting ? '等待前置' : LIST_STAGES[stage]}
+        <select aria-label={t.name+'的流程状态'} disabled={!canChange||!!waiting} value={stage}
           onChange={e=>void onSave({action:'task',taskId:t.id,patch:{stage:e.target.value as BoardStage}})}>
           {Object.entries(LIST_STAGES).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
     }

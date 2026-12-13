@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Task, Dependency } from '../types'
+import { scheduleStatusTasks, waitingForPredecessors } from '../lib/statusScheduling'
 import {
   buildStatusProposal, canRecordStatus, dueStatusTasks, forecastFinish, reusableChecks, statusCutoff,
   StatusInputError, suggestedCompletion, validateStatusRequest, type StatusCheck, type StatusRequest, type StatusSource,
@@ -170,13 +171,111 @@ test('SS, SF, FS and FF can independently move future work and allow negative la
   }
 })
 
-test('manual successors remain in place with a warning, new hard conflicts block saving', () => {
+test('auto tracking enforces FS even for a manual date, while manual reporting respects a fixed future task', () => {
   const s = source([task(1), task(2, 5, 7, { auto_schedule: false })], [link(1, 2)])
-  const p = buildStatusProposal(s, request([delay(1)]))
+  const auto = buildStatusProposal(s, request([delay(1)]))
+  assert.equal(auto.tasks[1].start_date, day(7))
+  assert.equal(auto.tasks[1].end_date, day(9))
+  assert.equal(auto.tasks[1].auto_schedule, false)
+  const p = buildStatusProposal(s, request([{ ...delay(1), percent: 0 }], { progressMode: 'manual' }))
   assert.equal(p.tasks[1].start_date, day(5))
   assert.equal(p.warnings.length, 1)
   const fixed = task(1, 1, 5, { constraint_type: 'mustfinishon', constraint_date: day(5) })
   assert.throws(() => buildStatusProposal(source([fixed]), request([delay(1)])), StatusInputError)
+})
+
+test('an unfinished predecessor invalidates prior completion through a full FS chain, including a milestone', () => {
+  const s = source([task(3, 4, 5), task(2, 2, 4), task(1, 1, 2), task(4, 5, 5, { is_milestone: true }),
+    task(5, 2, 4)], [link(1, 2), link(2, 3, 2, 1440), link(3, 4), { ...link(1, 5), active: false }])
+  s.stages[id(2)] = 'done'
+  s.stages[id(3)] = 'closed'
+  const before = structuredClone(s)
+  const proposal = buildStatusProposal(s, request([delay(1, 2), done(5)]))
+  assert.deepEqual(proposal.tasks.map(t => [t.start_date, t.end_date]), [
+    [day(10), day(11)], [day(7), day(9)], [day(1), day(7)], [day(11), day(11)], [day(2), day(4)],
+  ])
+  assert.equal(proposal.summary.due, 5)
+  assert.equal(proposal.summary.deferred, 3)
+  assert.equal(proposal.summary.unfinished, 4)
+  assert.equal(proposal.summary.shifted, 3)
+  assert.equal(proposal.summary.completed, 1)
+  for (const n of [2, 3, 4]) {
+    const r = proposal.records.find(r => r.taskId === id(n))!
+    assert.equal(r.percent, 0)
+    assert.equal(r.stage, 'open')
+    assert.equal(r.check, undefined)
+    assert.deepEqual(r.driver, { waiting: true, deferred: true, predecessors: ['任务' + (n - 1)] })
+  }
+  assert.deepEqual(s, before)
+  assert.throws(() => buildStatusProposal(s, request([delay(1), done(2), done(5)])), /任务2.*任务1.*不能确认/)
+  assert.throws(() => buildStatusProposal(s, request([delay(1)])), /遗漏/)
+})
+
+test('the review form immediately withdraws a downstream choice even before a remaining estimate is entered', () => {
+  const s = source([task(1, 1, 2), task(2, 2, 3), task(3, 3, 4)], [link(1, 2), link(2, 3)])
+  const draft = new Map([done(1), done(2), done(3)].map(c => [c.taskId, c]))
+  assert.equal(scheduleStatusTasks(s, day(5), 'auto', draft, true).drivers.size, 0)
+  draft.set(id(1), { taskId: id(1), completed: false })
+  const pending = scheduleStatusTasks(s, day(5), 'auto', draft, true)
+  for (const n of [2, 3]) {
+    assert.equal(pending.drivers.get(id(n))?.deferred, true)
+    assert.ok(pending.tentative.has(id(n)))
+  }
+  draft.set(id(1), delay(1, 4))
+  const ready = scheduleStatusTasks(s, day(5), 'auto', draft, true)
+  assert.equal(ready.tentative.size, 0)
+  assert.equal(ready.tasks[2].end_date, day(11))
+  draft.set(id(1), done(1))
+  assert.equal(scheduleStatusTasks(s, day(5), 'auto', draft, true).drivers.size, 0)
+})
+
+test('later of multiple predecessors governs, early overlapping saved dates are included in the preview', () => {
+  const s = source([task(1, 1, 3), task(2, 2, 4), task(3, 2, 4), task(4, 1, 3)],
+    [link(1, 3, 2, 1440), link(2, 3), link(1, 4)])
+  const p = buildStatusProposal(s, request([delay(1, 2), delay(2, 5)]))
+  assert.deepEqual(p.records[2].driver?.predecessors, ['任务2'])
+  assert.equal(p.tasks[2].start_date, day(10))
+  const aligned = buildStatusProposal(s, request([done(1), done(2), done(4)]))
+  assert.equal(aligned.tasks[2].start_date, day(4))
+  assert.equal(aligned.tasks[2].end_date, day(6))
+  assert.equal(aligned.records[2].stage, 'in_progress')
+  assert.equal(aligned.records[2].percent, 50)
+  assert.equal(aligned.tasks[3].start_date, day(3))
+})
+
+test('a future task cannot stay marked completed when an FS release is still in the future', () => {
+  const s = source([task(1, 1, 8), task(2, 8, 9), task(3, 2, 3)], [link(1, 2), link(1, 3)])
+  s.stages[id(2)] = 'done'
+  s.stages[id(3)] = 'closed'
+  const p = buildStatusProposal(s, request([]))
+  assert.equal(p.records[1].stage, 'open')
+  assert.equal(p.records[1].moved, false)
+  assert.equal(p.records[2].stage, 'open')
+  assert.equal(p.tasks[2].start_date, day(8))
+  assert.equal(p.summary.completed, 0)
+  assert.equal(p.summary.deferred, 1)
+})
+
+test('manual reporting rejects actual work before FS release and preserves the reported values', () => {
+  const s = source([task(1, 1, 2), task(2, 2, 3, { auto_schedule: false, percent_done: 100 })], [link(1, 2)])
+  const first = { ...delay(1), percent: 60 }
+  for (const check of [done(2), { ...delay(2), percent: 25 }]) {
+    assert.throws(() => buildStatusProposal(s, request([first, check], { progressMode: 'manual' })), /任务2.*前置.*任务1/)
+  }
+  assert.equal(s.plan.tasks[1].percent_done, 100)
+})
+
+test('hourly cutoff keeps FS lag and duration, a permitted lead or a start-to-start link allows overlap', () => {
+  const hours = (n: number) => day(5).slice(0, 11) + String(n).padStart(2, '0') + ':00:00'
+  const t = (n: number, a: number, b: number) => task(n, 5, 5, { start_date: hours(a), end_date: hours(b), duration: (b - a) * 60 })
+  const s = { ...source([t(1, 7, 9), t(2, 10, 12), t(3, 7, 8), t(4, 9, 10)],
+    [link(1, 2, 2, 60), link(1, 3, 0), link(1, 4, 2, -300)]), hourly: true }
+  const p = buildStatusProposal(s, request([delay(1, 2), done(3), done(4)], { statusDate: hours(12) }))
+  assert.equal(p.tasks[1].start_date, hours(15))
+  assert.equal(p.tasks[1].end_date, hours(17))
+  assert.equal(p.records[1].percent, 0)
+  assert.equal(p.records[2].stage, 'done')
+  assert.equal(p.records[3].stage, 'done')
 })
 
 test('a new review on the same date does not demand the same remaining work twice', () => {
@@ -210,4 +309,73 @@ test('the persisted project and task percentages use wall-clock hours on a dayli
     if (previous == null) delete process.env.TZ
     else process.env.TZ = previous
   }
+})
+
+test('board gates cascade through stale dates and release only after all active FS requirements are met', () => {
+  const tasks = [task(1, 1, 7), task(2, 1, 2), task(3, 2, 3), task(4), task(5, 1, 8, { inactive: true }),
+    task(6, 1, 9, { parent_id: id(5) }), task(7, 1, 4), task(8, 1, 5)]
+  const links = [link(2, 3), link(1, 2), link(1, 4, 0), { ...link(1, 7), active: false },
+    link(6, 4), link(1, 8, 2, -2 * 1440), link(7, 2)]
+  const blocked = waitingForPredecessors(tasks, links, day(5), false,
+    { [id(2)]: { stage: 'closed' }, [id(7)]: { stage: 'in_progress' } })
+  assert.deepEqual([...blocked], [[id(2), ['任务1', '任务7']], [id(3), ['任务2']]])
+  assert.deepEqual([...waitingForPredecessors(tasks, links, day(8), false, { [id(7)]: { stage: 'open' } })],
+    [[id(2), ['任务7']], [id(3), ['任务2']]])
+  assert.equal(waitingForPredecessors(tasks, links, day(8), false, { [id(7)]: { stage: 'done' } }).size, 0)
+})
+
+test('board honors FS lags at the exact hour and the inclusive end of a status day', () => {
+  const tasks = [task(1, 1, 5, { end_date: '2026-12-05T09:00:00' }), task(2, 5, 6)]
+  const links = [link(1, 2, 2, 120)]
+  assert.deepEqual(waitingForPredecessors(tasks, links, '2026-12-05T10:00:00', true, {}).get(id(2)), ['任务1'])
+  assert.equal(waitingForPredecessors(tasks, links, '2026-12-05T11:00:00', true, {}).size, 0)
+  assert.equal(waitingForPredecessors(tasks, links, day(5), false, {}).size, 0)
+})
+
+test('a delayed predecessor cannot silently override a locked start on its successor', () => {
+  const locked = task(2, 3, 4, { auto_schedule: false, constraint_type: 'muststarton', constraint_date: day(3) })
+  const s = source([task(1, 1, 3), locked], [link(1, 2)])
+  assert.throws(() => buildStatusProposal(s, request([delay(1)])), /任务2.*冲突/)
+  assert.equal(locked.start_date, day(3))
+})
+
+test('an unchanged second review keeps the waiting reason without counting another shift', () => {
+  const links = [link(1, 2), link(2, 3)]
+  const s = source([task(1, 1, 2), task(2, 2, 3), task(3, 3, 5)], links)
+  s.stages[id(2)] = 'closed'
+  const first = buildStatusProposal(s, request([delay(1)]))
+  assert.equal(first.records[1].previousStage, 'closed')
+  const next = buildStatusProposal({ ...source(first.tasks, links), stages: first.stages }, request([]))
+  assert.deepEqual(next.tasks, first.tasks)
+  assert.equal(next.summary.shifted, 0)
+  assert.equal(next.summary.unfinished, 0)
+  assert.equal(next.summary.completed, 0)
+  for (const record of next.records.slice(1)) {
+    assert.equal(record.driver?.waiting, true)
+    assert.equal(record.driver?.deferred, false)
+    assert.equal(record.previousStage, undefined)
+    assert.equal(record.percent, 0)
+  }
+})
+
+test('a summary used as an FS predecessor waits for its unfinished children and releases together', () => {
+  const tasks = [task(1, 1, 3), task(2, 1, 3, { parent_id: id(1) }), task(3, 3, 4), task(4, 4, 5)]
+  const links = [link(1, 3), link(3, 4), link(1, 2)]
+  assert.deepEqual([...waitingForPredecessors(tasks, links, day(5), false, { [id(2)]: { stage: 'in_progress' } })],
+    [[id(3), ['任务1']], [id(4), ['任务3']]])
+  assert.equal(waitingForPredecessors(tasks, links, day(5), false, { [id(2)]: { stage: 'done' } }).size, 0)
+  const s = source(tasks, links)
+  s.stages[id(3)] = 'closed'
+  const p = buildStatusProposal(s, request([delay(2, 3)]))
+  assert.deepEqual(p.tasks.map(t => t.end_date), [day(8), day(8), day(9), day(10)])
+  assert.equal(p.summary.deferred, 2)
+  assert.equal(p.summary.completed, 0)
+  assert.deepEqual(p.records[2].driver?.predecessors, ['任务1'])
+})
+
+test('a dependency cycle involving the delayed branch cannot commit a partial correction', () => {
+  const s = source([task(1, 1, 3), task(2, 3, 4), task(3, 4, 5)], [link(1, 2), link(2, 3), link(3, 2)])
+  const previous = structuredClone(s)
+  assert.throws(() => buildStatusProposal(s, request([delay(1)])), /循环依赖/)
+  assert.deepEqual(s, previous)
 })

@@ -19,8 +19,9 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
   const saved = useMemo(()=>new Set(baseline?.tasks.map(t=>t.id)),[baseline])
   const groups = group === 'stage' ? Object.entries(LIST_STAGES) : group === 'priority' ? Object.entries(TASK_PRIORITIES) : ['', ...names].map(n => [n, n || '未分配'])
   const people = (t: Task) => assignedNames(t, workspace.taskMeta[t.id])
+  const blocked = (t: Task) => group === 'stage' && !!workspace.taskMeta[t.id]?.waitingFor?.length
   const move = (task: Task, source: string, destination: string) => {
-    if (disabled || !saved.has(task.id) || source === destination) return
+    if (disabled || blocked(task) || !saved.has(task.id) || source === destination) return
     if (group === 'stage') {
       void onSave({ action: 'task', taskId: task.id, patch: { stage: destination as BoardStage } })
       return
@@ -57,13 +58,14 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
         }}>
         <h3>{label}<span>{rows.length}</span>{canDrop&&<button aria-label={'在'+label+'中添加任务'} onClick={()=>setAdding(key)}>＋</button>}</h3>
         {adding===key&&<CreateViewTask label={label+' · 任务名称'} disabled={disabled} onCancel={()=>setAdding(null)}
-          onCreate={name=>create(name,group==='stage'?{stage:key as BoardStage}:group==='priority'?{priority:key as TaskPriority}:{assignee:key})}/>}{rows.slice(0,limit).map(t => <article className="board-task" style={{borderInlineStart:'4px solid '+(workspace.taskMeta[t.id]?.color || '#52bfca')}} draggable={!disabled && saved.has(t.id)}
+          onCreate={name=>create(name,group==='stage'?{stage:key as BoardStage}:group==='priority'?{priority:key as TaskPriority}:{assignee:key})}/>}{rows.slice(0,limit).map(t => <article className="board-task" style={{borderInlineStart:'4px solid '+(workspace.taskMeta[t.id]?.color || '#52bfca')}} draggable={!disabled && saved.has(t.id) && !blocked(t)}
           onDragStart={e => { e.dataTransfer.setData('text/task-id', t.id); e.dataTransfer.setData('text/source-group', key) }} key={t.id}>
           <button className="board-task-title" onClick={() => onTask(t.id)}>{t.name}</button>
           <small>{t.start_date?.slice(0,10) || '待排期'} → {t.end_date?.slice(0,10) || '待排期'}</small>
-          <div className="board-task-progress"><i style={{width:computeTaskProgress(t,statusDate,progressMode)+'%'}} /></div>
+          {workspace.taskMeta[t.id]?.waitingFor && <small className="board-waiting">等待前置「{workspace.taskMeta[t.id].waitingFor!.join('、')}」</small>}
+          <div className="board-task-progress"><i style={{width:(workspace.taskMeta[t.id]?.waitingFor ? 0 : computeTaskProgress(t,statusDate,progressMode))+'%'}} /></div>
           <div className="board-task-footer"><button disabled={disabled||!saved.has(t.id)} title={'分配人员 · '+t.name} onClick={e => onAllocate(t,e.currentTarget)}>分配 · {people(t).join('、') || '未分配'}</button>
-            <select aria-label={t.name+'看板分组'} disabled={disabled||!saved.has(t.id)} value={key} onChange={e => move(t,key,e.target.value)}>
+            <select aria-label={t.name+'看板分组'} disabled={disabled||!saved.has(t.id)||blocked(t)} value={key} onChange={e => move(t,key,e.target.value)}>
               {groups.map(([k,l]) => <option value={k} key={k} disabled={group==='assignee'&&!!k&&!members.some(m=>m.username===k)}>{l}</option>)}</select>
           </div></article>)}
         {rows.length > limit && <button onClick={() => setLimit(n=>n+50)}>再显示 50 项</button>}

@@ -88,6 +88,8 @@
 .sv-dialog .sv-note { min-width: 140px; color: #243444; }
 .sv-issue, .sv-warning, .sv-success, .sv-description { flex: none; padding: 8px 22px; max-height: 100px; overflow: auto; overflow-wrap: anywhere; }
 .sv-issue { color: #a42b23; background: #fff1ef; }
+.sv-driven { padding: 7px clamp(10px, 2vw, 22px); color: #185793; background: #edf6ff; }
+.sv-review-table tr[data-deferred] { background: #f8fbfe; color: #536273; }
 .sv-warning { color: #874d07; background: #fffae9; }
 .sv-warning summary { cursor: pointer; }
 .sv-empty { flex: 1; padding: 40px 16px; color: var(--sv-faint); display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; text-align: center; }

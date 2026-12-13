@@ -32,6 +32,7 @@ export function matchTask(task: Task, names: string[], text: string) {
 function statusLabel(record: StatusRecord) {
   if (record.kind === 'inactive') return '已停用'
   if (record.kind === 'summary') return '摘要'
+  if (record.driver?.waiting) return '等待前置'
   if (record.check) return record.check.completed ? '已完成' : '未完成'
   if (record.moved) return '关联顺延'
   return BOARD_STAGES[record.stage]
@@ -43,7 +44,7 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
   preview?: boolean
 }) {
   const { hourly, total, shifted, completed, unfinished, progress, mode } = summary
-  const [filter, setFilter] = useState(preview && unfinished ? 'changes' : 'all')
+  const [filter, setFilter] = useState(preview && (unfinished || shifted) ? 'changes' : 'all')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
   const byId = useMemo(() => new Map(snapshot.tasks.map(t => [t.id, t])), [snapshot.tasks])
@@ -51,9 +52,10 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
   const rows = useMemo(() => snapshot.records.filter(r => {
     const task = byId.get(r.taskId)
     if (!task || !matchTask(task, r.assignees, query)) return false
-    if (filter === 'changes') return r.moved || r.beforePercent !== r.percent
-    if (filter === 'due') return !!r.check
-    if (filter === 'unfinished') return r.check?.completed === false
+    if (filter === 'changes') return r.moved || r.beforePercent !== r.percent || !!r.previousStage
+    if (filter === 'due') return !!r.check || !!r.driver?.deferred
+    if (filter === 'deferred') return !!r.driver?.deferred
+    if (filter === 'unfinished') return r.check?.completed === false || !!r.driver?.deferred
     return true
   }), [byId, snapshot.records, query, filter])
   const date = (v: string | null | undefined) => statusDateLabel(v, hourly || (!!v && v.slice(11, 16) !== '00:00' && v.length > 10))
@@ -64,6 +66,7 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
       <span>{mode === 'manual' ? '手工填报' : '自动计算'}</span>
       <span>完成 <b>{completed} / {total}</b></span>
       <span>到期未完成 <b>{unfinished}</b></span>
+      {!!summary.deferred && <span>其中随前置顺延 <b>{summary.deferred}</b></span>}
       <span>关联顺延 <b>{shifted}</b></span>
       <span>基线 <strong>{summary.baselineName || '未设置'}</strong></span>
     </div>
@@ -72,6 +75,7 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
         <option value="all">全部任务（含摘要）</option>
         <option value="due">本次到期</option>
         <option value="unfinished">到期未完成</option>
+        {!!summary.deferred && <option value="deferred">到期后随前置顺延</option>}
         <option value="changes">排期或进度有变动</option>
       </select>
       <input type="search" placeholder="搜索任务或分配人员" aria-label="搜索版本任务" value={query}
@@ -88,9 +92,11 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
           const changedStart = date(r.beforeStart) !== date(task.start_date)
           return <tr key={r.taskId} data-status-record={task.id}>
             <td><StatusTaskName task={task} names={r.assignees} detail={r.kind === 'milestone' ? '里程碑' : undefined} />
+              {r.driver && <small className="sv-sub">前置「{r.driver.predecessors.join('、')}」</small>}
               {r.check?.note && <div className="sv-row-note">{r.check.note}</div>}
             </td>
-            <td data-title="状态"><span className="sv-pill" data-kind={r.check ? r.check.completed ? 'done' : 'late' : r.moved ? 'moved' : ''}>{statusLabel(r)}</span></td>
+            <td data-title="状态"><span className="sv-pill" data-kind={r.driver?.waiting ? 'moved' : r.check ? r.check.completed ? 'done' : 'late' : r.moved ? 'moved' : ''}>{statusLabel(r)}</span>
+              {r.previousStage && <small className="sv-sub">原为{BOARD_STAGES[r.previousStage]}</small>}</td>
             <td data-title="进度">{r.beforePercent !== r.percent && <small>{r.beforePercent}% → </small>}{r.percent}%</td>
             <td data-title="剩余工期" data-collapse={!r.check?.remaining || undefined}>{r.check?.remaining ? r.check.remaining + (hourly ? ' 小时' : ' 天') : '—'}</td>
             <td data-title="核对前完成">{date(r.beforeEnd)}{changedStart && <small className="sv-sub">起 {date(r.beforeStart)}</small>}</td>

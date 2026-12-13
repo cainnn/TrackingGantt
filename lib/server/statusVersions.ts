@@ -84,12 +84,13 @@ async function applyStatus(client: PoolClient, id: string, userId: string, sourc
       updates.push({ id: task.id, start_date: task.start_date, end_date: task.end_date, duration: task.duration, percent_done: task.percent_done })
     }
     const check = record.check
-    if (check && source.stages[task.id] !== record.stage) {
+    if ((check || (record.driver && source.stages[task.id])) && source.stages[task.id] !== record.stage) {
       taskMeta[task.id] = { ...taskMeta[task.id], stage: record.stage }
       stageChanged = true
     }
     const comment = check?.note || request.note
-    const change = check ? check.completed ? '确认完成' : '剩余 ' + check.remaining + (source.hourly ? ' 小时' : ' 天') : '关联排期调整'
+    const change = check ? check.completed ? '确认完成' : '剩余 ' + check.remaining + (source.hourly ? ' 小时' : ' 天') :
+      record.driver ? '前置任务调整 · ' + record.driver.predecessors.join('、') : '关联排期调整'
     for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
       const display = (value: string | number | null | undefined) => value == null ? null :
         key === 'start_date' || key === 'end_date' ? toDateTimeStr(String(value)) : String(value)
@@ -156,7 +157,7 @@ export async function saveStatusVersion(client: PoolClient, id: string, auth: Jw
     tasks: plan.tasks, dependencies: plan.dependencies, records: proposal.records, planBaseline: plan.planBaseline,
     customFields: plan.customFields, lines: plan.lines, planningStatus: plan.planningStatus,
     workspace: { resources, taskMeta: Object.fromEntries(proposal.records.map(r => [
-      r.taskId, { ...names[r.taskId], stage: r.stage },
+      r.taskId, { ...names[r.taskId], stage: r.stage, ...(r.driver?.waiting && { waitingFor: r.driver.predecessors }) },
     ])) },
   }
   const version = (await client.query<StatusVersionInfo>(`INSERT INTO project_status_versions

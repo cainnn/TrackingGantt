@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import YmdDateInput from '@/components/YmdDateInput'
+import { scheduleStatusTasks } from '@/lib/statusScheduling'
 import { computeTaskProgress } from '@/lib/projectProgress'
 import { BOARD_STAGES } from '@/lib/projectWorkspace'
 import {
@@ -73,18 +74,38 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     catch { return '' }
   }, [day, hour, hourly])
   const due = useMemo(() => date ? dueStatusTasks(plan.tasks, date, hourly) : [], [date, hourly, plan.tasks])
-  const all = useMemo(() => due.map(task => {
+  const decisions = useMemo(() => due.map(task => {
     // Edits belong to exactly one cutoff. Going back to that date restores them.
     const key = date + task.id
     const entry = entries[key] ?? initialEntry(task, source, mode)
     const names = source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : [])
     return { task, key, names, entry, check: decision(task, entry, manual) }
   }), [due, source, date, entries, mode, manual])
-  const incomplete = all.filter(r => r.entry.choice === 'no').length
-  const unanswered = all.filter(r => !r.entry.choice)
-  const pending = all.filter(r => !r.check).length
+  const schedule = useMemo(() => {
+    if (manual || !date) return null
+    const checks = new Map<string, StatusCheck>()
+    for (const { task, entry, check } of decisions) {
+      if (check) checks.set(task.id, check)
+      else if (entry.choice === 'no') checks.set(task.id, { taskId: task.id, completed: false })
+    }
+    try { return { plan: scheduleStatusTasks(source, date, mode, checks, true) } }
+    catch (err) { return { error: err instanceof Error ? err.message : '请核对排期' } }
+  }, [source, decisions, date, manual, mode])
+  // A delayed predecessor takes precedence over a previously checked box.
+  // Keep the choice in memory only, in case the manager undoes that delay.
+  const all = decisions.map(r => {
+    const driver = schedule?.plan?.drivers.get(r.task.id)
+    return { ...r, driver, deferred: !!driver?.deferred, tentative: !!schedule?.plan?.tentative.has(r.task.id),
+      adjusted: schedule?.plan?.byId.get(r.task.id) }
+  })
+  const reviewable = all.filter(r => !r.deferred)
+  const deferredCount = all.length - reviewable.length
+  const incomplete = reviewable.filter(r => r.entry.choice === 'no').length + deferredCount
+  const unanswered = reviewable.filter(r => !r.entry.choice)
+  const pending = reviewable.filter(r => !r.check).length
   const rows = all.filter(r => matchTask(r.task, r.names, query) &&
-    (filter === 'pending' ? !r.check || editing === r.key : filter === 'unfinished' ? r.entry.choice === 'no' : true))
+    (filter === 'pending' ? !r.deferred && (!r.check || editing === r.key) :
+      filter === 'unfinished' ? r.deferred || r.entry.choice === 'no' : filter === 'deferred' ? r.deferred : true))
   const pageIndex = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1))
   const changeDate = () => { setPage(0); setProblem(''); setFilter('all'); setQuery('') }
   const confirmPending = () => {
@@ -103,7 +124,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     try {
       const request = validateStatusRequest({
         id: uuid(), statusDate: date, progressMode: mode, latestId: source.latestId,
-        workspaceRevision: source.workspaceRevision, note, checks: all.map(r => r.check),
+        workspaceRevision: source.workspaceRevision, note, checks: reviewable.map(r => r.check),
       }, hourly)
       setPreview({ proposal: buildStatusProposal(source, request), request })
     } catch (err) { setProblem(err instanceof Error ? err.message : '无法预览变更') }
@@ -162,46 +183,56 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
         <option value="all">全部到期 {all.length}</option>
         <option value="pending">待处理 {pending}</option>
         <option value="unfinished">未完成 {incomplete}</option>
+        {!manual && <option value="deferred">随前置顺延 {deferredCount}</option>}
       </select>
       <input type="search" aria-label="搜索核对任务" placeholder="搜索任务或分配人员" value={query}
         onChange={e => { setQuery(e.target.value); setPage(0) }} />
       <PageButtons size={rows.length} index={pageIndex} change={setPage} />
       <span className="sv-spacer" />
       {unanswered.length > 0 && <button type="button" className="sv-text" data-action="confirm-status-pending"
-        disabled={!!query || filter === 'unfinished'} title="确认全部待核实项，保留已选的未完成项。请先清空搜索。"
+        disabled={!!query || filter === 'unfinished' || filter === 'deferred' || !!schedule?.error} title="确认所有可核实的待处理项，跳过已选未完成和随前置顺延的任务。"
         onClick={confirmPending}>确认其余 {unanswered.length} 项已完成</button>}
     </div>
+    {deferredCount > 0 && <div className="sv-driven" role="status">
+      {deferredCount} 项随前置顺延至状态日期之后，沿用原工期，无需重复确认或估时。
+    </div>}
     <div className="sv-scroll" key={date + pageIndex}>
       {!!rows.length && <table className="sv-table sv-review-table">
         <thead><tr><th>任务名称</th><th>原完成日期</th><th>核实结果</th><th>剩余工期</th>
           <th>进度</th><th>预计完成</th><th>延期说明</th></tr></thead>
-        <tbody>{rows.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE).map(({ task, names, entry, key }) => {
+        <tbody>{rows.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE).map(({ task, names, entry, key, driver, deferred, tentative, adjusted }) => {
           const update = (patch: Partial<Entry>) => {
             setEntries(prev => ({ ...prev, [key]: { ...entry, ...patch } })); setProblem('')
           }
-          const late = entry.choice === 'no'
+          const late = !deferred && entry.choice === 'no'
           let end = task.end_date
-          if (late) {
+          if (adjusted && (driver || late)) end = tentative ? null : adjusted.end_date
+          else if (late) {
             try { end = forecastFinish(date, Number(entry.remaining), hourly) }
             catch { end = null }
           }
-          const stage = source.stages[task.id]
-          const progress = !entry.choice || !end ? '—' : !late ? '100%' :
-            Math.min(99, computeTaskProgress({ ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode)) + '%'
-          return <tr key={task.id} data-status-task={task.id} onFocusCapture={() => { if (filter === 'pending') setEditing(key) }}>
+          const stage = !deferred && source.stages[task.id]
+          const progress = deferred && driver?.waiting ? '0%' : !end || (!deferred && !entry.choice) ? '—' : !late && !deferred ? '100%' :
+            Math.min(99, computeTaskProgress(adjusted ?? { ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode)) + '%'
+          return <tr key={task.id} data-status-task={task.id} data-deferred={deferred || undefined} onFocusCapture={() => { if (filter === 'pending') setEditing(key) }}>
             <td><StatusTaskName task={task} names={names} detail={[
               task.is_milestone && '里程碑', stage && '看板 ' + BOARD_STAGES[stage],
+              driver && '前置「' + driver.predecessors.join('、') + '」',
             ].filter(Boolean).join(' · ')} /></td>
             <td data-title="原完成日期">{statusDateLabel(task.end_date, hourly)}</td>
-            <td data-title="核实结果"><select aria-label={'核实 ' + task.name} value={entry.choice} data-choice={entry.choice}
+            <td data-title="核实结果">{deferred ? <span className="sv-pill" data-kind="moved">{driver?.waiting ? '等待前置' : '关联顺延'}</span> :
+              <select aria-label={'核实 ' + task.name} value={entry.choice} data-choice={entry.choice}
               onChange={e => update({ choice: e.target.value as Entry['choice'] })}>
               <option value="">待核实</option><option value="yes">已完成</option><option value="no">未完成</option>
-            </select></td>
+            </select>}</td>
             <td data-title="剩余工期" data-collapse={!late || undefined}>{late ? <label className="sv-quantity"><input type="number" min="1" step="1" placeholder="工期"
               aria-label={'剩余工期 ' + task.name} value={entry.remaining} onChange={e => update({ remaining: e.target.value })} />{unit}</label> : '—'}</td>
             <td data-title="进度">{late && manual ? <label className="sv-quantity"><input type="number" min="0" max="99" step="1" placeholder="0–99"
               aria-label={'实际进度 ' + task.name} value={entry.progress} onChange={e => update({ progress: e.target.value })} />%</label> : progress}</td>
-            <td data-title="预计完成" data-collapse={!late || undefined} className={late ? 'sv-updated' : ''}>{entry.choice ? statusDateLabel(end, hourly) : '—'}</td>
+            <td data-title="预计完成" data-collapse={!late && !driver || undefined} className={late || driver ? 'sv-updated' : ''}>
+              {tentative && driver ? '待前置估时' : entry.choice || driver ? statusDateLabel(end, hourly) : '—'}
+              {driver && !tentative && adjusted && <small className="sv-sub">起 {statusDateLabel(adjusted.start_date, hourly)}</small>}
+            </td>
             <td data-title="延期说明" data-collapse={!late || undefined}>{late ? <input type="text" maxLength={500} placeholder="选填" value={entry.note}
               aria-label={'延期说明 ' + task.name} onChange={e => update({ note: e.target.value })} /> : '—'}</td>
           </tr>
@@ -210,12 +241,12 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
       {!rows.length && <div className="sv-empty">{!date ? '请选择有效的状态日期' : !plan.tasks.length ? '项目还没有任务' :
         !all.length ? '截至此时没有到期任务，仍可保存当前全部任务的快照。' : '当前筛选下没有任务'}</div>}
     </div>
-    {issue}
+    {schedule?.error ? <div role="alert" className="sv-issue">{schedule.error}</div> : issue}
     <footer>
       <input type="text" className="sv-note" value={note} maxLength={1000} placeholder="版本说明（选填）" aria-label="版本说明" onChange={e => setNote(e.target.value)} />
-      <span aria-live="polite">已核实 {all.length - pending} / {all.length} · 未完成 {incomplete}</span>
+      <span aria-live="polite">已处理 {all.length - pending} / {all.length} · 未完成 {incomplete}</span>
       <button type="button" onClick={close}>取消</button>
-      <button type="button" data-action="preview-status-version" disabled={!date || !dateValid || !plan.tasks.length} className="sv-primary" onClick={showPreview}>预览更新</button>
+      <button type="button" data-action="preview-status-version" disabled={!date || !dateValid || !plan.tasks.length || !!schedule?.error} className="sv-primary" onClick={showPreview}>预览更新</button>
     </footer>
   </>
 }
