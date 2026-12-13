@@ -35,6 +35,15 @@ async function fill(selector, value) {
   await page.click(selector, { count: 3 }); await page.keyboard.press('Backspace');
   if (value) await page.type(selector, value);
 }
+async function taskSearch(value) {
+  await page.click('.workspace-filter > button');
+  const input = '[aria-label="筛选任务名称"]';
+  await page.waitForSelector(input, {visible:true});
+  if (value !== undefined) await fill(input, value);
+  const result = await page.$eval(input,e=>e.value);
+  await click('关闭筛选器');
+  return result;
+}
 async function openLayouts() { await click('显示设置'); await click('常用布局', settings); }
 async function saveCurrent() {
   // Native wheel scrolling and panel resizing animate over several frames.
@@ -62,11 +71,14 @@ async function navigate(p) {
 async function browserLogin(username, pwd) {
   await page.goto(`${base}/login`, { waitUntil: 'networkidle0' });
   await page.type('input[type="text"]', username); await page.type('input[type="password"]', pwd); await click('登录');
-  await page.waitForSelector('a[href^="/projects/"]');
+  await page.waitForFunction(() => location.pathname === '/dashboard');
+  // Superadmins land on account management. Go to the project directory explicitly.
+  await page.goto(base + '/dashboard', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.project-card a[href^="/projects/"]');
 }
 async function checkbox(label) {
-  const handle = await page.evaluateHandle(({ label, settings }) => [...document.querySelectorAll(`${settings} label`)]
-    .find(e => e.textContent.trim() === label)?.querySelector('input'), { label, settings });
+  const handle = await page.evaluateHandle(label => [...document.querySelectorAll('.task-column-menu label')]
+    .find(e => e.textContent.trim() === label)?.querySelector('input'), label);
   assert.ok(handle.asElement(), `Checkbox: ${label}`); await handle.asElement().click(); await handle.dispose();
 }
 async function main() {
@@ -130,8 +142,8 @@ async function main() {
     });
     await browserLogin(login, password); await navigate(a);
     assert.equal(await page.$eval('[data-timeline-scroll]', e => Number(e.dataset.colWidth)), 28);
-    await click('显示设置'); await click('全不选', settings); await checkbox('完成时间'); await checkbox('开始时间');
-    await click('关闭显示设置');
+    await click('添加或隐藏任务列'); await click('仅显示任务名称', '.task-column-menu'); await checkbox('完成时间'); await checkbox('开始时间');
+    await click('关闭任务显示列');
     const grid = await page.$('[data-gantt-grid]'); await grid.hover(); await page.mouse.wheel({ deltaY: 224 });
     await page.waitForFunction(() => document.querySelector('[data-gantt-grid]').scrollTop > 0);
     await page.hover('[data-timeline-scroll]'); await page.mouse.wheel({ deltaX: 196 });
@@ -142,10 +154,9 @@ async function main() {
     assert.deepEqual(saved.columns, ['end', 'start']); assert.ok(saved.chart.scrollTop > 0);
     await click('关闭显示设置');
     await page.reload({ waitUntil: 'networkidle0' });
-    // The existing app asks users to log in again after a full reload.
-    await page.waitForSelector('input[type="password"]'); await browserLogin(login, password); await navigate(a);
+    await page.waitForSelector(`[data-gantt-grid][data-project-id="${a.id}"]`);
     await page.waitForFunction(top => Math.abs(document.querySelector('[data-gantt-grid]').scrollTop - top) < 2, {}, saved.chart.scrollTop);
-    assert.equal(await page.$('[data-task-cell][data-col="assignee"]'), null);
+    assert.equal(await page.$('[data-task-cell][data-col="assignee"], [data-task-cell][data-col="assigned"]'), null);
     const start = await page.$eval('[data-task-cell][data-col="start"]', e => e.getBoundingClientRect().left);
     const end = await page.$eval('[data-task-cell][data-col="end"]', e => e.getBoundingClientRect().left);
     assert.ok(end < start, 'saved column order');
@@ -162,12 +173,12 @@ async function main() {
     await page.waitForSelector('select[aria-label="已保存布局"] option[value]:not([value=""])');
     const namedId = await page.$eval('select[aria-label="已保存布局"]', e => e.value);
     assert.ok(namedId); await click('关闭显示设置');
-    await fill('input[placeholder="搜索任务..."]', '采购任务 1');
+    await taskSearch('采购任务 1');
     await openLayouts(); await click('更新此布局', settings);
     await page.waitForFunction(() => document.querySelector('[role="dialog"]')?.textContent.includes('布局已保存'));
     const named = await api(route(a));
     assert.equal(named.views.length, 1); assert.equal(named.views[0].id, namedId); assert.equal(named.views[0].search, '采购任务 1');
-    await click('关闭显示设置'); await fill('input[placeholder="搜索任务..."]', '采购任务 2');
+    await click('关闭显示设置'); await taskSearch('采购任务 2');
     await openLayouts(); failNextSave = true; await click('保存当前布局', settings);
     await page.waitForSelector(`${settings} [role="alert"]`);
     assert.deepEqual(await api(route(a)), named, 'failed save preserves database state');
@@ -178,25 +189,27 @@ async function main() {
     await page.waitForSelector(`${settings} [role="alert"]`);
     assert.deepEqual(await api(route(a)), beforeActivation, 'failed layout activation preserves the last saved active layout');
     await click('应用布局', settings);
-    await page.waitForFunction(() => document.querySelector('input[placeholder="搜索任务..."]').value === '采购任务 1');
+    await page.waitForFunction(() => document.querySelector('.workspace-filter button')?.classList.contains('filter-active'));
     await page.waitForFunction(() => document.querySelector('[role="dialog"]')?.textContent.includes('布局已保存'));
     assert.equal((await api(route(a))).currentView.id, namedId, 'applying a named layout also saves the active layout');
-    await click('关闭显示设置'); await navigate(b); await navigate(a);
-    assert.equal(await page.$eval('input[placeholder="搜索任务..."]', e => e.value), '采购任务 1');
+    await click('关闭显示设置');
+    assert.equal(await taskSearch(), '采购任务 1', 'the applied layout restores the saved search immediately');
+    await navigate(b); await navigate(a);
+    assert.equal(await taskSearch(), '采购任务 1');
     await openLayouts(); assert.equal(await page.$eval('select[aria-label="已保存布局"]', e => e.value), namedId);
-    await click('关闭显示设置'); await fill('input[placeholder="搜索任务..."]', '采购任务 2');
+    await click('关闭显示设置'); await taskSearch('采购任务 2');
     await openLayouts(); await saveCurrent();
     pass('applying a named layout persists it for reopening the project');
     await click('关闭显示设置');
     await page.click('a[href="/dashboard"]'); await page.waitForSelector(`a[href="/projects/${b.id}"]`);
     await page.click(`a[href="/projects/${b.id}"]`); await page.waitForSelector('[data-timeline-scroll]');
     assert.equal(await page.$eval('[data-timeline-scroll]', e => Number(e.dataset.colWidth)), 7);
-    assert.equal(await page.$eval('input[placeholder="搜索任务..."]', e => e.value), '');
+    assert.equal(await taskSearch(), '');
     await navigate(minute); assert.equal(await page.$eval('[data-timeline-scroll]', e => Number(e.dataset.colWidth)), 720);
     const context = await browser.createBrowserContext();
     page = await context.newPage(); await page.setViewport({ width: 1440, height: 1000 });
     await browserLogin(login, password); await navigate(a);
-    assert.equal(await page.$eval('input[placeholder="搜索任务..."]', e => e.value), '采购任务 2');
+    assert.equal(await taskSearch(), '采购任务 2');
     pass('SPA project switching, empty minute project restoration and fresh-browser account restore');
     const viewerContext = await browser.createBrowserContext(); page = await viewerContext.newPage();
     await page.setViewport({ width: 1440, height: 1000 }); await browserLogin(viewerName, viewerPassword); await navigate(a);
