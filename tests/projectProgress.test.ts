@@ -1,7 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { progressDate, validReportedPercent, computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress } from '../lib/projectProgress'
+import { progressBasis, progressDate, validReportedPercent, computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress } from '../lib/projectProgress'
 import type { Task } from '../types'
+
+test('reports keep the inactive cutoff private to the status-date mode and respect project precision', () => {
+  const base = { status_date:'2026-12-01T14:00:00', time_granularity:'hour' as const }
+  assert.equal(progressBasis({...base, progress_mode:'manual'}), '普通模式 · 实际填报')
+  assert.equal(progressBasis({...base, progress_mode:'auto'}), '状态时间 2026-12-01 14:00')
+  assert.equal(progressBasis({...base, time_granularity:'day'}), '状态日期 2026-12-01')
+  assert.equal(progressBasis({...base, status_date:null}), '状态时间 未设置')
+})
 
 function task(partial: Partial<Task> & Pick<Task, 'id'>): Task {
   const base: Task = {

@@ -2,18 +2,24 @@
 import { isHourlyProject } from '../projectPrecision'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { addTasks, markDirty, setSelectedIds } from '@/store/slices/tasksSlice'
+import { getNowYmdHm, getTodayYmd } from '../statusDatePolicy'
 import { newRootTask } from '../newRootTask'
-import type { BoardStage, TaskPriority } from '../projectWorkspace'
+import { reportedPercent, type BoardStage, type TaskPriority } from '../projectWorkspace'
 
 export type TaskTarget = { stage?: BoardStage; priority?: TaskPriority; assignee?: string; date?: string; milestone?: boolean }
 export function useCreateProjectTask(projectId: string, statusDate: string | null) {
   const dispatch = useAppDispatch()
   const tasks = useAppSelector(s => s.tasks.tasks)
+  const manual = useAppSelector(s => s.project.currentProject?.progress_mode === 'manual')
   const minute = useAppSelector(s => isHourlyProject(s.project.currentProject?.time_granularity))
   return (name: string, target: TaskTarget = {}) => {
-    const anchor = target.date ? target.date + (minute ? 'T09:00:00' : 'T00:00:00') : statusDate
+    const reference = manual ? (minute ? getNowYmdHm() : getTodayYmd()) : statusDate
+    const anchor = target.date ? target.date + (minute ? 'T09:00:00' : 'T00:00:00') : reference
     const task = newRootTask(projectId, tasks, anchor, minute, name.trim())
-    if (target.stage) task.initialStage = target.stage
+    if (target.stage) {
+      task.initialStage = target.stage
+      if (manual) task.percent_done = reportedPercent(target.stage, task.percent_done)
+    }
     if (target.priority) task.initialPriority = target.priority
     if (target.assignee) task.assignee = target.assignee
     if (target.date) {

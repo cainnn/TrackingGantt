@@ -47,6 +47,9 @@ export const redoDraft = createAction('draft/redo')
 export const beginDraftSave = createAction('draft/beginSave')
 export const failDraftSave = createAction('draft/failSave')
 export const cancelDraftSave = createAction('draft/cancelSave')
+export type ProgressUpdate = { taskId: string; previous: number; percent: number }
+export const beginProgressUpdate = createAction('draft/beginProgressUpdate')
+export const finishProgressUpdate = createAction<{ projectId: string; progress?: ProgressUpdate }>('draft/finishProgressUpdate')
 export const reconcileDraft = createAction<{ baseline: DraftSnapshot; current: DraftSnapshot }>('draft/reconcile')
 export const finishDraftSave = createAction<DraftSnapshot>('draft/finishSave')
 export const resetDraft = createAction<DraftSnapshot>('draft/reset')
@@ -129,6 +132,26 @@ function reduceDraftState(state: DraftRootState | undefined, action: UnknownActi
   }
   const history = next.draft
   if (!history.baseline) return next
+  if (beginProgressUpdate.match(action)) return { ...next, draft: { ...history, saving: true } }
+  if (finishProgressUpdate.match(action)) {
+    if (history.projectId !== action.payload.projectId || history.submitted) return next
+    const { progress } = action.payload
+    if (!progress) return { ...next, draft: { ...history, saving: false } }
+    // A board/list action commits just one field. Preserve edits to other
+    // fields and ensure undoing them cannot roll back the server's progress.
+    const { taskId, previous, percent } = progress
+    const apply = (snap: DraftSnapshot): DraftSnapshot => ({
+      ...snap, tasks: snap.tasks.map(t => t.id === taskId && (t.percent_done ?? 0) === previous
+        ? { ...t, percent_done: percent } : t),
+    })
+    const step = <T extends DraftStep>(s: T): T => ({ ...s, before: apply(s.before), after: apply(s.after) })
+    const current = apply(snapshotDraft(next))
+    next = { ...next, draft: { ...history, saving: false, baseline: apply(history.baseline),
+      past: history.past.map(step), future: history.future.map(step),
+      pendingScheduleEdit: history.pendingScheduleEdit && step(history.pendingScheduleEdit),
+    } }
+    return restore(next, current)
+  }
   if (resolveScheduleConflict.match(action)) {
     const pending = history.pendingScheduleEdit
     if (!pending) return next

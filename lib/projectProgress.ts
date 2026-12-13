@@ -1,4 +1,5 @@
-import type { Task, ProgressMode } from '@/types'
+import type { Project, Task, ProgressMode } from '@/types'
+import { isHourlyProject } from './projectPrecision'
 import { MIN_PER_DAY, toDateTimeStr } from './clientTime'
 import { scheduleMinute } from './scheduleAnalysis'
 
@@ -11,6 +12,14 @@ export function validReportedPercent(value: unknown): boolean {
 export function progressDate(value: string | Date | null | undefined, hourly: boolean): string | null {
   const date = toDateTimeStr(value)
   return date ? hourly ? date : date.slice(0, 10) : null
+}
+
+/** A retained cutoff is not the basis of an ordinary project's reports. */
+export function progressBasis(project: Pick<Project, 'progress_mode' | 'status_date' | 'time_granularity'>): string {
+  if (project.progress_mode === 'manual') return '普通模式 · 实际填报'
+  const hourly = isHourlyProject(project.time_granularity)
+  const date = progressDate(project.status_date, hourly)
+  return (hourly ? '状态时间 ' : '状态日期 ') + (date ? date.slice(0,16).replace('T', ' ') : '未设置')
 }
 
 export function progressWindow(value: string | Date | null | undefined) {

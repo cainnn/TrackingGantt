@@ -312,7 +312,8 @@ export default function GanttChart({
   const [statusDateDrag, setStatusDateDrag] = useState<{ startX: number; originX: number; dragging: boolean } | null>(null)
   const [previewStatusDate, setPreviewStatusDate] = useState<string | null>(null)
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
-  const effectiveChartStatusDate = toDateTimeStr(previewStatusDate ?? statusDate ?? null)
+  const todayMarker = progressMode === 'manual' && !viewSnapshot
+  const effectiveChartStatusDate = toDateTimeStr(todayMarker ? statusDate : previewStatusDate ?? statusDate ?? null)
   useEffect(() => {
     if (!reasonPopup) return
     const close = () => setReasonPopup(null)
@@ -320,9 +321,10 @@ export default function GanttChart({
     return () => window.removeEventListener('mousedown', close)
   }, [reasonPopup])
   useEffect(() => {
+    setStatusDateDrag(null)
     setPreviewStatusDate(null)
     onStatusDatePreviewChange?.(null)
-  }, [statusDate, viewSnapshot?.versionId, onStatusDatePreviewChange])
+  }, [statusDate, todayMarker, viewSnapshot?.versionId, onStatusDatePreviewChange])
   useEffect(() => {
     if (discardSignal === 0) return
     setPreviewStatusDate(null)
@@ -786,10 +788,24 @@ export default function GanttChart({
     const d = addMins(origin, mins)
     return fmtDt(isMinute ? d : sod(d))
   }, [origin, pxPerMin, isMinute])
-  const taskRangeCenterX = useCallback((): number | null => {
+  const initialTaskX = useCallback((reference: Date): number | null => {
     let minTs = Infinity
     let maxTs = -Infinity
+    let nearest: number | null = null
+    const target = reference.getTime()
+    const parents = new Set(tasks.filter(t => !t.is_deleted).map(t => t.parent_id))
     tasks.forEach(t => {
+      if (t.is_deleted || parents.has(t.id)) return
+      if (todayMarker) {
+        // On old or future schedules the nearest work can be months away
+        // from the today line. Start on that work, not an empty grid.
+        const from = t.start_date ?? t.end_date
+        if (!from) return
+        const start = new Date(from).getTime(), end = new Date(t.end_date ?? from).getTime()
+        const candidate = Math.max(start, Math.min(target, end))
+        if (Number.isFinite(candidate) && (nearest == null || Math.abs(candidate - target) < Math.abs(nearest - target))) nearest = candidate
+        return
+      }
       if (t.start_date) {
         const ts = new Date(t.start_date).getTime()
         if (Number.isFinite(ts) && ts < minTs) minTs = ts
@@ -799,9 +815,10 @@ export default function GanttChart({
         if (Number.isFinite(ts) && ts > maxTs) maxTs = ts
       }
     })
+    if (nearest != null) return dateToX(new Date(nearest))
     if (minTs === Infinity || maxTs === -Infinity) return null
     return dateToX(new Date(Math.round((minTs + maxTs) / 2)))
-  }, [tasks, dateToX])
+  }, [tasks, dateToX, todayMarker])
   const depLagToInput = useCallback((lag: number | null | undefined) => (
     isMinute ? (lag ?? 0) / 60 : Number(((lag ?? 0) / 1440).toFixed(6))
   ), [isMinute])
@@ -840,18 +857,22 @@ export default function GanttChart({
   // ── Initial scroll: center on status date or today ─────────────────────
   const scrolledForProject = useRef<string>('')
   useEffect(() => {
-    if (scrolledForProject.current === projectId || !tasks.length) return
-    if (viewRestore) { scrolledForProject.current = projectId; return }
+    const key = projectId + (todayMarker ? '/ordinary' : '/status')
+    if (scrolledForProject.current === key || !tasks.length) return
+    if (viewRestore && !scrolledForProject.current) { scrolledForProject.current = key; return }
     // statusDate === undefined means project data hasn't loaded yet; wait for it
     if (statusDate === undefined) return
-    scrolledForProject.current = projectId
+    scrolledForProject.current = key
     const target = statusDate ? new Date(statusDate) : sod(new Date())
-    const x = isMinute && !statusDate ? (taskRangeCenterX() ?? dateToX(target)) : dateToX(target)
+    const anchor = dateToX(target)
+    const work = todayMarker || (isMinute && !statusDate) ? initialTaskX(target) : null
     requestAnimationFrame(() => {
+      if (scrolledForProject.current !== key) return
       const vw = rightRef.current?.clientWidth ?? 600
+      const x = work == null || (todayMarker && Math.abs(work - anchor) < vw / 4) ? anchor : work
       syncTimelineScrollLeft(Math.max(0, x - (isMinute ? vw / 2 : vw / 3)))
     })
-  }, [tasks.length, statusDate, dateToX, taskRangeCenterX, syncTimelineScrollLeft, projectId, isMinute, viewRestore])
+  }, [tasks.length, statusDate, todayMarker, dateToX, initialTaskX, syncTimelineScrollLeft, projectId, isMinute, viewRestore])
 
   // ── Display rows: apply previewMap + search filter ──────────────────────
   const statusDateObj = useMemo(() => parseLocal(effectiveChartStatusDate), [effectiveChartStatusDate])
@@ -2368,7 +2389,7 @@ export default function GanttChart({
   const plotHeight = Math.max(totalH + 8, viewport.height)
   const statusMarker = effectiveChartStatusDate ? {
     x: dateToX(new Date(effectiveChartStatusDate)),
-    label: fmtStatusLineLabel(effectiveChartStatusDate, isMinute),
+    label: fmtStatusLineLabel(effectiveChartStatusDate, !todayMarker && isMinute),
   } : null
 
   // ── Dynamic panel sizing ─────────────────────────────────────────────────
@@ -3854,14 +3875,17 @@ export default function GanttChart({
               }
               if (statusMarker) {
                 const { x } = statusMarker
-                const badgeWidth = 66
+                const badgeWidth = todayMarker ? 42 : 66
+                const caption = todayMarker ? '今天' : '状态日期'
+                const fixedMarker = todayMarker || !!viewSnapshot?.statusReview
                 const badgeX = x + badgeWidth > Math.min(totalW, viewport.left + viewport.width) ? Math.max(0, x - badgeWidth) : x
-                nodes.push(<g key="status-marker" data-status-date-handle="label" data-date={effectiveChartStatusDate}
-                  transform={`translate(${x} ${HDR_H})`} style={{cursor:viewSnapshot?.statusReview ? 'default' : 'col-resize'}}
-                  onMouseDown={viewSnapshot?.statusReview ? undefined : startStatusDateDrag}>
-                  <title>{`状态日期 · ${statusMarker.label}`}</title>
+                nodes.push(<g key="status-marker" data-status-date-handle={todayMarker ? undefined : 'label'}
+                  data-today-marker={todayMarker ? 'label' : undefined} data-date={effectiveChartStatusDate}
+                  transform={`translate(${x} ${HDR_H})`} style={{cursor:fixedMarker ? 'default' : 'col-resize'}}
+                  onMouseDown={fixedMarker ? undefined : startStatusDateDrag}>
+                  <title>{`${caption} · ${statusMarker.label}`}</title>
                   <rect x={badgeX-x} width={badgeWidth} height={MARKER_H} rx={2} fill="#ce4b55" />
-                  <text x={badgeX-x+badgeWidth/2} y={14} textAnchor="middle" fontSize={12} fill="white">状态日期</text>
+                  <text x={badgeX-x+badgeWidth/2} y={14} textAnchor="middle" fontSize={12} fill="white">{caption}</text>
                 </g>)
               }
               return nodes
@@ -4049,7 +4073,7 @@ export default function GanttChart({
 
           {/* Keep the wide drag target behind the interactive bars and links.
               Draw the visible status line last so it still crosses the bars. */}
-          {statusMarker && !viewSnapshot?.statusReview && <line
+          {statusMarker && !todayMarker && !viewSnapshot?.statusReview && <line
             x1={statusMarker.x} y1={0} x2={statusMarker.x} y2={plotHeight}
             stroke="transparent" strokeWidth={14}
             style={{ cursor: viewSnapshot ? 'ew-resize' : 'col-resize' }}
@@ -4360,7 +4384,7 @@ export default function GanttChart({
             const badgeW = Math.max(92, label.length * 7 + 16)
             return (
               <g>
-                <line x1={sx} y1={0} x2={sx} y2={plotHeight}
+                <line x1={sx} y1={0} x2={sx} y2={plotHeight} data-today-marker={todayMarker ? 'body' : undefined}
                       stroke="#e65460" strokeWidth={statusDateDrag ? 2.5 : 1.5}
                       pointerEvents="none" />
                 {statusDateDrag && (

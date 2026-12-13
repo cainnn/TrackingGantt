@@ -13,7 +13,7 @@ export default function Dashboard({meta,tasks,statusDate,progressMode,baseline,o
 }) {
   const [metrics,setMetrics]=useState<Metrics|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0)
   const [drill,setDrill]=useState<{kind:'stage'|'owner'|'progress';key:string}|null>(null)
-  const date=statusDate?.slice(0,10)
+  const date=progressMode==='manual'?undefined:statusDate?.slice(0,10)
   useEffect(()=>{
     let current=true
     setMetrics(null);setError('')

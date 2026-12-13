@@ -4,7 +4,7 @@ import { toDateTimeStr } from './clientTime'
 import { isUuid } from './projectAccessPolicy'
 import { invalidScheduleField } from './projectPrecision'
 import { computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress, dueAt, progressDate, progressWindow, validReportedPercent } from './projectProgress'
-import type { BoardStage, WorkspaceData } from './projectWorkspace'
+import { reportedStage, type BoardStage, type WorkspaceData } from './projectWorkspace'
 import { activeScheduleTasks } from './scheduleAnalysis'
 import { StatusInputError, forecastFinish, scheduleStatusTasks, statusCutoff, type StatusDriver } from './statusScheduling'
 import { getNewScheduleConflicts } from './scheduleConflicts'
@@ -106,9 +106,8 @@ export function dueStatusTasks(tasks: Task[], date: string, hourly: boolean) {
 
 /** Only due tasks enter the review. Automatic reporting starts from the
  * selected cutoff even if a stale stage or a manual percentage says otherwise. */
-export function suggestedCompletion(task: Task, stage: BoardStage | undefined, mode: ProgressMode, date: string) {
+export function suggestedCompletion(task: Task, _stage: BoardStage | undefined, mode: ProgressMode, date: string) {
   if (mode === 'auto') return dueAt(task.end_date, progressWindow(date))
-  if (stage === 'open' || stage === 'in_progress') return false
   return task.percent_done === 100
 }
 
@@ -198,9 +197,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
     }
     const projected = summaries.get(task.id) ?? computeTaskProgress(task, at, mode)
     const percent = check ? check.completed ? 100 : Math.min(99, projected) : projected
-    if (check) {
-      stages[task.id] = check.completed ? stages[task.id] === 'closed' ? 'closed' : 'done' : percent ? 'in_progress' : 'open'
-    }
+    if (check || mode === 'manual') stages[task.id] = reportedStage(percent, stages[task.id])
     if (mode === 'auto' && !check && (kind === 'task' || kind === 'milestone') && task.end_date) {
       const previous = source.stages[task.id]
       if (driver || previous === 'done' || previous === 'closed') stages[task.id] = projected ? 'in_progress' : 'open'

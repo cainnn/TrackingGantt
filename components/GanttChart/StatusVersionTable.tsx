@@ -63,7 +63,7 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
   return <>
     <div className="sv-summary">
       <span className="sv-progress">项目进度 <b>{progress}%</b></span>
-      <span>{mode === 'manual' ? '手工填报' : '自动计算'}</span>
+      <span>{mode === 'manual' ? '普通模式' : '状态日期模式'}</span>
       <span>完成 <b>{completed} / {total}</b></span>
       <span>到期未完成 <b>{unfinished}</b></span>
       {!!summary.deferred && <span>其中随前置顺延 <b>{summary.deferred}</b></span>}

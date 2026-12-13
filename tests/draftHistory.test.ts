@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configureStore } from '@reduxjs/toolkit'
-import { rootReducer, createDraftMiddleware, labelDraftStep, initializeDraft, snapshotDraft, undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, resetDraft, hasDraftChanges, resolveScheduleConflict, flushDraftStep } from '../store/draftHistory'
+import { beginProgressUpdate, finishProgressUpdate, rootReducer, createDraftMiddleware, labelDraftStep, initializeDraft, snapshotDraft, undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, resetDraft, hasDraftChanges, resolveScheduleConflict, flushDraftStep } from '../store/draftHistory'
 import { setCurrentProject, setStatusDate } from '../store/slices/projectSlice'
 import { setTasks, updateTasks, addDependency, setSelectedIds, clearTasks, deleteTasks, setViewSnapshot, clearViewSnapshot } from '../store/slices/tasksSlice'
 import { addProjectLine } from '../store/slices/projectLinesSlice'
@@ -271,4 +271,40 @@ test('switching projects clears an unresolved operation', async () => {
   assert.equal(store.getState().draft.pendingScheduleEdit, null)
   store.dispatch(resolveScheduleConflict('keep'))
   assert.equal(store.getState().tasks.dependencies.length, 0)
+})
+
+test('a board update commits only progress and survives undo/redo of an unrelated draft', () => {
+  const store = setup()
+  store.dispatch(updateTasks([{ ...task, name:'新名称' }]))
+  store.dispatch(beginProgressUpdate())
+  assert.equal(store.getState().draft.saving, true)
+  store.dispatch(finishProgressUpdate({ projectId:'p', progress:{ taskId:'a', previous:0, percent:100 } }))
+  assert.equal(store.getState().draft.saving, false)
+  assert.equal(store.getState().draft.baseline?.tasks[0].percent_done, 100)
+  assert.equal(store.getState().tasks.tasks[0].name, '新名称')
+  assert.equal(hasDraftChanges(store.getState()), true)
+  store.dispatch(undoDraft())
+  assert.equal(store.getState().tasks.tasks[0].name, 'A')
+  assert.equal(store.getState().tasks.tasks[0].percent_done, 100)
+  assert.equal(hasDraftChanges(store.getState()), false)
+  store.dispatch(redoDraft())
+  assert.equal(store.getState().tasks.tasks[0].name, '新名称')
+  assert.equal(store.getState().tasks.tasks[0].percent_done, 100)
+})
+
+test('progress updates ignore another project, tolerate failure and keep newer percentage edits', () => {
+  const store = setup()
+  const progress = { taskId:'a', previous:0, percent:100 }
+  store.dispatch(beginProgressUpdate())
+  store.dispatch(finishProgressUpdate({ projectId:'other', progress }))
+  assert.equal(store.getState().draft.saving, true)
+  store.dispatch(finishProgressUpdate({ projectId:'p' }))
+  assert.equal(hasDraftChanges(store.getState()), false)
+  store.dispatch(beginProgressUpdate())
+  store.dispatch(updateTasks([{ ...task, percent_done:75 }]))
+  store.dispatch(finishProgressUpdate({ projectId:'p', progress }))
+  assert.equal(store.getState().tasks.tasks[0].percent_done, 75)
+  assert.equal(hasDraftChanges(store.getState()), true)
+  store.dispatch(undoDraft())
+  assert.equal(store.getState().tasks.tasks[0].percent_done, 100)
 })

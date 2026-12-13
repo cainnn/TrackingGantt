@@ -53,7 +53,7 @@ test('the status date decides completion even when stale board labels or reporte
     assert.equal(suggestedCompletion(t, stage, 'auto', day(1)), false)
   }
   assert.equal(suggestedCompletion(t, undefined, 'manual', day(1)), true)
-  assert.equal(suggestedCompletion(t, 'in_progress', 'manual', day(5)), false)
+  assert.equal(suggestedCompletion(t, 'in_progress', 'manual', day(5)), true)
   assert.equal(suggestedCompletion(task(1), 'done', 'manual', day(5)), false)
 })
 

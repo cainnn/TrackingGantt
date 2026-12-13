@@ -5,7 +5,7 @@ import ProgressModeSwitch from '@/components/ProgressModeSwitch'
 import YmdDateInput from '@/components/YmdDateInput'
 import { scheduleStatusTasks } from '@/lib/statusScheduling'
 import { computeTaskProgress, progressDate } from '@/lib/projectProgress'
-import { BOARD_STAGES } from '@/lib/projectWorkspace'
+import { BOARD_STAGES, reportedStage } from '@/lib/projectWorkspace'
 import {
   buildStatusProposal, dueStatusTasks, forecastFinish, reusableChecks, stagesForMode, statusCutoff, statusDateLabel, suggestedCompletion, validateStatusRequest,
   type StatusCheck, type StatusProposal, type StatusRequest, type StatusSource, type StatusVersionInfo,
@@ -156,7 +156,7 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
       <div className="sv-lead"><strong>预览更新</strong><span>{statusDateLabel(date, hourly)}</span>
         <span>保存将同步更新当前计划和看板，保留固定基线和此前版本。</span></div>
       {mode !== (plan.progressMode ?? 'auto') && <div role="status" className="sv-warning" data-mode-change={mode}>
-        保存后，整个项目将切换为「{manual ? '手工填报' : '按状态日期自动计算'}」。
+        保存后，整个项目将切换为「{manual ? '普通模式' : '状态日期模式'}」。
         {manual ? '本次核对的完成比例会写入任务。' : '原有手工填报值会保留。'}
       </div>}
       {plan.statusDate && statusDateLabel(date, hourly) < statusDateLabel(plan.statusDate, hourly) &&
@@ -187,7 +187,7 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
         {Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0')).map(h => <option key={h} value={h}>{h}:00</option>)}
       </select>}
       <ProgressModeSwitch context="review" value={mode} disabled={busy} onChange={changeMode} />
-      <span className="sv-mode-help" aria-live="polite">{manual ? '按实际进度填报。到期未完成的任务需填剩余工期和完成比例。' :
+      <span className="sv-mode-help" aria-live="polite">{manual ? '仅保存状态日期版本时，需要核对到期任务并为未完成项填写剩余工期和进度。' :
         (hourly ? '截至所选整点' : '截至状态日期（含当天）') + '到期的任务自动完成。只需为未完成的任务填写剩余工期。'}</span>
     </div>
     {retry && mode === retry.request.progressMode && date === cutoff && <div role="status" className="sv-warning">
@@ -226,7 +226,7 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
             try { end = forecastFinish(date, Number(entry.remaining), hourly) }
             catch { end = null }
           }
-          const stage = manual && !deferred && stagesForMode(source, mode)[task.id]
+          const stage = manual && !deferred && reportedStage(task.percent_done, stagesForMode(source, mode)[task.id])
           const progress = deferred && driver?.waiting ? '0%' : !end || (!deferred && !entry.choice) ? '—' : !late && !deferred ? '100%' :
             Math.min(99, computeTaskProgress(adjusted ?? { ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode)) + '%'
           return <tr key={task.id} data-status-task={task.id} data-deferred={deferred || undefined} onFocusCapture={() => { if (filter === 'pending') setEditing(key) }}>

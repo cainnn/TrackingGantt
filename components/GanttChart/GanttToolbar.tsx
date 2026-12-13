@@ -46,7 +46,7 @@ import type { ParseResult } from '@/lib/importPlan'
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
 import type { IndicatorsConfig } from './GanttChart'
 import TaskBaselineSummary from './TaskBaselineSummary'
-import { diffSnapshots, type SnapshotTask, type DiffItem } from '@/lib/versionDiff'
+import { diffSnapshots, type SnapshotTask } from '@/lib/versionDiff'
 import { runFullCascade } from '@/lib/clientScheduling'
 import { buildSaveDiff, type SaveBaseline } from '@/lib/clientSave'
 import { findPlanSaveConflicts, findPlanSaveMismatches } from '@/lib/planSaveVerification'
@@ -279,13 +279,16 @@ export default function GanttToolbar({
   // ── 变更检测（纯本地，不依赖 API）──────────────────────────────────
   // 基线：首次加载任务时捕获快照，作为"上次入库状态"。所有编辑只改 Redux，
   // "保存版本"时与基线 diff 出增删改，批量落库后基线重置为当前状态。
-  const [baseline, setBaseline] = useState<SnapshotTask[] | null>(() => initialBaseline.tasks.map(t => ({ ...t })))
-  const [baselineTasks, setBaselineTasks] = useState<Task[]>(() => initialBaseline.tasks.map(t => ({ ...t })))
+  // Board edits commit reported progress independently. Use the shared
+  // baseline so those updates never become unsaved plan changes.
+  const baselineTasks = history.baseline?.tasks ?? initialBaseline.tasks
+  const baseline: SnapshotTask[] = baselineTasks
   const [baselineDeps, setBaselineDeps] = useState<Dependency[]>(() => initialBaseline.dependencies.map(d => ({ ...d })))
   // 状态日期同样进入"待确认"流程：捕获原始值，确认变更时落库，放弃更改时回滚。
   const [baselineStatusDate, setBaselineStatusDate] = useState<string | null>(initialBaseline.statusDate)
   const [baselineProgressMode, setBaselineProgressMode] = useState(initialBaseline.progressMode ?? 'auto')
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
+  const ordinary = progressMode === 'manual' && !viewSnapshot
   const progressModeChanged = progressMode !== baselineProgressMode
   const [baselinePlanningStatus, setBaselinePlanningStatus] = useState(() => normalizePlanningStatus(initialBaseline.planningStatus))
   const [baselineCustomFields, setBaselineCustomFields] = useState(initialBaseline.customFields ?? [])
@@ -309,7 +312,6 @@ export default function GanttToolbar({
 
   // changeDiffs: 当前任务 vs 基线
   const changeDiffs = React.useMemo(() => {
-    if (!baseline) return [] as DiffItem[]
     const currentSnap: SnapshotTask[] = tasks.filter(t => !t.is_deleted).map(t => ({
       id: t.id, task_code: t.task_code, name: t.name,
       start_date: t.start_date, end_date: t.end_date,
@@ -621,7 +623,8 @@ export default function GanttToolbar({
 
   // ── Create task（本地，保存版本时入库）────────────────────────────────
   const handleAddTask = useCallback(() => {
-    const newTask = newRootTask(projectId, tasks, currentProject?.status_date ?? null, !!isMinute, 'New Task')
+    const anchor = currentProject?.progress_mode === 'manual' ? (isMinute ? getNowYmdHm() : getTodayYmd()) : currentProject?.status_date ?? null
+    const newTask = newRootTask(projectId, tasks, anchor, !!isMinute, 'New Task')
     dispatch(addTasks([newTask]))
     dispatch(markDirty([newTask.id]))
     dispatch(setSelectedIds([newTask.id]))
@@ -839,8 +842,6 @@ export default function GanttToolbar({
   }, [projectId])
 
   const rememberPlan = useCallback((latest: SaveBaseline) => {
-    setBaseline(latest.tasks.map(t => ({ ...t })))
-    setBaselineTasks(latest.tasks)
     setBaselineDeps(latest.dependencies)
     setBaselineStatusDate(latest.statusDate)
     setBaselineProgressMode(latest.progressMode ?? 'auto')
@@ -895,7 +896,7 @@ export default function GanttToolbar({
   const handleConfirmChanges = useCallback(async () => {
     dispatch(flushDraftStep())
     if (reduxStore.getState().draft.pendingScheduleEdit) return
-    let sd = toDateTimeStr(currentProject?.status_date ?? null)
+    const sd = toDateTimeStr(currentProject?.status_date ?? null)
     if (readOnly || statusDateSaving || !hasChanges) return
 
     if (findPlanScheduleConflicts(reduxStore.getState().tasks.tasks, reduxStore.getState().tasks.dependencies).length) {
@@ -1126,7 +1127,7 @@ export default function GanttToolbar({
 
       const snapshotRes = await saveFetch(`/api/versions/${projectId}`, {
         method: 'POST', headers: saveHeaders,
-        body: JSON.stringify({ use_database_snapshot: true, include_snapshot: true, retry_snapshot: saveIncomplete, status_date: sd, reasons: reasonMap,
+        body: JSON.stringify({ use_database_snapshot: true, include_snapshot: true, retry_snapshot: saveIncomplete, status_date: submittedProgressMode === 'manual' ? null : sd, reasons: reasonMap,
           ...(customFieldsChanged ? { description: `任务属性配置变更：${submittedCustomFields.map(f => `${f.name}（${CUSTOM_FIELD_TYPES[f.type]}${f.archived ? '，停用' : ''}）`).join('、')}${customFieldsReason.trim() ? '。原因：' + customFieldsReason.trim() : ''}` } : {}),
         }),
       })
@@ -1139,7 +1140,6 @@ export default function GanttToolbar({
       if (confirmed.revision !== revision || mismatches.length) {
         throw new Error(`后台保存结果核对未通过，当前修改仍保留：\n${mismatches.slice(0, 8).join('\n') || '保存期间后台计划再次发生变化'}`)
       }
-      const savedTasks = confirmed.tasks
       const savedDeps = confirmed.dependencies
       const confirmedLines = confirmed.lines ?? savedLines
       const savedPlanningStatus = normalizePlanningStatus(confirmed.planningStatus)
@@ -1153,17 +1153,6 @@ export default function GanttToolbar({
       setBaselineLines(confirmedLines)
       attemptedLineIds.current.clear()
       setReviewOpen(false)
-      // 重置基线为已落库的当前状态
-      const livingTasks = savedTasks.filter(t => !t.is_deleted)
-      setBaseline(livingTasks.map(t => ({
-        id: t.id, task_code: t.task_code, name: t.name,
-        start_date: t.start_date, end_date: t.end_date,
-        duration: t.duration, assignee: t.assignee,
-        percent_done: t.percent_done, is_milestone: t.is_milestone, order_index: t.order_index,
-        auto_schedule: t.auto_schedule, note: t.note, custom_fields: t.custom_fields, custom_values: t.custom_values,
-        parent_id: t.parent_id,
-      })))
-      setBaselineTasks(livingTasks.map(t => ({ ...t })))
       setBaselineDeps(savedDeps.map(d => ({ ...d })))
       setBaselineStatusDate(confirmed.statusDate)
       if (returnToStatus.current) {
@@ -1239,7 +1228,7 @@ export default function GanttToolbar({
 
   // ── 放弃更改：恢复到进入页面后捕获的基线，所有未确认编辑都丢弃 ──
   const handleRefresh = useCallback(async () => {
-    if (!baseline || readOnly || statusDateSaving || (!hasChanges && !history.uncertain)) return
+    if (readOnly || history.saving || statusDateSaving || (!hasChanges && !history.uncertain)) return
     setStatusDateSaving(true)
     try {
       const persisted = saveIncomplete || history.uncertain ? await readPersistedState() : null
@@ -1255,8 +1244,6 @@ export default function GanttToolbar({
       const restoredPlanBaseline = persisted ? persisted.planBaseline ?? null : savedPlanBaseline
       setSavedPlanBaseline(restoredPlanBaseline)
       if (persisted) {
-        setBaseline(restoredTasks.map(t => ({ ...t })))
-        setBaselineTasks(restoredTasks)
         setBaselineDeps(restoredDeps)
         setBaselineStatusDate(restoredStatusDate)
       }
@@ -1277,7 +1264,7 @@ export default function GanttToolbar({
     } finally {
       setStatusDateSaving(false)
     }
-  }, [baseline, baselineTasks, baselineDeps, baselineStatusDate, baselineProgressMode, baselinePlanningStatus, dispatch, projectId, onDiscardChanges,
+  }, [history.saving, baselineTasks, baselineDeps, baselineStatusDate, baselineProgressMode, baselinePlanningStatus, dispatch, projectId, onDiscardChanges,
       statusDateSaving, saveIncomplete, readPersistedState, baselineLines, baselineCustomFields, savedPlanBaseline, history.uncertain, hasChanges, readOnly])
 
   // ── Keyboard shortcuts ────────────────────────────────────────────────
@@ -1499,7 +1486,10 @@ export default function GanttToolbar({
       {/* The toolbar owns the draft and renders its controls beside the project views. */}
       {progressHost && (!secondaryView || hasChanges || history.uncertain) && createPortal(
         <div data-toolbar-row="progress" role="group" aria-label="进度与保存">
-          {!secondaryView && <>
+          {!secondaryView && ordinary && <button type="button" className="toolbar-status-link" data-action="jump-today"
+            title="定位到今天，任务进度由实际填报决定" aria-label="定位到今天"
+            onClick={() => onTimelineNavigate?.('status')}><span>今天</span> {getTodayYmd()}</button>}
+          {!secondaryView && !ordinary && <>
             <button type="button" className="toolbar-status-link" title="定位到状态日期" aria-label="定位到状态日期" disabled={!displayStatusDate}
               onClick={() => onTimelineNavigate?.('status')}><span>状态日期</span></button>
             {viewSnapshot ? <span data-history-status-date className="text-xs text-amber-800">
@@ -1514,7 +1504,7 @@ export default function GanttToolbar({
             <div className="toolbar-save-actions">
               <button type="button" data-action="save-plan"
                 aria-label={statusDateSaving ? '保存中' : '保存'}
-                disabled={statusDateSaving || !hasChanges}
+                disabled={statusDateSaving || history.saving || !hasChanges}
                 title={hasChanges ? '查看变更并保存版本' : '没有变更，无需保存'}
                 onClick={() => requestSave()}>
                 <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1524,7 +1514,7 @@ export default function GanttToolbar({
               </button>
               {(hasChanges || history.uncertain) && (
                 <button type="button" onClick={handleRefresh} aria-label="放弃全部更改"
-                  disabled={statusDateSaving} title="放弃全部未保存的更改，回到最近一次保存状态">
+                  disabled={statusDateSaving || history.saving} title="放弃全部未保存的更改，回到最近一次保存状态">
                   <IcoRefresh />
                   <span className="sr-only">放弃全部更改</span>
                 </button>
@@ -1534,7 +1524,7 @@ export default function GanttToolbar({
 
           {!secondaryView && statusAllowed && <button type="button" className="toolbar-status-version"
             data-action="status-versions" disabled={history.saving} aria-label="状态日期版本" aria-haspopup="dialog"
-            title={canSaveStatus ? '核对到期任务，保存或查看状态日期版本' : '查看状态日期版本'} onClick={openStatus}>
+            title={canSaveStatus ? (ordinary ? '可选。单独核对并保存状态日期版本，日常填报直接点保存即可' : '核对到期任务，保存或查看状态日期版本') : '查看状态日期版本'} onClick={openStatus}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
               strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 8h16M7 13l2 2 4-4"/>
@@ -1590,7 +1580,7 @@ export default function GanttToolbar({
               <h3 className="text-[15px] font-semibold text-gray-900">
                 变更审核
                 <span className="ml-2 text-xs font-normal text-gray-500">
-                  {isMinute ? '状态时间' : '状态日期'}: {formatStatusDate(currentProject?.status_date)}
+                  {ordinary ? '普通模式 · 按实际进度保存' : (isMinute ? '状态时间 ' : '状态日期 ') + formatStatusDate(currentProject?.status_date)}
                 </span>
               </h3>
               <button onClick={() => setReviewOpen(false)} className="text-gray-400 hover:text-gray-600 text-lg leading-none cursor-pointer">×</button>
@@ -1635,7 +1625,7 @@ export default function GanttToolbar({
                 })}
                 <input aria-label="属性配置变更原因" value={customFieldsReason} onChange={e => setCustomFieldsReason(e.target.value)} placeholder="配置变更原因（选填）" className="w-full rounded border px-2 py-1.5" />
               </div>}
-              {progressModeChanged && <p>进度模式将改为{progressMode === 'manual' ? '手工填报' : '按状态日期自动计算'}。</p>}
+              {progressModeChanged && <p>{ordinary ? '切换到普通模式，使用已填报的实际进度。未填报的任务为 0%，原状态日期将保留。' : '切换到状态日期模式，按状态日期自动计算。已填报的进度将保留。'}</p>}
               {statusDateChanged && <div className="rounded border border-orange-200 bg-orange-50 p-3 text-sm">
                     {isMinute ? '状态时间' : '状态日期'}：
                     <span className="font-medium text-gray-800">

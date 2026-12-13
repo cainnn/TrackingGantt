@@ -69,13 +69,16 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const body = await req.json().catch(() => ({}))
     const isAutosave: boolean = body.is_autosave === true
-    const statusDate: string | null = isAutosave ? null : (body.status_date ?? null)
     const description: string | null = body.description ?? null
     const projectRes = await client.query(
-      'SELECT time_granularity, progress_mode, planning_status, custom_fields, plan_baseline FROM projects WHERE id = $1',
+      'SELECT time_granularity, progress_mode, status_date, planning_status, custom_fields, plan_baseline FROM projects WHERE id = $1',
       [projectId],
     )
     const isMinuteProject = isHourlyProject(projectRes.rows[0]?.time_granularity)
+    // Keep ordinary saves out of the per-cutoff upsert. The inactive cutoff
+    // still travels with the snapshot so restoring it can recover both modes.
+    const ordinary = projectRes.rows[0]?.progress_mode === 'manual'
+    const statusDate: string | null = isAutosave || ordinary ? null : body.status_date ?? null
 
     const lastRes = await client.query(
       `SELECT id, version_number, name, description, status_date, snapshot, changes, created_by, created_at FROM project_versions
@@ -110,6 +113,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const linesResult = await client.query('SELECT id, project_id, name, line_date, color, visible FROM project_lines WHERE project_id = $1 ORDER BY line_date', [projectId])
     const snapshot = { tasks: snapshotTasks, dependencies: snapshotDeps, lines: linesResult.rows,
+      ...(ordinary && { tracking_status_date: projectRes.rows[0]?.status_date ?? null }),
       progress_mode: projectRes.rows[0]?.progress_mode, planning_status: normalizePlanningStatus(projectRes.rows[0]?.planning_status), custom_fields: projectRes.rows[0]?.custom_fields ?? [], plan_baseline: projectRes.rows[0]?.plan_baseline ?? null }
 
     // A retry after a lost confirmation can reuse the last undated snapshot.

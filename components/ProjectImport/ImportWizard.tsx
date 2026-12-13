@@ -247,16 +247,16 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
             </div>
             <div className="pi-file-name" title={file.name}>{file.name} · {Math.max(1,Math.round(file.size/1024))} KB</div>
             <div className="pi-settings">
-              <div className="pi-stack"><span>状态日期</span>
+              <div className="pi-stack"><span>{progress === 'manual' ? '保留的状态日期' : '状态日期'}</span>
                 <div className="pi-date"><input type="date" aria-label="状态日期" value={date} onChange={e=>setDate(e.target.value)}/>
                   {(hourly || time!=='00') && <select aria-label="状态时间" value={time} onChange={e=>setTime(e.target.value)}>
                     {Array.from({length:24},(_,i)=><option key={i} value={String(i).padStart(2,'0')}>{String(i).padStart(2,'0')}:00</option>)}
                   </select>}
                 </div>
               </div>
-              <label className="pi-stack">完成比例
+              <label className="pi-stack">进度模式
                 <select value={progress} disabled={!!current} onChange={e=>setProgress(e.target.value as 'auto'|'manual')}>
-                  <option value="auto">按状态日期自动计算</option><option value="manual">手动填报，读取文件进度</option>
+                  <option value="auto">状态日期模式，按日期自动计算</option><option value="manual">普通模式，读取文件进度</option>
                 </select>
               </label>
               {!mpp && !current && <label className="pi-stack">时间单位
@@ -302,7 +302,9 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
           {step===4 && directory && plan && <ResourceTable plan={plan} directory={directory} matches={matches} onChange={setOverrides}/>}
           {final && plan && directory && <>
             <PlanSummary plan={plan} milestones={milestones}/>
-            <p className="pi-status">状态日期 {status.replace('T',' ')}　·　{useHours?'小时':'天'}级项目　·　{progress==='manual'?'手动填报，使用文件中的完成比例':'按状态日期自动计算进度，文件中的完成比例将保留供手动模式使用'}</p>
+            <p className="pi-status">{useHours?'小时':'天'}级项目　·　{progress==='manual'
+              ? '普通模式，使用文件中的完成比例。切回状态日期模式时使用 ' + status.replace('T',' ')
+              : '按状态日期 ' + status.replace('T',' ') + ' 自动计算进度，保留文件中的完成比例供普通模式使用'}</p>
             {conflicting.size>0 && <div className="pi-conflicts">
               <details><summary>有 {conflicting.size} 个任务的日期与前置依赖或限制冲突，查看详情</summary>
                 {scheduleIssues.map(issue=><p key={issue.id}>{issue.message}。{issue.detail}</p>)}

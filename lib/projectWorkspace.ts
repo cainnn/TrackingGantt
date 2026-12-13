@@ -81,6 +81,19 @@ export function finishedStage(stage: BoardStage) {
   return stage === 'done' || stage === 'closed'
 }
 
+/** The only distinction a percentage cannot encode is done vs archived. */
+export function reportedStage(percent: number | null | undefined, preferred?: BoardStage): BoardStage {
+  if (percent === 100) return preferred === 'closed' ? 'closed' : 'done'
+  return (percent ?? 0) > 0 ? 'in_progress' : 'open'
+}
+
+/** Moving a card starts work without guessing how much has been done. */
+export function reportedPercent(stage: BoardStage, current: number | null | undefined): number {
+  if (stage === 'open') return 0
+  if (finishedStage(stage)) return 100
+  return current && current > 0 && current < 100 ? current : 1
+}
+
 /** In automatic mode a board edit can archive a completed task or organize
  * unfinished work. Only moving the dates may cross the completion boundary. */
 export function acceptsStage(task: Pick<Task, 'end_date'>, stage: BoardStage, statusDate: string | null,
@@ -101,6 +114,7 @@ export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDat
   if (entry?.frozenPercent != null && entry.stage) return entry.stage
   if (mode === 'auto' && entry?.waitingFor?.length) return 'open'
   const stage = storedStage(entry, mode) ?? (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage) ? task.initialStage : undefined)
+  if (mode === 'manual') return reportedStage(task.percent_done, stage)
   if (stage && acceptsStage(task, stage, statusDate, mode)) return stage
   const p = computeTaskProgress(task, statusDate, mode)
   return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'

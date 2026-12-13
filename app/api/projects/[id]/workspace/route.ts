@@ -4,7 +4,9 @@ import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
-import { acceptsStage, withStage, isProjectHealth, validateTaskMeta, validateResources } from '@/lib/projectWorkspace'
+import { acceptsStage, withStage, isProjectHealth, validateTaskMeta, validateResources, reportedPercent, BOARD_STAGES } from '@/lib/projectWorkspace'
+import { addLifecycleBatch } from '@/lib/taskLifecycle'
+import { lockAndCheckPlan, PlanSaveConflict } from '@/lib/server/planRevision'
 import { isHourlyProject } from '@/lib/projectPrecision'
 import { progressDate } from '@/lib/projectProgress'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
@@ -51,6 +53,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    // A manual stage change writes both the board and the plan. Use the same
+    // lock order as plan saves and compare the exact percent seen by the editor.
+    if (patch?.stage) await lockAndCheckPlan(client, id, req.headers)
     const access = projectAccessSql(auth.value, 2)
     const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.time_granularity
       FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE`, [id, ...access.values])).rows[0]
@@ -58,9 +63,30 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     await client.query('INSERT INTO project_workspace(project_id) VALUES($1) ON CONFLICT DO NOTHING', [id])
     const current = (await client.query('SELECT * FROM project_workspace WHERE project_id=$1 FOR UPDATE', [id])).rows[0]
     if (current.revision !== body.revision) { await client.query('ROLLBACK'); return NextResponse.json(failure('工作区已被其他人修改，请重新加载后重试', 409), { status: 409 }) }
+    let progress: { taskId: string; previous: number; percent: number } | undefined
     if (body.action === 'task') {
-      const task = (await client.query('SELECT id, end_date FROM tasks WHERE id=$1 AND project_id=$2 AND is_deleted=false', [body.taskId, id])).rows[0]
+      const task = (await client.query(`SELECT id, end_date, percent_done, name, task_code FROM tasks
+        WHERE id=$1 AND project_id=$2 AND NOT is_deleted FOR UPDATE`, [body.taskId, id])).rows[0]
       if (!task) { await client.query('ROLLBACK'); return NextResponse.json(failure('请先保存新建任务，或重新加载已删除的任务', 409), { status: 409 }) }
+      if (patch?.stage && body.progressMode !== undefined && body.progressMode !== project.progress_mode) {
+        throw new InputError('项目的进度模式已更改，请刷新后再更新状态。', 409)
+      }
+      if (patch?.stage && project.progress_mode === 'manual') {
+        const previous = task.percent_done ?? 0
+        if (body.expectedPercent !== previous) throw new InputError('任务进度已更新，请刷新后重新确认。', 409)
+        const children = await client.query('SELECT 1 FROM tasks WHERE project_id=$1 AND parent_id=$2 AND NOT is_deleted LIMIT 1', [id, task.id])
+        if (children.rowCount) throw new InputError('汇总任务的进度由子任务决定。', 409)
+        const percent = reportedPercent(patch.stage, previous)
+        if (percent !== previous) {
+          await client.query('UPDATE tasks SET percent_done=$1, updated_at=NOW() WHERE id=$2 AND project_id=$3', [percent, task.id, id])
+          await addLifecycleBatch(client, [{
+            taskId: task.id, taskCode: task.task_code || task.id.slice(0, 8), projectId: id, userId: auth.value.userId,
+            event_type: 'updated', field_name: 'percent_done', old_value: String(previous), new_value: String(percent),
+            description: `任务「${task.name}」完成度 ${previous}% → ${percent}%`, reason: '调整流程状态为' + BOARD_STAGES[patch.stage],
+          }])
+          progress = { taskId: task.id, previous, percent }
+        }
+      }
       const hourly = isHourlyProject(project.time_granularity)
       const cutoff = progressDate(project.status_date, hourly)
       if (patch?.stage && !acceptsStage(task, patch.stage, cutoff, project.progress_mode)) {
@@ -100,7 +126,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const health = (await client.query('SELECT health_status FROM projects WHERE id=$1', [id])).rows[0].health_status
     const taskMeta=await withResourceNames(client,id,updated.task_meta)
     await client.query('COMMIT')
-    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: updated.resources, health }))
-  } catch (error) { await client.query('ROLLBACK').catch(() => {}); if(error instanceof InputError)return NextResponse.json(failure(error.message,error.status),{status:error.status}); console.error('Save project workspace failed:', error); return NextResponse.json(failure('保存工作区失败，请重试', 500), { status: 500 }) }
+    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: updated.resources, health, progress }))
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    if (error instanceof InputError) return NextResponse.json(failure(error.message, error.status), { status: error.status })
+    if (error instanceof PlanSaveConflict) return NextResponse.json(failure(error.message, 409), { status: 409 })
+    console.error('Save project workspace failed:', error)
+    return NextResponse.json(failure('保存工作区失败，请重试', 500), { status: 500 })
+  }
   finally { client.release() }
 }

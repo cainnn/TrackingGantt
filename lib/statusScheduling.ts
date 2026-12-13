@@ -178,9 +178,7 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
     }
     const check = checks.get(task.id)
     const start = scheduleMinute(task.start_date), end = scheduleMinute(task.end_date)
-    const stage = source.stages[task.id]
-    const completed = check?.completed ?? (auto ? end != null && end <= cutoff :
-      stage === 'done' || stage === 'closed' || task.percent_done === 100)
+    const completed = check?.completed ?? (auto ? end != null && end <= cutoff : task.percent_done === 100)
     const begin: Bound = { at: -Infinity, names: [], tentative: false }
     const finish: Bound = { at: -Infinity, names: [], tentative: false }
     for (const d of incoming.get(task.id) ?? []) {

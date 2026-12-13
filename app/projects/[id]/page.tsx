@@ -91,7 +91,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [loadedBaseline, setLoadedBaseline] = useState<(SaveBaseline & { projectId: string }) | null>(null)
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const isMinute = isHourlyProject(currentProject?.time_granularity)
-  const progressStatusDate = progressDate(previewStatusDate ?? effectiveStatusDate, isMinute)
+  const [today, setToday] = useState(() => getTodayYmd())
+  // Today is a display anchor, never a replacement for the saved cutoff.
+  const ordinary = progressMode === 'manual' && !viewSnapshot
+  const chartDate = ordinary ? toDateTimeStr(today) : effectiveStatusDate
+  const progressStatusDate = progressDate(ordinary ? chartDate : previewStatusDate ?? chartDate, isMinute)
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
   const projectProgressPct = useMemo(() => viewSnapshot?.statusReview?.progress ??
     computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode), [viewSnapshot, displayedTasks, progressStatusDate, progressMode])
@@ -145,7 +149,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [colW,              setColW]              = useState(28)
   const [searchQuery,       setSearchQuery]       = useState('')
   const [dateFilter, setDateFilter] = useState<TaskDateFilter | null>(null)
-  const [today, setToday] = useState(() => getTodayYmd())
   const dateRange = useMemo(() => resolveTaskDateFilter(dateFilter, today), [dateFilter, today])
   useEffect(() => {
     const refresh = () => setToday(getTodayYmd())
@@ -385,6 +388,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const modeSwitch = <ProgressModeSwitch context="project" value={progressMode}
     disabled={isViewOnly || loadedBaseline?.projectId !== projectId || draftHistory.saving || draftHistory.uncertain || !!draftHistory.pendingScheduleEdit}
     onChange={mode => {
+      setPreviewStatusDate(null)
       dispatch(labelDraftStep('切换进度模式'))
       dispatch(setProgressMode({ projectId, progressMode: mode }))
     }} />
@@ -428,7 +432,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
         </nav>
         {fullscreen && modeSwitch}
-        {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>}
+        {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title={ordinary ? '定位到今天' : '定位到状态日期'} disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />{ordinary ? '今天' : '状态日期'} <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute && !ordinary ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{!ordinary && previewStatusDate && <em>预览</em>}</button></span>}
         <div className="project-progress-slot" ref={setProgressHost} />
         <ProjectGuide key={workspaceView} view={workspaceView} />
         <button type="button" className="project-fullscreen-toggle" data-action="toggle-fullscreen"
@@ -563,7 +567,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {loadedBaseline?.projectId === projectId && !layouts.loading ? <GanttChart onTaskColor={workspace.ready&&!isViewOnly?(taskId,color)=>void workspace.save({action:'task',taskId,patch:{color}}):undefined} assignmentMeta={viewWorkspace.taskMeta} onAllocate={workspace.ready&&!isViewOnly?setAllocation:undefined}
             projectId={projectId}
             isMinute={isMinute}
-            statusDate={effectiveStatusDate}
+            statusDate={chartDate}
             colW={colW}
             searchQuery={searchQuery}
             taskPredicate={taskPredicate}

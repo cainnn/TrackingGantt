@@ -158,7 +158,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
           name: newName || undefined,
           description: newDesc || undefined,
           use_database_snapshot: true,
-          status_date: currentProject?.status_date ?? null,
+          status_date: currentProject?.progress_mode === 'manual' ? null : currentProject?.status_date ?? null,
         }),
       })
       const data = await res.json()
@@ -263,7 +263,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         })) : [],
         dependencies: Array.isArray(snap.dependencies) ? snap.dependencies : [],
       }))
-      dispatch(setStatusDate({ projectId, statusDate: v.status_date }))
+      dispatch(setStatusDate({ projectId, statusDate: snap.tracking_status_date ?? v.status_date }))
       dispatch(setProgressMode({ projectId, progressMode: snap.progress_mode ?? 'auto' }))
       dispatch(setPlanningStatus({ projectId, planningStatus: normalizePlanningStatus(snap.planning_status) }))
       if (Array.isArray(snap.custom_fields)) dispatch(setCustomFields({ projectId, fields: [

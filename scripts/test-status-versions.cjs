@@ -505,8 +505,8 @@ async function verifyUi({ id, viewer, owner }) {
   await clickOpen()
   await action('已存版本', dialog)
   await page.waitForSelector('[data-status-version="1"]')
-  assert.match(await page.$eval('[data-status-version="1"]', e => e.innerText), /手工填报/)
-  assert.match(await page.$eval('[data-status-version="2"]', e => e.innerText), /自动计算/)
+  assert.match(await page.$eval('[data-status-version="1"]', e => e.innerText), /普通模式/)
+  assert.match(await page.$eval('[data-status-version="2"]', e => e.innerText), /状态日期模式/)
   await close()
   await action('看板', '.project-view-nav')
   const delivery = '[aria-label="设备到货看板分组"]'

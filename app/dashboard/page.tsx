@@ -194,7 +194,7 @@ export default function DashboardPage() {
           dispatch(addProject(project)); setCreating(false); router.push(`/projects/${project.id}`)
         }}/>}
         <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
-          <div><h2 className="text-lg font-semibold text-gray-800">{isAdministrator ? '全部项目' : '我的项目'} <span className="project-count">{projects.length}</span></h2><p className="mt-1 text-sm text-gray-500">查看计划，推进任务，按状态日期跟踪项目进展。</p></div>
+          <div><h2 className="text-lg font-semibold text-gray-800">{isAdministrator ? '全部项目' : '我的项目'} <span className="project-count">{projects.length}</span></h2><p className="mt-1 text-sm text-gray-500">查看项目计划、进度和完成时间。</p></div>
           {isAdministrator && (
           <div className="flex gap-2">
           <button type="button" className="px-4 py-2 text-sm text-blue-700 bg-white rounded border border-blue-300 hover:bg-blue-50" onClick={()=>setImporting(true)}>导入项目</button>
@@ -235,7 +235,12 @@ export default function DashboardPage() {
                 ))}
               </select>
             </div>
-            <ProgressModeSwitch context="create" value={newProgressMode} onChange={setNewProgressMode} />
+            <div>
+              <ProgressModeSwitch context="create" value={newProgressMode} onChange={setNewProgressMode} />
+              <p className="mt-1 text-xs text-gray-500" aria-live="polite">{newProgressMode === 'auto'
+                ? '按状态日期自动计算进度，到期未完成的任务可填写剩余工期。'
+                : '手工填报实际进度，任务状态与完成比例同步。日期到期不会自动完成。'}</p>
+            </div>
             {copyFrom && (
               <p className="text-xs text-gray-500">将复制选中项目的所有任务和依赖关系到新项目（精度跟随源项目）</p>
             )}

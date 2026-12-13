@@ -145,6 +145,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     const version = versionRes.rows[0]
+    const cutoff = version.snapshot?.tracking_status_date ?? version.status_date ?? null
     const tasks = asTaskArray(version.snapshot?.tasks)
     const dependencies = asDependencyArray(version.snapshot?.dependencies)
     if (tasks.length === 0) {
@@ -208,7 +209,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       `UPDATE projects
        SET progress_mode = $5, status_date = $1, planning_status = $3, custom_fields = COALESCE($4::jsonb, custom_fields), updated_at = NOW()
        WHERE id = $2`,
-      [version.status_date ?? null, projectId, normalizePlanningStatus(version.snapshot?.planning_status), Array.isArray(version.snapshot?.custom_fields) ? JSON.stringify(version.snapshot.custom_fields) : null, version.snapshot?.progress_mode ?? 'auto'],
+      [cutoff, projectId, normalizePlanningStatus(version.snapshot?.planning_status), Array.isArray(version.snapshot?.custom_fields) ? JSON.stringify(version.snapshot.custom_fields) : null, version.snapshot?.progress_mode ?? 'auto'],
     )
 
     const [tasksRes, depsRes] = await Promise.all([

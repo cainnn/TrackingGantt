@@ -80,7 +80,7 @@ export default function WorkspaceShell({ children, section, username, administra
       </nav>
       <div className="workspace-sidebar-footer">
         <Link className="workspace-logout" href="/dashboard?view=teams" onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('teams')}:onLeave} title="账户设置 · 团队与资源"><span aria-hidden="true">⚙</span><span className="sidebar-label">账户设置</span></Link>
-        <div className="sidebar-label workspace-note"><strong>按状态日期跟踪进度</strong><p>在同一时间截面查看任务、进度与计划偏差。</p></div>
+        <div className="sidebar-label workspace-note"><strong>项目进度模式</strong><p>在项目顶部选择按状态日期计算或手工填报进度。</p></div>
         {onLogout && <button type="button" className="workspace-logout" onClick={onLogout} title="退出登录"><span>↪</span><span className="sidebar-label">退出登录</span></button>}
       </div>
     </aside>

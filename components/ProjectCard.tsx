@@ -1,6 +1,7 @@
 'use client'
 
 import { isHourlyProject } from '../lib/projectPrecision'
+import { progressBasis } from '../lib/projectProgress'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useAppDispatch } from '@/store/hooks'
@@ -168,13 +169,7 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
                 </span>
               </div>
             )}
-            {project.status_date && (
-              <p className="text-blue-600">
-                {isHourlyProject(project.time_granularity) ? '状态时间' : '状态日期'}：{isHourlyProject(project.time_granularity)
-                  ? project.status_date.slice(0, 16).replace('T', ' ')
-                  : project.status_date.slice(0, 10)}
-              </p>
-            )}
+            <p className="text-blue-600">{progressBasis(project)}</p>
             <p className={`font-semibold ${progressColor}`}>
               进度：{progress}%
             </p>

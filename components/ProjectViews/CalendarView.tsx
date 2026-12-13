@@ -7,7 +7,8 @@ import { getTodayYmd } from '@/lib/statusDatePolicy'
 import type { TaskTarget } from '@/lib/client/useCreateProjectTask'
 import CreateViewTask from './CreateViewTask'
 
-export default function CalendarView({meta,tasks,statusDate,disabled,onTask,create}:{
+export default function CalendarView({meta,tasks,statusDate,disabled,onTask,create,todayMarker}:{
+  todayMarker:boolean
   meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null;disabled:boolean
   onTask:(id:string)=>void;create:(name:string,target:TaskTarget)=>void
 }) {
@@ -27,7 +28,7 @@ export default function CalendarView({meta,tasks,statusDate,disabled,onTask,crea
     <div className="view-heading"><h2>{week?dayString(start)+' — '+dayString(start+6):date.slice(0,7)} · 任务日历</h2>
       <div className="view-controls"><select aria-label="日历范围" value={week?'week':'month'} onChange={e=>{setWeek(e.target.value==='week');setDay(null);setAdding(false)}}><option value="month">月</option><option value="week">周</option></select>
         <button onClick={()=>move(-1)}>{week?'上周':'上月'}</button><input aria-label="日历日期" type="date" value={date} onChange={e=>e.target.value&&navigate(e.target.value)}/>
-        <button onClick={()=>move(1)}>{week?'下周':'下月'}</button><button onClick={()=>navigate(null)}>{statusDate?'定位状态日期':'定位今天'}</button></div>
+        <button onClick={()=>move(1)}>{week?'下周':'下月'}</button><button onClick={()=>navigate(null)}>{statusDate&&!todayMarker?'定位状态日期':'定位今天'}</button></div>
     </div>
     {day!==null&&<section className="calendar-agenda view-card" aria-label="当日安排"><div className="view-heading"><h3>{dayString(day)} · {dayTasks.length} 项任务</h3>
       <div className="view-controls">{!disabled&&!adding&&<button onClick={()=>setAdding(true)}>＋ 添加任务</button>}<button onClick={()=>setDay(null)}>关闭</button></div></div>
@@ -42,7 +43,7 @@ export default function CalendarView({meta,tasks,statusDate,disabled,onTask,crea
             const n=firstDay+i,dateText=dayString(n),more=bars.filter(b=>b.lane>=limit&&b.left<=i&&b.right>=i).length
             return <button key={n} className={'calendar-cell'+(dateText===reference&&statusDate?' status-day':'')+(dateText.slice(0,7)!==date.slice(0,7)?' other-month':'')}
               aria-label={dateText+' 当日任务'} aria-pressed={day===n} style={{gridColumn:i+1,gridRow:'1'}} onClick={()=>{setDay(n);setAdding(false)}}>
-              {Number(dateText.slice(8))}{dateText===reference&&statusDate&&<small>状态日期</small>}{more>0&&<small>＋{more}</small>}</button>
+              {Number(dateText.slice(8))}{dateText===reference&&statusDate&&<small>{todayMarker?'今天':'状态日期'}</small>}{more>0&&<small>＋{more}</small>}</button>
           })}
           {bars.filter(b=>b.lane<limit).map(({task,left,right,lane})=><button key={task.id} className="calendar-span" title={task.name}
             style={{gridColumn:(left+1)+' / '+(right+2),gridRow:lane+2,borderColor:meta[task.id]?.color||'#39aebb'}} onClick={()=>onTask(task.id)}>

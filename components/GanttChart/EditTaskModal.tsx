@@ -180,7 +180,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     const candidates: string[] = []
     const today = normalizeAnchor(new Date())
     if (today) candidates.push(today)
-    const statusAnchor = normalizeAnchor(currentProject?.status_date ?? null)
+    const statusAnchor = manualProgress ? null : normalizeAnchor(currentProject?.status_date ?? null)
     if (statusAnchor) candidates.push(statusAnchor)
     const parentStart = target.parent_id
       ? normalizeAnchor(taskList.find(x => x.id === target.parent_id)?.start_date)
@@ -188,7 +188,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     if (parentStart) candidates.push(parentStart)
     candidates.sort()
     return candidates[candidates.length - 1] ?? today ?? normalizeAnchor(new Date())!
-  }, [allTasks, currentProject?.status_date, normalizeAnchor])
+  }, [allTasks, currentProject?.status_date, manualProgress, normalizeAnchor])
   const buildAutoScheduleTask = useCallback((
     target: Task,
     autoSchedule: boolean,
@@ -774,16 +774,22 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                   )}
                 </div>
               </div>
-              <label className="block text-xs font-medium text-gray-600">完成比例（%）
+              <div className="block text-xs font-medium text-gray-600">完成比例（%）
                 {manualProgress && !isSummary ?
-                  <input aria-label="填报完成比例" type="number" min={0} max={100} step={1} value={reported}
-                    onChange={e => { setReported(e.target.value); setFormError('') }}
-                    className="mt-1 block w-full rounded border border-gray-300 px-3 py-1.5 text-sm"/> :
+                  <div className="mt-1 flex items-center gap-2">
+                    <input aria-label="调整任务完成比例" type="range" min={0} max={100} step={10}
+                      value={Number(reported) || 0} aria-valuetext={reported + '%'}
+                      onChange={e => { setReported(e.target.value); setFormError('') }}
+                      className="min-w-0 flex-1 cursor-pointer accent-blue-600" />
+                    <input aria-label="填报完成比例" type="number" min={0} max={100} step={1} value={reported}
+                      onChange={e => { setReported(e.target.value); setFormError('') }}
+                      className="w-[70px] rounded border border-gray-300 px-2 py-1.5 text-sm"/>
+                  </div> :
                   <span className="block mt-1">{isSummary
                     ? computeSummaryProgressMap(allTasks, progressAt, currentProject?.progress_mode).get(task.id) ?? 0
                     : computeTaskProgress({ ...task, start_date: startDate, end_date: endDate }, progressAt, currentProject?.progress_mode)}%
                     · {isSummary ? '按子任务工期加权' : '按状态日期自动计算'}</span>}
-              </label>
+              </div>
               <div>
                 <label className="block text-xs font-medium text-gray-500 mb-1">
                   {durLabel}{durHint && <span className="text-gray-400 ml-2">{durHint}</span>}

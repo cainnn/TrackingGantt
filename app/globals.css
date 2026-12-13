@@ -570,14 +570,14 @@ button.dashboard-bar:not(:disabled):hover { background:#f2f7fb; }
   .progress-mode-control .progress-mode-caption { display:none; }
 }
 @container project-heading (max-width: 970px) {
-  .progress-mode-control .progress-mode-prefix { display:none; }
+  .progress-mode-control .progress-mode-suffix { display:none; }
 }
 @container project-heading (max-width: 650px) {
   .progress-mode-control svg { display:none; }
   .progress-mode-options > label > span { padding-inline:7px; }
 }
 @container project-menu (max-width: 1200px) {
-  .progress-mode-control :is(.progress-mode-caption,.progress-mode-prefix) { display:none; }
+  .progress-mode-control :is(.progress-mode-caption,.progress-mode-suffix) { display:none; }
 }
 @container project-menu (max-width: 1150px) {
   .project-shell[data-project-fullscreen] .project-view-nav { gap:14px; padding-inline:12px; }
@@ -598,7 +598,7 @@ button.dashboard-bar:not(:disabled):hover { background:#f2f7fb; }
   .progress-mode-control .progress-mode-caption { display:none; }
 }
 @media (max-width: 410px) {
-  .progress-mode-control .progress-mode-prefix { display:none; }
+  .progress-mode-control .progress-mode-suffix { display:none; }
 }
 @media (forced-colors:active) {
   .progress-mode-options input:checked + span { outline:2px solid Highlight; }
