@@ -24,6 +24,8 @@ export interface TaskMeta {
   virtualNames?: string[]
   people?: PersonAllocation[]
   stage?: BoardStage
+  /** Before automatic tracking updated the board. Null means the manual stage follows reported progress. */
+  manualStage?: BoardStage | null
   priority?: TaskPriority
   effortHours?: number | null
 }
@@ -63,6 +65,18 @@ export function leafTasks(tasks: Task[]): Task[] {
   const parents = new Set(active.map(t => t.parent_id))
   return active.filter(t => !parents.has(t.id))
 }
+export function storedStage(entry: TaskMeta | undefined, mode: ProgressMode) {
+  return mode === 'manual' && entry?.manualStage !== undefined ? entry.manualStage ?? undefined : entry?.stage
+}
+
+/** Never promote a completion derived from a date into a manual report. */
+export function withStage(entry: TaskMeta | undefined, stage: BoardStage, mode: ProgressMode): TaskMeta {
+  const next = { ...entry, stage }
+  if (mode === 'manual') delete next.manualStage
+  else if (entry?.manualStage === undefined) next.manualStage = entry?.stage ?? null
+  return next
+}
+
 export function finishedStage(stage: BoardStage) {
   return stage === 'done' || stage === 'closed'
 }
@@ -86,7 +100,7 @@ export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDat
   const entry = meta[task.id]
   if (entry?.frozenPercent != null && entry.stage) return entry.stage
   if (mode === 'auto' && entry?.waitingFor?.length) return 'open'
-  const stage = entry?.stage ?? (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage) ? task.initialStage : undefined)
+  const stage = storedStage(entry, mode) ?? (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage) ? task.initialStage : undefined)
   if (stage && acceptsStage(task, stage, statusDate, mode)) return stage
   const p = computeTaskProgress(task, statusDate, mode)
   return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'

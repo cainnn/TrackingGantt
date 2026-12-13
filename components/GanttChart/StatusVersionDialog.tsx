@@ -108,7 +108,7 @@ function StatusHistory({ endpoint, savedVersion, clearSaved, close }: {
           <tr key={info.id} data-status-version={info.number} onClick={() => setSelected(info.id)}>
             <td><strong>{statusDateLabel(info.statusDate, info.summary.hourly)}</strong> <span className="sv-mode">V{info.number}</span></td>
             <td data-title="版本说明">{info.note || '—'}</td>
-            <td data-title="项目进度">{info.summary.progress}%</td><td data-title="到期">{info.summary.due}</td>
+            <td data-title="项目进度">{info.summary.progress}% <span className="sv-mode">{info.summary.mode === 'manual' ? '手工填报' : '自动计算'}</span></td><td data-title="到期">{info.summary.due}</td>
             <td data-title="未完成">{info.summary.unfinished}</td><td data-title="保存人">{info.author}</td><td data-title="保存时间">{savedTime(info)}</td>
             <td><button type="button" className="sv-text" aria-label={'查看状态日期版本 V' + info.number} onClick={() => setSelected(info.id)}>查看 ›</button></td>
           </tr>)}</tbody>

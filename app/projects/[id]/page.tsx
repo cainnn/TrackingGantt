@@ -1,5 +1,6 @@
 'use client'
 
+import ProgressModeSwitch from '@/components/ProgressModeSwitch'
 import { isHourlyProject } from '../../../lib/projectPrecision'
 import { allocationColumns, readQuickColumns } from '@/lib/taskColumnLayout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -381,6 +382,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const confirmLeave = () => !(draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) || confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')
 
+  const modeSwitch = <ProgressModeSwitch context="project" value={progressMode}
+    disabled={isViewOnly || loadedBaseline?.projectId !== projectId || draftHistory.saving || draftHistory.uncertain || !!draftHistory.pendingScheduleEdit}
+    onChange={mode => {
+      dispatch(labelDraftStep('切换进度模式'))
+      dispatch(setProgressMode({ projectId, progressMode: mode }))
+    }} />
+
   const filterControls = <WorkspaceFilter meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />
 
   if (!user) return null
@@ -404,15 +412,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </div>
         </div>
         {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : currentProject.is_project_manager ? '项目经理' : '项目成员'}</span>}
-        <label className="progress-mode-control">进度模式
-          <select aria-label="进度模式" value={progressMode} disabled={isViewOnly || !loadedBaseline || draftHistory.saving}
-            onChange={e => {
-              dispatch(labelDraftStep('切换进度模式'))
-              dispatch(setProgressMode({ projectId, progressMode: e.target.value === 'manual' ? 'manual' : 'auto' }))
-            }}>
-            <option value="auto">按状态日期自动计算</option><option value="manual">手工填报</option>
-          </select>
-        </label>
+        {!fullscreen && modeSwitch}
         <div className="project-heading-progress" title="叶子任务按工期加权汇总">
           <span>项目进度 <strong data-project-progress>{projectProgressPct}%</strong></span>
           <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
@@ -427,6 +427,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <nav ref={viewNav} className="project-view-nav scrollbar-hide" aria-label="项目视图">
           {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
         </nav>
+        {fullscreen && modeSwitch}
         {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title="定位到状态日期" disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />状态日期 <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{previewStatusDate && <em>预览</em>}</button></span>}
         <div className="project-progress-slot" ref={setProgressHost} />
         <ProjectGuide key={workspaceView} view={workspaceView} />

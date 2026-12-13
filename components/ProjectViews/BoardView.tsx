@@ -17,10 +17,11 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
   const dated = group === 'stage' && progressMode === 'auto' && !!statusDate
   const [adding,setAdding] = useState<string|null>(null)
   const baseline = useAppSelector(s=>s.draft.baseline)
+  const previewMode = group === 'stage' && !disabled && !!baseline && (baseline.progressMode ?? 'auto') !== progressMode
   const saved = useMemo(()=>new Set(baseline?.tasks.map(t=>t.id)),[baseline])
   const groups = group === 'stage' ? Object.entries(LIST_STAGES) : group === 'priority' ? Object.entries(TASK_PRIORITIES) : ['', ...names].map(n => [n, n || '未分配'])
   const people = (t: Task) => assignedNames(t, workspace.taskMeta[t.id])
-  const blocked = (t: Task) => group === 'stage' && !!workspace.taskMeta[t.id]?.waitingFor?.length
+  const blocked = (t: Task) => previewMode || (group === 'stage' && !!workspace.taskMeta[t.id]?.waitingFor?.length)
   const move = (task: Task, source: string, destination: string) => {
     if (disabled || blocked(task) || !saved.has(task.id) || source === destination) return
     if (group === 'stage') {
@@ -46,7 +47,7 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
   return <section className="view-panel" aria-label="任务看板"><div className="view-heading"><h2>任务看板</h2>
     <select aria-label="看板分组" value={group} onChange={e => { setGroup(e.target.value); setAdding(null); setLimit(50) }}>
       <option value="stage">按流程状态</option><option value="priority">按优先级</option><option value="assignee">按分配人员</option>
-    </select>{dated && !disabled && <small>完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。</small>}</div><div className="board-columns">{groups.map(([key, label]) => {
+    </select>{previewMode ? <small role="status">正在预览进度模式。点击顶部「保存」后即可修改流程状态。</small> : dated && !disabled && <small>完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。</small>}</div><div className="board-columns">{groups.map(([key, label]) => {
       const rows = tasks.filter(t => group === 'stage' ? boardStage(t, workspace.taskMeta, statusDate,progressMode) === key
         : group === 'priority' ? (workspace.taskMeta[t.id]?.priority ?? t.initialPriority ?? 'normal') === key
         : key ? people(t).includes(key) : !people(t).length)

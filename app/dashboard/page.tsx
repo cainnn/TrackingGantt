@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setProjects, addProject, deleteProject } from '@/store/slices/projectSlice'
+import ProgressModeSwitch from '@/components/ProgressModeSwitch'
 import ProjectCard from '@/components/ProjectCard'
 import { logout } from '@/store/slices/authSlice'
 import { authFetch } from '@/lib/client/authFetch'
@@ -234,12 +235,7 @@ export default function DashboardPage() {
                 ))}
               </select>
             </div>
-            <label className="flex items-center gap-3 text-sm">任务进度模式
-              <select value={newProgressMode} onChange={e => setNewProgressMode(e.target.value === 'manual' ? 'manual' : 'auto')}>
-                <option value="auto">按状态日期自动计算</option>
-                <option value="manual">手工填报</option>
-              </select>
-            </label>
+            <ProgressModeSwitch context="create" value={newProgressMode} onChange={setNewProgressMode} />
             {copyFrom && (
               <p className="text-xs text-gray-500">将复制选中项目的所有任务和依赖关系到新项目（精度跟随源项目）</p>
             )}

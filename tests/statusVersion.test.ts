@@ -394,3 +394,17 @@ test('a dependency cycle involving the delayed branch cannot commit a partial co
   assert.throws(() => buildStatusProposal(s, request([delay(1)])), /循环依赖/)
   assert.deepEqual(s, previous)
 })
+
+test('switching a version to manual uses reported progress and its own stages, including on retry', () => {
+  const s = source([task(1,1,2,{percent_done:100}),task(2,3,9,{percent_done:35})])
+  s.stages = { [id(1)]: 'open', [id(2)]: 'done' }
+  s.manualStages = { [id(1)]: 'closed', [id(2)]: 'in_progress' }
+  const manual = request([done(1)], {progressMode:'manual'})
+  const p = buildStatusProposal(s, manual)
+  assert.deepEqual(p.records.map(r=>[r.stage,r.percent]),[['closed',100],['in_progress',35]])
+  assert.equal(p.summary.completed,1)
+  assert.equal(p.summary.mode,'manual')
+  assert.deepEqual(reusableChecks(s,manual,{...s,manualStages:{}},'manual'),[])
+  assert.deepEqual(reusableChecks(s,manual,s,'manual'),manual.checks)
+  assert.equal(s.stages[id(2)],'done')
+})

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptsStage, workspaceProgress, boardStage, calendarTasks, dayNumber, taskDays, workingDays, combinedWorkload, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
+import { acceptsStage, withStage, storedStage, workspaceProgress, boardStage, calendarTasks, dayNumber, taskDays, workingDays, combinedWorkload, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
 import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, taskDragStep, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
 import { validatePortfolio } from '../lib/portfolio'
 import { computeTaskProgress } from '../lib/projectProgress'
@@ -157,4 +157,19 @@ test('status-date changes drive live board and filters in both directions, witho
   assert.equal(matchesWorkspaceFilters(t, f, frozen, due), false)
   assert.throws(()=>validateTaskMeta({frozenPercent: 100}))
   assert.equal(workspaceProgress(t, {a:{waitingFor:['A']}}, due), 0)
+})
+
+test('automatic board updates preserve the last explicit manual stage or fall back to reported percentages', () => {
+  const t = task('a',{percent_done:35})
+  const updated = withStage({effortHours:12},'done','auto')
+  assert.equal(boardStage(t,{a:updated},'2026-11-05','auto'),'done')
+  assert.equal(boardStage(t,{a:updated},'2026-11-05','manual'),'in_progress')
+  const movedAgain = withStage(updated,'open','auto')
+  assert.equal(storedStage(movedAgain,'manual'), undefined)
+  assert.equal(movedAgain.effortHours,12)
+  const archived = withStage({stage:'closed'},'in_progress','auto')
+  assert.equal(storedStage(archived,'manual'),'closed')
+  assert.equal(storedStage(archived,'auto'),'in_progress')
+  assert.deepEqual(withStage(archived,'open','manual'),{stage:'open'})
+  assert.throws(()=>validateTaskMeta({stage:'open',manualStage:'done'}))
 })

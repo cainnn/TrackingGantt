@@ -37,7 +37,11 @@ async function run() {
   page.on('dialog', async dialog => { console.log(dialog.message()); await dialog.accept() })
   await page.setCookie({ name:'token', value:token, url:base })
   await page.goto(base + '/projects/' + projectId)
-  const mode = 'select[aria-label="进度模式"]'
+  const mode = '[data-mode-switch="project"] input[type=radio]'
+  const choose = async value => {
+    await page.click(mode + '[value=' + value + ']:enabled')
+    await page.waitForSelector(mode + '[value=' + value + ']:checked')
+  }
   const modal = '[role="dialog"][aria-label="编辑任务"]'
   const progress = '[data-project-progress]'
   const waitPercent = value => page.waitForFunction((s, p) => document.querySelector(s)?.textContent === p + '%', {}, progress, value)
@@ -63,12 +67,20 @@ async function run() {
     assert.equal(card.progress, expectedPercent)
     await page.reload()
     await page.waitForSelector(mode + ':enabled')
-    assert.equal(await page.$eval(mode, el => el.value), expectedMode)
+    assert.equal(await page.$eval(mode + ":checked", el => el.value), expectedMode)
     await waitPercent(expectedPercent)
   }
   await page.waitForSelector(mode + ':enabled')
+  await page.waitForSelector('[data-task-cell="' + id + '"][data-col=name]', {visible:true})
   await waitPercent(50)
-  await page.select(mode, 'manual')
+  assert.equal(await page.$eval(mode + ':checked', e => e.value), 'auto')
+  await page.focus(mode + '[value=auto]')
+  await page.keyboard.press('ArrowRight')
+  await waitPercent(0)
+  await page.keyboard.press('ArrowLeft')
+  await waitPercent(50)
+  await page.waitForSelector('[data-action=save-plan]:disabled')
+  await choose('manual')
   await waitPercent(0)
   await page.click('[data-task-cell="' + id + '"][data-col="name"]')
   await button('编辑任务')
@@ -84,10 +96,10 @@ async function run() {
   await page.reload()
   await page.waitForSelector(mode + ':enabled')
   await waitPercent(35)
-  await page.select(mode, 'auto')
+  await choose('auto')
   await waitPercent(100)
   await saveAndVerify('auto', 100)
-  await page.select(mode, 'manual')
+  await choose('manual')
   await waitPercent(35)
   await saveAndVerify('manual', 35)
   console.log('Browser, saved tasks, project cards and reloads agree across auto → manual → auto → manual')

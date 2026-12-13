@@ -16,11 +16,16 @@ export type StatusStages = Record<string, BoardStage>
 export interface StatusSource {
   plan: StatusPlan
   stages: StatusStages
+  manualStages?: StatusStages
   assignees?: Record<string, string[]>
   hourly: boolean
   latestId: string | null
   workspaceRevision: number
 }
+export function stagesForMode(source: StatusSource, mode: ProgressMode) {
+  return mode === 'manual' ? source.manualStages ?? source.stages : source.stages
+}
+
 export interface StatusCheck {
   taskId: string
   completed: boolean
@@ -122,6 +127,7 @@ export function reusableChecks(previous: StatusSource, request: StatusRequest, n
       previous.hourly !== next.hourly || request.progressMode !== mode) return []
   return request.checks.filter(({ taskId }) =>
     previous.stages[taskId] === next.stages[taskId] &&
+    stagesForMode(previous, mode)[taskId] === stagesForMode(next, mode)[taskId] &&
     JSON.stringify(previous.assignees?.[taskId]) === JSON.stringify(next.assignees?.[taskId]))
 }
 
@@ -161,7 +167,8 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
   const dueIds = new Set(due.map(task => task.id))
   const invalidCoverage = () => new StatusInputError('到期任务清单有遗漏、重复或范围外的任务，请刷新后重新预览')
   if (checks.size !== request.checks.length || request.checks.some(c => !dueIds.has(c.taskId))) throw invalidCoverage()
-  const { tasks, drivers, active, parents } = scheduleStatusTasks(source, date, mode, checks)
+  const stages = { ...stagesForMode(source, mode) }
+  const { tasks, drivers, active, parents } = scheduleStatusTasks({ ...source, stages }, date, mode, checks)
   if (!tasks.length) throw new StatusInputError('项目还没有任务')
   // Only the server-derived dependency chain may exempt a row from confirmation.
   if (due.some(t => !checks.has(t.id) && !drivers.get(t.id)?.deferred)) throw invalidCoverage()
@@ -173,7 +180,6 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
   const blocking = conflicts.filter(c => c.severity === 'error' || (c.kind === 'constraint' && drivers.has(c.taskId)))
   if (blocking.length) throw new StatusInputError(blocking.slice(0, 4).map(c => c.message).join('。') + '。请调整任务填报或先处理排程冲突。')
   const warnings = conflicts.map(c => c.message)
-  const stages = { ...source.stages }
   const at = progressDate(date, hourly)
   const beforeSummaries = computeSummaryProgressMap(plan.tasks, at, mode)
   const summaries = computeSummaryProgressMap(tasks, at, mode)

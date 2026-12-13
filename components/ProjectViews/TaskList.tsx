@@ -41,6 +41,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
   const project = useAppSelector(s=>s.project.currentProject)
   const legacyFields = useAppSelector(s=>s.tasks.viewSnapshot ? s.tasks.viewSnapshot.customFields : s.project.currentProject?.custom_fields)
   const history = useAppSelector(s=>s.draft)
+  const previewMode = !disabled && !historical && !!history.baseline && (history.baseline.progressMode ?? 'auto') !== progressMode
   const savedIds = useMemo(()=>new Set(history.baseline?.tasks.map(t=>t.id)),[history.baseline])
   const storageKey = 'project-task-list-v1-'+(shared?'guest':userId)+'-'+projectId
   const [layout,setLayout] = useState(()=>readLayout(storageKey))
@@ -106,7 +107,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
       const stage=boardStage(t,workspace.taskMeta,statusDate,progressMode)
       const waiting = workspace.taskMeta[t.id]?.waitingFor
       return <label className={'list-stage stage-'+(waiting ? 'waiting' : stage)} title={waiting ? '等待前置「'+waiting.join('、')+'」' : progressMode==='auto' && statusDate && t.end_date ? '完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。' : undefined}><span aria-hidden="true">●</span>{waiting ? '等待前置' : LIST_STAGES[stage]}
-        <select aria-label={t.name+'的流程状态'} disabled={!canChange||!!waiting} value={stage}
+        <select aria-label={t.name+'的流程状态'} disabled={!canChange||previewMode||!!waiting} value={stage}
           onChange={e=>void onSave({action:'task',taskId:t.id,patch:{stage:e.target.value as BoardStage}})}>
           {Object.entries(LIST_STAGES).map(([id,label])=><option key={id} value={id} disabled={!acceptsStage(t,id as BoardStage,statusDate,progressMode)}>{label}</option>)}</select></label>
     }
@@ -121,6 +122,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
   const remaining = groups.reduce((n,g)=>n+(layout.grouped && collapsed.has(g.key)?0:g.tasks.length),0)
   let slots=limit
   return <section className="project-task-list" aria-label="任务列表">
+    {previewMode && <div className="view-note" role="status">正在预览进度模式。点击顶部「保存」后即可修改流程状态。</div>}
     <div className="task-list-toolbar">
       {!historical && <><button title="撤销计划更改" aria-label="撤销计划更改" disabled={disabled||!history.past.length} onClick={()=>dispatch(undoDraft())}>↶</button>
         <button title="重做计划更改" aria-label="重做计划更改" disabled={disabled||!history.future.length} onClick={()=>dispatch(redoDraft())}>↷</button></>}

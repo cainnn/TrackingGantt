@@ -1,12 +1,13 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import ProgressModeSwitch from '@/components/ProgressModeSwitch'
 import YmdDateInput from '@/components/YmdDateInput'
 import { scheduleStatusTasks } from '@/lib/statusScheduling'
 import { computeTaskProgress, progressDate } from '@/lib/projectProgress'
 import { BOARD_STAGES } from '@/lib/projectWorkspace'
 import {
-  buildStatusProposal, dueStatusTasks, forecastFinish, reusableChecks, statusCutoff, statusDateLabel, suggestedCompletion, validateStatusRequest,
+  buildStatusProposal, dueStatusTasks, forecastFinish, reusableChecks, stagesForMode, statusCutoff, statusDateLabel, suggestedCompletion, validateStatusRequest,
   type StatusCheck, type StatusProposal, type StatusRequest, type StatusSource, type StatusVersionInfo,
 } from '@/lib/statusVersion'
 import { uuid } from '@/lib/uuid'
@@ -35,7 +36,7 @@ interface Entry {
 }
 
 function initialEntry(task: Task, source: StatusSource, mode: ProgressMode, date: string): Entry {
-  const completed = suggestedCompletion(task, source.stages[task.id], mode, progressDate(date, source.hourly)!)
+  const completed = suggestedCompletion(task, stagesForMode(source, mode)[task.id], mode, progressDate(date, source.hourly)!)
   return { choice: completed ? 'yes' : 'no', remaining: '',
     progress: task.percent_done === 100 ? '' : String(task.percent_done ?? 0), note: '' }
 }
@@ -48,8 +49,9 @@ function decision(task: Task, entry: Entry, manual: boolean): StatusCheck | null
     ...(manual && { percent: Number(entry.progress) }) }
 }
 
-export function StatusReview({ source, mode, initialDate, busy, setBusy, save, saved, close, retry, reload }: Props) {
+export function StatusReview({ source, mode: initialMode, initialDate, busy, setBusy, save, saved, close, retry, reload }: Props) {
   const { hourly, plan } = source
+  const [mode, setMode] = useState<ProgressMode>(retry?.request.progressMode ?? initialMode)
   const manual = mode === 'manual'
   const unit = hourly ? '小时' : '天'
   const cutoff = retry?.request.statusDate ?? initialDate
@@ -57,7 +59,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
   const [hour, setHour] = useState(cutoff.slice(11, 13) || '00')
   const [retained] = useState(() => retry ? reusableChecks(retry.source, retry.request, source, mode) : [])
   const [entries, setEntries] = useState<Record<string, Entry>>(() => Object.fromEntries(retained.map(r => [
-    cutoff + r.taskId, { choice: r.completed ? 'yes' : 'no', remaining: String(r.remaining ?? ''),
+    mode + cutoff + r.taskId, { choice: r.completed ? 'yes' : 'no', remaining: String(r.remaining ?? ''),
       progress: String(r.percent ?? ''), note: r.note ?? '' } satisfies Entry,
   ])))
   const [note, setNote] = useState(retry?.request.note ?? '')
@@ -75,8 +77,8 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
   }, [day, hour, hourly])
   const due = useMemo(() => date ? dueStatusTasks(plan.tasks, date, hourly) : [], [date, hourly, plan.tasks])
   const decisions = useMemo(() => due.map(task => {
-    // Edits belong to exactly one cutoff. Going back to that date restores them.
-    const key = date + task.id
+    // Default completions must never become manual reports on switching.
+    const key = mode + date + task.id
     const entry = entries[key] ?? initialEntry(task, source, mode, date)
     const names = source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : [])
     return { task, key, names, entry, check: decision(task, entry, manual) }
@@ -108,6 +110,13 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
       filter === 'unfinished' ? r.deferred || r.entry.choice === 'no' : filter === 'deferred' ? r.deferred : true))
   const pageIndex = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1))
   const changeDate = () => { setPage(0); setProblem(''); setFilter('all'); setQuery('') }
+  const changeMode = (next: ProgressMode) => {
+    setMode(next)
+    setEditing('')
+    setPage(0)
+    setFilter('all')
+    setProblem('')
+  }
   const confirmPending = () => {
     const changes = Object.fromEntries(unanswered.map(({ key, entry }) => [key, { ...entry, choice: 'yes' as const }]))
     setEntries(prev => ({ ...prev, ...changes }))
@@ -146,6 +155,10 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     return <>
       <div className="sv-lead"><strong>预览更新</strong><span>{statusDateLabel(date, hourly)}</span>
         <span>保存将同步更新当前计划和看板，保留固定基线和此前版本。</span></div>
+      {mode !== (plan.progressMode ?? 'auto') && <div role="status" className="sv-warning" data-mode-change={mode}>
+        保存后，整个项目将切换为「{manual ? '手工填报' : '按状态日期自动计算'}」。
+        {manual ? '本次核对的完成比例会写入任务。' : '原有手工填报值会保留。'}
+      </div>}
       {plan.statusDate && statusDateLabel(date, hourly) < statusDateLabel(plan.statusDate, hourly) &&
         <div role="status" className="sv-warning">保存将把当前计划的状态日期从 {statusDateLabel(plan.statusDate, hourly)} 调回 {statusDateLabel(date, hourly)}。如只想查看以前的进度，请打开「已存版本」。</div>}
       {preview.request.note && <div className="sv-description">{preview.request.note}</div>}
@@ -173,11 +186,11 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
       {hourly && <select aria-label="状态日期整点" value={hour} onChange={e => { setHour(e.target.value); changeDate() }}>
         {Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0')).map(h => <option key={h} value={h}>{h}:00</option>)}
       </select>}
-      <span className="sv-mode">{manual ? '手工填报' : '自动计算'}</span>
-      <span>{manual ? '请核实到期任务，未完成的填写剩余工期和实际进度。' :
-        (hourly ? '截至该整点' : '截至状态日期（含当天）') + '到期的任务自动算作已完成。只需将例外改为「未完成」并填写剩余工期。'}</span>
+      <ProgressModeSwitch context="review" value={mode} disabled={busy} onChange={changeMode} />
+      <span className="sv-mode-help" aria-live="polite">{manual ? '按实际进度填报。到期未完成的任务需填剩余工期和完成比例。' :
+        (hourly ? '截至所选整点' : '截至状态日期（含当天）') + '到期的任务自动完成。只需为未完成的任务填写剩余工期。'}</span>
     </div>
-    {retry && date === cutoff && <div role="status" className="sv-warning">
+    {retry && mode === retry.request.progressMode && date === cutoff && <div role="status" className="sv-warning">
       已读取最新数据，保留了 {retained.length} 项核对结果。请重新核实有变动的任务。
     </div>}
     <div className="sv-tools">
@@ -198,7 +211,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     {deferredCount > 0 && <div className="sv-driven" role="status">
       {deferredCount} 项随前置顺延至状态日期之后，沿用原工期，无需重复确认或估时。
     </div>}
-    <div className="sv-scroll" key={date + pageIndex}>
+    <div className="sv-scroll" key={mode + date + pageIndex}>
       {!!rows.length && <table className="sv-table sv-review-table">
         <thead><tr><th>任务名称</th><th>原完成日期</th><th>{manual ? '核实结果' : '完成状态'}</th><th>剩余工期</th>
           <th>进度</th><th>预计完成</th><th>延期说明</th></tr></thead>
@@ -213,7 +226,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
             try { end = forecastFinish(date, Number(entry.remaining), hourly) }
             catch { end = null }
           }
-          const stage = manual && !deferred && source.stages[task.id]
+          const stage = manual && !deferred && stagesForMode(source, mode)[task.id]
           const progress = deferred && driver?.waiting ? '0%' : !end || (!deferred && !entry.choice) ? '—' : !late && !deferred ? '100%' :
             Math.min(99, computeTaskProgress(adjusted ?? { ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode)) + '%'
           return <tr key={task.id} data-status-task={task.id} data-deferred={deferred || undefined} onFocusCapture={() => { if (filter === 'pending') setEditing(key) }}>

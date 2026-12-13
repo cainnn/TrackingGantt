@@ -53,6 +53,12 @@
 .sv-dialog nav [aria-pressed=true] { border-color: var(--sv-blue); color: var(--sv-blue); }
 .sv-lead, .sv-tools, .sv-summary, .sv-dialog footer { gap: 8px 12px; flex-wrap: wrap; color: var(--sv-faint); }
 .sv-lead { padding-block: 14px 6px; }
+.sv-lead .progress-mode-options > label { gap: 0; }
+.sv-lead .progress-mode-options > label > span { min-height: 28px; }
+.sv-mode-help { flex: 1 1 275px; }
+@media (max-width: 880px) {
+  .sv-lead .progress-mode-caption { display: none; }
+}
 .sv-lead strong, .sv-lead label, .sv-tools :is(input,select) { color: #233143; }
 .sv-lead label, .sv-pager, .sv-quantity { display: inline-flex; gap: 7px; align-items: center; }
 .sv-mode { padding: 2px 7px; color: #175998; background: #e8f2fe; font-size: 12px; border-radius: 4px; }

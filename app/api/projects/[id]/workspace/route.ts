@@ -4,7 +4,7 @@ import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
-import { acceptsStage, isProjectHealth, validateTaskMeta, validateResources } from '@/lib/projectWorkspace'
+import { acceptsStage, withStage, isProjectHealth, validateTaskMeta, validateResources } from '@/lib/projectWorkspace'
 import { isHourlyProject } from '@/lib/projectPrecision'
 import { progressDate } from '@/lib/projectProgress'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
@@ -80,7 +80,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           }
         }
       }
-      current.task_meta[body.taskId] = { ...current.task_meta[body.taskId], ...patch }
+      const prior = current.task_meta[body.taskId]
+      const entry = patch?.stage ? withStage(prior, patch.stage, project.progress_mode) : prior
+      current.task_meta[body.taskId] = { ...entry, ...patch }
     }
     if(body.action==='people'){
       const task=await client.query(`SELECT id FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted

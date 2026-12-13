@@ -5,7 +5,7 @@ import { formatMinDuration, toDateTimeStr } from '../clientTime'
 import { projectAccessModeSql } from '../projectAccess'
 import { projectAccessSql } from '../projectAccessPolicy'
 import { isHourlyProject } from '../projectPrecision'
-import { assignedNames, BOARD_STAGES, type TaskMeta } from '../projectWorkspace'
+import { assignedNames, BOARD_STAGES, storedStage, withStage, type TaskMeta } from '../projectWorkspace'
 import {
   buildStatusProposal, canRecordStatus, statusDateLabel, validateStatusRequest,
   type StatusProposal, type StatusRequest, type StatusSource, type StatusSnapshot, type StatusVersionInfo,
@@ -58,11 +58,18 @@ export async function prepareStatus(client: PoolClient, id: string, hourly: bool
   const source: StatusSource = {
     plan, hourly, stages: {}, assignees: {}, workspaceRevision: workspace?.revision ?? 0, latestId: latest?.id ?? null,
   }
+  const manualStages: StatusSource['stages'] = {}
+  let separateStages = false
   for (const task of plan.tasks) {
-    const stage = taskMeta[task.id]?.stage
+    const entry = taskMeta[task.id]
+    const manual = storedStage(entry, 'manual')
+    if (manual && Object.hasOwn(BOARD_STAGES, manual)) manualStages[task.id] = manual
+    if (entry?.manualStage !== undefined) separateStages = true
+    const stage = entry?.stage
     if (stage && Object.hasOwn(BOARD_STAGES, stage)) source.stages[task.id] = stage
     source.assignees![task.id] = assignedNames(task, names[task.id])
   }
+  if (separateStages) source.manualStages = manualStages
   return { source, taskMeta, names, resources: workspace?.resources ?? [], number: (latest?.version_number ?? 0) + 1 }
 }
 
@@ -84,8 +91,11 @@ async function applyStatus(client: PoolClient, id: string, userId: string, sourc
       updates.push({ id: task.id, start_date: task.start_date, end_date: task.end_date, duration: task.duration, percent_done: task.percent_done })
     }
     const check = record.check
-    if ((check || (record.driver && source.stages[task.id])) && source.stages[task.id] !== record.stage) {
-      taskMeta[task.id] = { ...taskMeta[task.id], stage: record.stage }
+    const entry = taskMeta[task.id]
+    const updateStage = storedStage(entry, request.progressMode) !== record.stage ||
+      (request.progressMode === 'manual' && entry?.manualStage !== undefined)
+    if ((check || (record.driver && source.stages[task.id])) && updateStage) {
+      taskMeta[task.id] = withStage(entry, record.stage, request.progressMode)
       stageChanged = true
     }
     const comment = check?.note || request.note
