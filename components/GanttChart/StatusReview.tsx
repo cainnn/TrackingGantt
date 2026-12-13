@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import YmdDateInput from '@/components/YmdDateInput'
 import { scheduleStatusTasks } from '@/lib/statusScheduling'
-import { computeTaskProgress } from '@/lib/projectProgress'
+import { computeTaskProgress, progressDate } from '@/lib/projectProgress'
 import { BOARD_STAGES } from '@/lib/projectWorkspace'
 import {
   buildStatusProposal, dueStatusTasks, forecastFinish, reusableChecks, statusCutoff, statusDateLabel, suggestedCompletion, validateStatusRequest,
@@ -34,9 +34,9 @@ interface Entry {
   note: string
 }
 
-function initialEntry(task: Task, source: StatusSource, mode: ProgressMode): Entry {
-  const fallback = suggestedCompletion(task, source.stages[task.id], mode)
-  return { choice: fallback === undefined ? '' : fallback ? 'yes' : 'no', remaining: '',
+function initialEntry(task: Task, source: StatusSource, mode: ProgressMode, date: string): Entry {
+  const completed = suggestedCompletion(task, source.stages[task.id], mode, progressDate(date, source.hourly)!)
+  return { choice: completed ? 'yes' : 'no', remaining: '',
     progress: task.percent_done === 100 ? '' : String(task.percent_done ?? 0), note: '' }
 }
 
@@ -77,7 +77,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
   const decisions = useMemo(() => due.map(task => {
     // Edits belong to exactly one cutoff. Going back to that date restores them.
     const key = date + task.id
-    const entry = entries[key] ?? initialEntry(task, source, mode)
+    const entry = entries[key] ?? initialEntry(task, source, mode, date)
     const names = source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : [])
     return { task, key, names, entry, check: decision(task, entry, manual) }
   }), [due, source, date, entries, mode, manual])
@@ -101,7 +101,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
   const reviewable = all.filter(r => !r.deferred)
   const deferredCount = all.length - reviewable.length
   const incomplete = reviewable.filter(r => r.entry.choice === 'no').length + deferredCount
-  const unanswered = reviewable.filter(r => !r.entry.choice)
+  const unanswered = manual ? reviewable.filter(r => !r.entry.choice) : []
   const pending = reviewable.filter(r => !r.check).length
   const rows = all.filter(r => matchTask(r.task, r.names, query) &&
     (filter === 'pending' ? !r.deferred && (!r.check || editing === r.key) :
@@ -118,7 +118,8 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     setProblem('')
     if (pending) {
       setQuery(''); setEditing(''); setFilter('pending'); setPage(0)
-      setProblem('请核实每项到期任务，为未完成项填写正整数剩余工期' + (manual ? '和 0 到 99 的完成百分比。' : '。'))
+      setProblem(manual ? '请核实每项到期任务，为未完成项填写正整数剩余工期和 0 到 99 的完成百分比。' :
+        '请为未完成的任务填写剩余工期，至少 1 ' + (hourly ? '小时。' : '天。'))
       return
     }
     try {
@@ -166,14 +167,15 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     </>
   }
   return <>
-    <div className="sv-lead">
+    <div className="sv-lead" data-auto-completion={!manual || undefined}>
       <div className="sv-date"><span>状态日期</span><YmdDateInput ariaLabel="版本状态日期" value={day} onValidityChange={setDateValid}
         onChange={e => { setDay(e.target.value); changeDate() }} /></div>
       {hourly && <select aria-label="状态日期整点" value={hour} onChange={e => { setHour(e.target.value); changeDate() }}>
         {Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0')).map(h => <option key={h} value={h}>{h}:00</option>)}
       </select>}
       <span className="sv-mode">{manual ? '手工填报' : '自动计算'}</span>
-      <span>{hourly ? '截至该整点' : '含当天到期'}，按{hourly ? '整小时' : '自然天'}估算剩余工期。{manual ? '未完成请填实际进度。' : '请核实自动算出的完成状态。'}</span>
+      <span>{manual ? '请核实到期任务，未完成的填写剩余工期和实际进度。' :
+        (hourly ? '截至该整点' : '截至状态日期（含当天）') + '到期的任务自动算作已完成。只需将例外改为「未完成」并填写剩余工期。'}</span>
     </div>
     {retry && date === cutoff && <div role="status" className="sv-warning">
       已读取最新数据，保留了 {retained.length} 项核对结果。请重新核实有变动的任务。
@@ -181,7 +183,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     <div className="sv-tools">
       <select aria-label="核对范围" value={filter} onChange={e => { setFilter(e.target.value); setEditing(''); setPage(0) }}>
         <option value="all">全部到期 {all.length}</option>
-        <option value="pending">待处理 {pending}</option>
+        <option value="pending">{manual ? '待处理' : '待估时'} {pending}</option>
         <option value="unfinished">未完成 {incomplete}</option>
         {!manual && <option value="deferred">随前置顺延 {deferredCount}</option>}
       </select>
@@ -198,7 +200,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     </div>}
     <div className="sv-scroll" key={date + pageIndex}>
       {!!rows.length && <table className="sv-table sv-review-table">
-        <thead><tr><th>任务名称</th><th>原完成日期</th><th>核实结果</th><th>剩余工期</th>
+        <thead><tr><th>任务名称</th><th>原完成日期</th><th>{manual ? '核实结果' : '完成状态'}</th><th>剩余工期</th>
           <th>进度</th><th>预计完成</th><th>延期说明</th></tr></thead>
         <tbody>{rows.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE).map(({ task, names, entry, key, driver, deferred, tentative, adjusted }) => {
           const update = (patch: Partial<Entry>) => {
@@ -211,7 +213,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
             try { end = forecastFinish(date, Number(entry.remaining), hourly) }
             catch { end = null }
           }
-          const stage = !deferred && source.stages[task.id]
+          const stage = manual && !deferred && source.stages[task.id]
           const progress = deferred && driver?.waiting ? '0%' : !end || (!deferred && !entry.choice) ? '—' : !late && !deferred ? '100%' :
             Math.min(99, computeTaskProgress(adjusted ?? { ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode)) + '%'
           return <tr key={task.id} data-status-task={task.id} data-deferred={deferred || undefined} onFocusCapture={() => { if (filter === 'pending') setEditing(key) }}>
@@ -223,7 +225,7 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
             <td data-title="核实结果">{deferred ? <span className="sv-pill" data-kind="moved">{driver?.waiting ? '等待前置' : '关联顺延'}</span> :
               <select aria-label={'核实 ' + task.name} value={entry.choice} data-choice={entry.choice}
               onChange={e => update({ choice: e.target.value as Entry['choice'] })}>
-              <option value="">待核实</option><option value="yes">已完成</option><option value="no">未完成</option>
+              {manual && <option value="">待核实</option>}<option value="yes">已完成</option><option value="no">未完成</option>
             </select>}</td>
             <td data-title="剩余工期" data-collapse={!late || undefined}>{late ? <label className="sv-quantity"><input type="number" min="1" step="1" placeholder="工期"
               aria-label={'剩余工期 ' + task.name} value={entry.remaining} onChange={e => update({ remaining: e.target.value })} />{unit}</label> : '—'}</td>
@@ -244,7 +246,8 @@ export function StatusReview({ source, mode, initialDate, busy, setBusy, save, s
     {schedule?.error ? <div role="alert" className="sv-issue">{schedule.error}</div> : issue}
     <footer>
       <input type="text" className="sv-note" value={note} maxLength={1000} placeholder="版本说明（选填）" aria-label="版本说明" onChange={e => setNote(e.target.value)} />
-      <span aria-live="polite">已处理 {all.length - pending} / {all.length} · 未完成 {incomplete}</span>
+      <span aria-live="polite">{manual ? '已处理 ' + (all.length - pending) + ' / ' + all.length :
+        '已完成 ' + (all.length - incomplete)} · 未完成 {incomplete}</span>
       <button type="button" onClick={close}>取消</button>
       <button type="button" data-action="preview-status-version" disabled={!date || !dateValid || !plan.tasks.length || !!schedule?.error} className="sv-primary" onClick={showPreview}>预览更新</button>
     </footer>

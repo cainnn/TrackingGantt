@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto'
 import pool from '@/lib/db'
 import { getAuthUser, requireAdministrator } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
+import { progressDate } from '@/lib/projectProgress'
 
 export async function GET(req: NextRequest) {
   const auth = await getAuthUser(req)
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
   // 为每个项目计算进度和预计完成时间
   const projects = await Promise.all(
     projectsResult.rows.map(async (p: any) => {
+      const hourly = projectGranularity(p.time_granularity) === 'hour'
       const progressResult = await pool.query(
         `SELECT
            COALESCE(SUM(t.duration), 0) as total_duration,
@@ -31,7 +33,8 @@ export async function GET(req: NextRequest) {
              t.duration *
              CASE
                WHEN $3 = 'manual' OR $2::timestamp IS NULL THEN t.percent_done / 100.0
-               WHEN t.end_date <= $2::timestamp THEN 1.0
+               WHEN t.end_date <= $2::timestamp OR
+                 ($4::boolean AND t.end_date < date_trunc('day', $2::timestamp) + INTERVAL '1 day') THEN 1.0
                WHEN t.start_date >= $2::timestamp THEN 0
                ELSE LEAST(1.0,
                  GREATEST(0,
@@ -49,7 +52,7 @@ export async function GET(req: NextRequest) {
              SELECT 1 FROM tasks c
              WHERE c.parent_id = t.id AND c.is_deleted = false
            )`,
-        [p.id, p.status_date ?? null, p.progress_mode]
+        [p.id, progressDate(p.status_date, hourly), p.progress_mode, !hourly]
       )
 
       const totalDuration = Number(progressResult.rows[0].total_duration) || 0

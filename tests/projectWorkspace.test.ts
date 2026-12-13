@@ -1,20 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { boardStage, calendarTasks, dayNumber, taskDays, workingDays, combinedWorkload, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
+import { acceptsStage, workspaceProgress, boardStage, calendarTasks, dayNumber, taskDays, workingDays, combinedWorkload, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
 import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, taskDragStep, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
 import { validatePortfolio } from '../lib/portfolio'
 import { computeTaskProgress } from '../lib/projectProgress'
 import type { Task } from '../types'
 function task(id:string,patch:Partial<Task>={}):Task { return {id,project_id:'p',parent_id:null,task_code:id,name:id,assignee:'张工',start_date:'2026-11-02T00:00:00',end_date:'2026-11-04T00:00:00',duration:2880,duration_unit:'minute',percent_done:0,is_milestone:false,note:null,order_index:0,is_deleted:false,deleted_at:null,created_at:'',updated_at:'',...patch} }
 test('health labels are independent of plan submission lifecycle',()=>{assert.ok(isProjectHealth('none'));assert.ok(isProjectHealth('at_risk'));assert.equal(isProjectHealth('draft'),false);assert.equal(isProjectHealth('__proto__'),false)})
-test('manual board workflow never rewrites date-based progress',()=>{const t=task('a');assert.equal(boardStage(t,{},'2026-11-03'),'in_progress');assert.equal(boardStage(t,{a:{stage:'closed'}},'2026-11-03'),'closed');assert.equal(computeTaskProgress(t,'2026-11-03'),50);assert.equal(t.percent_done,0)})
+test('manual board workflow never rewrites date-based progress',()=>{const t=task('a');assert.equal(boardStage(t,{},'2026-11-03'),'in_progress');assert.equal(boardStage(t,{a:{stage:'closed'}},'2026-11-03','manual'),'closed');assert.equal(computeTaskProgress(t,'2026-11-03'),50);assert.equal(t.percent_done,0)})
 test('calendar treats midnight end as exclusive and milestones as points',()=>{const day=dayNumber('2026-11-04')!;assert.equal(calendarTasks([task('a')],day).length,0);assert.equal(calendarTasks([task('m',{start_date:'2026-11-04',end_date:'2026-11-04',duration:0,is_milestone:true})],day).length,1);assert.deepEqual(taskDays(task('x',{end_date:'2026-11-04T10:15:00'})),{start:day-2,end:day});assert.equal(dayNumber('2026-02-31'),null)})
 test('working-day arithmetic stays correct over DST and weekends',()=>{assert.equal(workingDays(dayNumber('2026-10-30')!,dayNumber('2026-11-05')!),5);assert.equal(workingDays(dayNumber('2026-11-07')!,dayNumber('2026-11-08')!),0)})
 test('workload distributes estimates and merges same assignee across projects without multiplying capacity',()=>{const rows=workload([task('a'),task('b',{project_id:'other'})],{a:{effortHours:12},b:{effortHours:8}},[{name:'张工',hoursPerDay:8}],dayNumber('2026-11-02')!,3);assert.equal(rows.length,1);assert.equal(rows[0].cells[0].hours,10);assert.equal(rows[0].cells[0].capacity,8);assert.equal(rows[0].cells[2].hours,0)})
 test('missing estimates and unassigned tasks are explicit and never inflate estimates using duration',()=>{const row=workload([task('a',{assignee:null})],{},[],dayNumber('2026-11-02')!,1)[0];assert.equal(row.name,'未分配');assert.equal(row.cells[0].missingEstimates,1);assert.equal(row.cells[0].hours,0);assert.equal(row.cells[0].capacity,0)})
 test('weekend-only tasks retain estimated work at zero normal capacity',()=>{const row=workload([task('a',{start_date:'2026-11-07',end_date:'2026-11-09'})],{a:{effortHours:4}},[],dayNumber('2026-11-07')!,2)[0];assert.deepEqual(row.cells.map(c=>c.hours),[2,2]);assert.deepEqual(row.cells.map(c=>c.capacity),[0,0])})
 test('summary and deleted tasks are excluded from view metrics',()=>{assert.deepEqual(leafTasks([task('s'),task('c',{parent_id:'s'}),task('d',{is_deleted:true})]).map(t=>t.id),['c'])})
-test('all filter predicates must match the same task',()=>{const f={...emptyFilters(),assignee:'李工',stage:'closed',progress:'started' as const};assert.equal(matchesWorkspaceFilters(task('a'),f,{a:{stage:'closed'}},'2026-11-03'),false);assert.equal(matchesWorkspaceFilters(task('a',{assignee:'李工'}),f,{a:{stage:'closed'}},'2026-11-03'),true);assert.equal(normalizeWorkspaceFilters({...f,type:'invalid'}),null)})
+test('all filter predicates must match the same task',()=>{const f={...emptyFilters(),assignee:'李工',stage:'closed',progress:'started' as const};assert.equal(matchesWorkspaceFilters(task('a',{percent_done:50}),f,{a:{stage:'closed'}},'2026-11-03','manual'),false);assert.equal(matchesWorkspaceFilters(task('a',{assignee:'李工',percent_done:50}),f,{a:{stage:'closed'}},'2026-11-03','manual'),true);assert.equal(normalizeWorkspaceFilters({...f,type:'invalid'}),null)})
 test('finest timeline scale is hours and legacy minute zooms clamp safely',()=>{assert.equal(clampTimelineZoom(2880),1440);assert.equal(timelineScale(1440),'小时');assert.equal(timelineScale(28),'天');assert.equal(clampTimelineZoom(NaN),28)})
 test('metadata validates finite effort, capacity and unique names',()=>{assert.throws(()=>validateTaskMeta({effortHours:NaN}));assert.throws(()=>validateTaskMeta({stage:'__proto__'}));assert.throws(()=>validateResources([{name:'A',hoursPerDay:8},{name:' A ',hoursPerDay:8}]));assert.throws(()=>validateResources([{name:'A',hoursPerDay:25}]));assert.deepEqual(validateTaskMeta({effortHours:0}),{effortHours:0})})
 test('portfolio input rejects invalid IDs and bounds names, deduplicating valid members',()=>{const id='11111111-1111-4111-8111-111111111111';assert.deepEqual(validatePortfolio({name:'  网络工程 ',projectIds:[id,id]}),{name:'网络工程',description:'',projectIds:[id]});assert.throws(()=>validatePortfolio({name:'',projectIds:[]}));assert.throws(()=>validatePortfolio({name:'a',projectIds:['not-a-project']}))})
@@ -64,11 +64,13 @@ test('task color accepts RGB hex and an explicit reset', () => {
   assert.throws(() => validateTaskMeta({color:123}))
 })
 
-test('list groups keep a shared task once and retain explicit workflow independently of progress', async()=>{
+test('list groups respect the progress mode and keep a shared task once', async()=>{
   const {groupListTasks} = await import('../lib/projectTaskList.js')
-  const first=task('a',{initialStage:'closed'}), second=task('b')
+  const first=task('a',{initialStage:'closed'}), second=task('b',{percent_done:50})
   const meta={a:{virtualNames:['泵','泵']},b:{people:[]}}
-  assert.deepEqual(groupListTasks([first,second],meta,'2026-11-03','stage','order',false).map(g=>g.key),['in_progress','closed'])
+  assert.deepEqual(groupListTasks([first,second],meta,'2026-11-03','stage','order',false,'manual').map(g=>g.key),['in_progress','closed'])
+  assert.deepEqual(groupListTasks([first,second],meta,'2026-11-03','stage','order',false).map(g=>g.key),['in_progress'])
+  assert.deepEqual(groupListTasks([first,second],meta,'2026-11-04','stage','order',false).map(g=>g.key),['done','closed'])
   assert.deepEqual(groupListTasks([first,second],meta,null,'assigned','order',false).flatMap(g=>g.tasks.map(t=>t.id)).sort(),['a','b'])
   assert.equal(groupListTasks([first],{a:{stage:'open'}},null,'stage','order',false)[0].key,'open')
 })
@@ -130,4 +132,29 @@ test('critical task filter combines with other filters and survives layout norma
   assert.equal(matchesWorkspaceFilters(task('a', { assignee: '李工' }), saved, {}, null, 'auto', critical), true)
   assert.equal(matchesWorkspaceFilters(task('b', { assignee: '林工' }), saved, {}, null, 'auto', critical), false)
   assert.equal(matchesWorkspaceFilters(task('c', { assignee: '李工' }), saved, {}, null, 'auto', critical), false)
+})
+
+test('status-date changes drive live board and filters in both directions, without rewriting a snapshot', () => {
+  const t = task('a', { initialStage: 'done' })
+  const f = { ...emptyFilters(), stage: 'done', progress: 'completed' as const }
+  const before = '2026-11-03', due = '2026-11-04'
+  assert.equal(boardStage(t, {a:{stage:'closed'}}, before), 'in_progress')
+  assert.equal(boardStage(t, {}, before), 'in_progress')
+  assert.equal(boardStage(t, {a:{stage:'open'}}, due), 'done')
+  assert.equal(boardStage(t, {a:{stage:'in_progress'}}, due), 'done')
+  assert.equal(boardStage(t, {a:{stage:'closed'}}, due), 'closed')
+  assert.equal(matchesWorkspaceFilters(t, f, {a:{stage:'open'}}, due), true)
+  assert.equal(matchesWorkspaceFilters(t, f, {a:{stage:'done'}}, before), false)
+  assert.equal(acceptsStage(t,'in_progress',due), false)
+  assert.equal(acceptsStage(t,'closed',due), true)
+  assert.equal(acceptsStage(t,'done',before), false)
+  assert.equal(acceptsStage(t,'open',before), true)
+  assert.equal(acceptsStage(t,'done',before,'manual'), true)
+  assert.equal(acceptsStage(t,'open',null), true)
+  const frozen = { a: { stage:'in_progress' as const, frozenPercent: 41 } }
+  assert.equal(boardStage(t, frozen, due), 'in_progress')
+  assert.equal(workspaceProgress(t, frozen, due), 41)
+  assert.equal(matchesWorkspaceFilters(t, f, frozen, due), false)
+  assert.throws(()=>validateTaskMeta({frozenPercent: 100}))
+  assert.equal(workspaceProgress(t, {a:{waitingFor:['A']}}, due), 0)
 })

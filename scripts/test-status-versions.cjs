@@ -96,8 +96,12 @@ async function verifyApi() {
   await api(path, { ...request, checks: [checks[0], { ...checks[1], remaining: 0 }, checks[2]] }, { revision, status: 400 })
   assert.equal((await state(id)).revision, revision)
   assert.deepEqual(await api(path), [])
+  for (const [taskId, stage] of [[b.id, 'in_progress'], [c.id, 'done']]) {
+    await api(workspace, { revision: original.workspaceRevision, taskId, action: 'task', patch: { stage } },
+      { method: 'PATCH', status: 409 })
+  }
   await api(workspace, { revision: original.workspaceRevision, taskId: b.id, action: 'task',
-    patch: { stage: 'in_progress', priority: 'high', effortHours: 24 } }, { method: 'PATCH' })
+    patch: { stage: 'closed', priority: 'high', effortHours: 24 } }, { method: 'PATCH' })
   await api(path, request, { revision, status: 409 })
   const s = await read(id)
   const valid = bodyFor(s, checks, { snapshot: { tasks: [] }, author: 'forged', number: 42 })
@@ -298,16 +302,25 @@ async function verifyUi({ id, viewer, owner }) {
   await page.waitForSelector(input)
   assert.equal(await page.$eval(input, e => e.value), p.at(6).slice(0, 10))
   assert.equal((await page.$$('[data-status-task]')).length, 3)
+  const noBulkConfirm = async () => assert.equal(await page.$('[data-action=confirm-status-pending]'), null)
+  await noBulkConfirm()
+  assert.deepEqual(await page.$$eval('[data-status-task] select', el => el.map(e => e.value)), ['yes','yes','yes'])
+  await page.click(preview)
+  await page.waitForSelector(save)
+  assert.match(await page.$eval('.sv-summary', el => el.innerText), /完成\s*3\s*\/\s*4/)
+  assert.match(await page.$eval('.sv-summary', el => el.innerText), /到期未完成\s*0/)
+  await action('返回核对', dialog)
+  await page.select('[aria-label="核实 设备到货"]', 'no')
   await page.click(preview)
   await page.waitForSelector('.sv-issue')
-  await page.select('[aria-label="核实 设备到货"]', 'no')
+  assert.match(await page.$eval('.sv-issue', e => e.innerText), /剩余工期/)
   await page.type('[aria-label="剩余工期 设备到货"]', '32')
   assert.equal(await page.$eval('[aria-label="剩余工期 设备到货"]', e => e.value), '32')
   await page.keyboard.press('Backspace')
   await page.select('[aria-label="核对范围"]', 'all')
   await page.type('[aria-label="延期说明 设备到货"]', '运输延后')
   await page.type('[aria-label="版本说明"]', '现场周报')
-  await page.click('[data-action=confirm-status-pending]')
+  await noBulkConfirm()
   assert.equal(await page.$eval('[aria-label="核实 设备到货"]', e => e.value), 'no')
   assert.equal(await page.$eval('[aria-label="核实 图纸会审"]', e => e.value), 'yes')
   await shot('review')
@@ -350,7 +363,7 @@ async function verifyUi({ id, viewer, owner }) {
   await shot('chart')
   await action('退出查看', '[data-status-review]')
   await page.waitForSelector('[data-action=save-plan]:disabled')
-  console.log('PASS project manager, status-date-only draft, full-scope confirmations, preview, save, reload, immutable baseline')
+  console.log('PASS project manager, status-date-only draft, automatic completion and exceptions, preview, save, reload, immutable baseline')
 
   const cell = '[data-task-cell="' + p.c.id + '"][data-col=name]'
   await page.click(cell)
@@ -375,15 +388,58 @@ async function verifyUi({ id, viewer, owner }) {
 
   // The first three rows were all confirmed before the predecessor was delayed.
   // Board state from a prior review must not freeze either branch.
+  for (const hourly of [false, true]) {
+    const at = '2026-12-06T00:00:00'
+    const { id } = await api('/projects', { name: '截止时间 ' + randomUUID().slice(0, 6), use_template: false,
+      status_date: at, progress_mode: 'auto', time_granularity: hourly ? 'hour' : 'day' })
+    projects.push(id)
+    await api('/tasks/' + id, [{ id: randomUUID(), task_code: '1', name: '中午交付', auto_schedule: false, percent_done: 13,
+      start_date: '2026-12-05T00:00:00', end_date: '2026-12-06T12:00:00', duration: 36 * 60, duration_unit: 'minute' }])
+    await api('/team-directory', { action: 'grant', project: id, members: [owner.id], access: 'edit', projectManager: true })
+    const progress = hourly ? 67 : 100
+    const checkCutoff = async (percent, completed) => {
+      const cards = await api('/projects')
+      assert.equal(cards.find(p => p.id === id).progress, percent)
+      await open(id)
+      await page.waitForFunction(p => document.querySelector('[data-project-progress]')?.textContent === p + '%', {}, percent)
+      await clickOpen()
+      await page.waitForSelector('[data-auto-completion]')
+      await noBulkConfirm()
+      assert.equal((await page.$$('[data-status-task]')).length, completed)
+      await page.click(preview)
+      await page.waitForSelector(save)
+      assert.equal(await page.$eval('.sv-progress b', e => e.textContent), percent + '%')
+      await page.click(save)
+      await expectSaved()
+      const [version] = await api(endpoint(id))
+      assert.equal(version.summary.completed, completed)
+      const [record] = (await api(endpoint(id) + '?id=' + version.id)).snapshot.records
+      assert.equal(record.percent, percent)
+      assert.equal(record.stage, completed ? 'done' : 'in_progress')
+      await close()
+    }
+    await checkCutoff(progress, hourly ? 0 : 1)
+    if (hourly) {
+      await api('/projects/' + id, { status_date: '2026-12-06T12:00:00' }, { method:'PUT', revision:(await state(id)).revision })
+      await checkCutoff(100, 1)
+    }
+  }
+  console.log('PASS day vs midnight vs exact-hour cutoff in cards, Gantt, review, saved versions and board status')
+
   const chain = await makeProject()
   await api('/team-directory', { action: 'grant', project: chain.id, members: [owner.id], access: 'edit', projectManager: true })
   const relation = (a, b) => api('/dependencies/' + chain.id, { id: randomUUID(), from_task_id: a.id, to_task_id: b.id, type: 2, lag: 0 })
   await relation(chain.a, chain.b)
   await relation(chain.b, chain.d)
   const ws = '/projects/' + chain.id + '/workspace'
+  const setCutoff = async n => api('/projects/' + chain.id, { status_date: chain.at(n) },
+    { method: 'PUT', revision: (await state(chain.id)).revision })
+  // Set real workflow labels at a later cutoff, then roll back to the review date.
+  await setCutoff(9)
   for (const [task, stage] of [[chain.b, 'done'], [chain.c, 'closed']]) {
     await api(ws, { action: 'task', revision: (await api(ws)).revision, taskId: task.id, patch: { stage } }, { method: 'PATCH' })
   }
+  await setCutoff(5)
   const beforeChain = await read(chain.id)
   const delayed = { taskId: chain.a.id, completed: false, remaining: 3 }
   await api(chain.path, bodyFor(beforeChain, [delayed, { taskId: chain.b.id, completed: true },
@@ -391,8 +447,8 @@ async function verifyUi({ id, viewer, owner }) {
   assert.deepEqual(await read(chain.id), beforeChain)
   await open(chain.id)
   await clickOpen()
-  await page.waitForSelector('[data-action=confirm-status-pending]')
-  await page.click('[data-action=confirm-status-pending]')
+  await page.waitForSelector('[aria-label="核实 设备到货"]')
+  await noBulkConfirm()
   assert.equal(await page.$eval('[aria-label="核实 设备到货"]', e => e.value), 'yes')
   await page.select('[aria-label="核实 图纸会审"]', 'no')
   await page.waitForSelector('tr[data-deferred]')
@@ -453,12 +509,15 @@ async function verifyUi({ id, viewer, owner }) {
   assert.equal(await page.$eval('[aria-label="设备到货看板分组"]', e => e.value), 'open')
   assert.equal(await page.$eval('[aria-label="机房安装看板分组"]', e => e.value), 'open')
   await page.waitForSelector('[aria-label="图纸会审看板分组"]:enabled')
+  const allowed = selector => page.$eval(selector, e => Array.from(e.options).filter(o => !o.disabled).map(o => o.value))
+  assert.deepEqual(await allowed('[aria-label="图纸会审看板分组"]'), ['open','in_progress'])
   assert.equal(await page.$eval('[aria-label="设备到货看板分组"]', e => e.disabled), true)
   assert.equal(await page.$eval('[aria-label="机房安装看板分组"]', e => e.closest('article').draggable), false)
   assert.match(await page.$eval('[aria-label="设备到货看板分组"]', e => e.closest('article').innerText), /等待前置「图纸会审」/)
   await shot('fs-board')
   await action('列表', '.project-view-nav')
   await page.waitForSelector('[aria-label="设备到货的流程状态"]:disabled')
+  assert.deepEqual(await allowed('[aria-label="图纸会审的流程状态"]'), ['open','in_progress'])
   assert.match(await page.$eval('[aria-label="设备到货的流程状态"]', e => e.parentElement.title), /等待前置「图纸会审」/)
   await shot('fs-list')
   const updateStage = (stage, revision, status) => api(ws, { action: 'task', taskId: chain.b.id, revision, patch: { stage } },
@@ -469,6 +528,21 @@ async function verifyUi({ id, viewer, owner }) {
   await api(chain.path, confirmed, { revision: chainFinal.plan.revision, token: owner.token, status: 201 })
   const released = await read(chain.id)
   await updateStage('in_progress', released.workspaceRevision, 200)
+  await setCutoff(15)
+  await open(chain.id)
+  await action('看板', '.project-view-nav')
+  await page.waitForSelector('[aria-label="设备到货看板分组"]:enabled')
+  assert.equal(await page.$eval('[aria-label="设备到货看板分组"]', e => e.value), 'done')
+  assert.equal(await page.$eval('[aria-label="验收里程碑看板分组"]', e => e.value), 'done')
+  assert.deepEqual(await allowed('[aria-label="设备到货看板分组"]'), ['done','closed'])
+  await action('列表', '.project-view-nav')
+  await page.waitForSelector('[aria-label="设备到货的流程状态"]:enabled')
+  assert.equal(await page.$eval('[aria-label="设备到货的流程状态"]', e => e.value), 'done')
+  await setCutoff(5)
+  await open(chain.id)
+  await action('看板', '.project-view-nav')
+  await page.waitForSelector('[aria-label="设备到货看板分组"]:disabled')
+  assert.equal(await page.$eval('[aria-label="设备到货看板分组"]', e => e.value), 'open')
   assert.deepEqual(await api(chain.path + '?id=' + chainFinal.latestId), detail)
   console.log('PASS blocked FS confirmations withdrawn, estimates propagate to both branches, milestone, board and history')
   console.log('PASS board, list and API reject premature transitions and release after the predecessor finishes')
@@ -555,7 +629,9 @@ async function verifyUi({ id, viewer, owner }) {
   await clickOpen()
   await page.waitForSelector(input)
   assert.equal((await page.$$('[data-status-task]')).length, 40)
-  assert.match(await page.$eval('.sv-tools', el => el.innerText), /确认其余 88 项已完成/)
+  await noBulkConfirm()
+  assert.equal(await page.$eval('[aria-label="核对范围"] option[value="pending"]', e => e.textContent), '待估时 0')
+  assert.equal(await page.$$eval('[data-status-task] select', els => els.every(e => e.value === 'yes')), true)
   await action('下一页', dialog)
   await action('下一页', dialog)
   const last = sites.at(-1)
@@ -565,9 +641,9 @@ async function verifyUi({ id, viewer, owner }) {
   const query = '[aria-label="搜索核对任务"]'
   await value(query, '站点 85')
   assert.equal((await page.$$('[data-status-task]')).length, 1)
-  assert.equal(await page.$eval('[data-action=confirm-status-pending]', e => e.disabled), true)
+  await noBulkConfirm()
   await value(query, '')
-  await page.click('[data-action=confirm-status-pending]')
+  await noBulkConfirm()
   await page.select('[aria-label="核对范围"]', 'unfinished')
   assert.equal(await page.$eval('[aria-label="剩余工期 站点 85"]', el => el.value), '2')
   await page.click(preview)
@@ -580,6 +656,7 @@ async function verifyUi({ id, viewer, owner }) {
   assert.match(await page.$eval('.sv-detail-table', e => e.innerText), /站点 85/)
   const [version] = await api(large.path)
   assert.equal(version.summary.due, 88)
+  assert.equal(version.summary.completed, 87)
   assert.equal(version.summary.unfinished, 1)
   const { snapshot } = await api(large.path + '?id=' + version.id)
   assert.equal(snapshot.tasks.length, 91)
@@ -587,5 +664,5 @@ async function verifyUi({ id, viewer, owner }) {
   assert.equal(snapshot.records.find(r => r.taskId === inactive.id).kind, 'inactive')
   assert.equal(snapshot.records.filter(r => r.check?.completed).length, 87)
   assert.deepEqual(errors, [])
-  console.log('PASS 91 tasks, 3 review pages, search, bulk confirmation, inactive exclusion and summary rollup')
+  console.log('PASS 91 tasks, 3 review pages, search, automatic completion with one exception, inactive exclusion and summary rollup')
 }

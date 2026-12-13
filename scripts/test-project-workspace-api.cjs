@@ -30,8 +30,9 @@ async function run(){
   const results=await Promise.all(['on_track','at_risk'].map(health=>fetch(`${base}/api${path}`,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:`Bearer ${member.token}`},body:JSON.stringify({revision:rev,action:'health',health})})));
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]); checks++;
   state=await api(member.token,path);
-  state=await api(member.token,path,'PATCH',{revision:state.revision,action:'task',taskId,patch:{stage:'closed',effortHours:24}});
-  assert.equal(state.taskMeta[taskId].effortHours,24);assert.equal(state.taskMeta[taskId].stage,'closed');
+  await api(member.token,path,'PATCH',{revision:state.revision,action:'task',taskId,patch:{stage:'closed',effortHours:24}},409);
+  state=await api(member.token,path,'PATCH',{revision:state.revision,action:'task',taskId,patch:{stage:'in_progress',effortHours:24}});
+  assert.equal(state.taskMeta[taskId].effortHours,24);assert.equal(state.taskMeta[taskId].stage,'in_progress');
   state=await api(member.token,path,'PATCH',{revision:state.revision,action:'resources',resources:[{name:'张工',hoursPerDay:8}]});
   assert.deepEqual((await api(member.token,path)).resources,[{name:'张工',hoursPerDay:8}]);
   await api(member.token,path,'PATCH',{revision:state.revision,action:'task',taskId:randomUUID(),patch:{stage:'done'}},409);

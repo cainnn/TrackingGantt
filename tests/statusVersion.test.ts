@@ -45,14 +45,29 @@ test('only editable project managers, project owners, team managers and administ
   }
 })
 
-test('automatic 100% is never silently treated as a confirmed completion', () => {
+test('the status date decides completion even when stale board labels or reported percentages disagree', () => {
   const t = task(1, 1, 2, { percent_done: 100 })
-  assert.equal(suggestedCompletion(t, undefined, 'auto'), undefined)
-  assert.equal(suggestedCompletion(t, 'open', 'auto'), false)
-  assert.equal(suggestedCompletion(t, 'closed', 'auto'), true)
-  assert.equal(suggestedCompletion(t, undefined, 'manual'), true)
-  assert.equal(suggestedCompletion(t, 'in_progress', 'manual'), false)
-  assert.equal(suggestedCompletion(task(1), 'done', 'manual'), false)
+  for (const stage of [undefined, 'open', 'in_progress', 'closed', 'done'] as const) {
+    assert.equal(suggestedCompletion({ ...t, percent_done: 0 }, stage, 'auto', day(2)), true)
+    assert.equal(suggestedCompletion(t, stage, 'auto', day(5)), true)
+    assert.equal(suggestedCompletion(t, stage, 'auto', day(1)), false)
+  }
+  assert.equal(suggestedCompletion(t, undefined, 'manual', day(1)), true)
+  assert.equal(suggestedCompletion(t, 'in_progress', 'manual', day(5)), false)
+  assert.equal(suggestedCompletion(task(1), 'done', 'manual', day(5)), false)
+})
+
+test('default review closes due tasks and milestones and reopens a future task without changing the source', () => {
+  const s = source([task(1, 1, 2), task(2, 5, 5, { is_milestone: true }), task(3, 6, 8, { percent_done: 100 })])
+  s.stages = { [id(1)]: 'open', [id(2)]: 'in_progress', [id(3)]: 'closed' }
+  const checks = dueStatusTasks(s.plan.tasks, day(5), false).map(t => ({
+    taskId: t.id, completed: suggestedCompletion(t, s.stages[t.id], 'auto', day(5)),
+  }))
+  const p = buildStatusProposal(s, request(checks))
+  assert.deepEqual(p.records.map(r => [r.stage, r.percent]), [['done', 100], ['done', 100], ['open', 0]])
+  assert.equal(p.summary.completed, 2)
+  assert.equal(s.stages[id(3)], 'closed')
+  assert.equal(s.plan.tasks[0].percent_done, 0)
 })
 
 test('status cutoff includes due milestones but not parents, inactive branches, deleted, undated or future tasks', () => {
@@ -315,21 +330,20 @@ test('board gates cascade through stale dates and release only after all active 
   const tasks = [task(1, 1, 7), task(2, 1, 2), task(3, 2, 3), task(4), task(5, 1, 8, { inactive: true }),
     task(6, 1, 9, { parent_id: id(5) }), task(7, 1, 4), task(8, 1, 5)]
   const links = [link(2, 3), link(1, 2), link(1, 4, 0), { ...link(1, 7), active: false },
-    link(6, 4), link(1, 8, 2, -2 * 1440), link(7, 2)]
-  const blocked = waitingForPredecessors(tasks, links, day(5), false,
-    { [id(2)]: { stage: 'closed' }, [id(7)]: { stage: 'in_progress' } })
+    link(6, 4), link(1, 8, 2, -2 * 1440), link(7, 2, 2, 2 * 1440)]
+  const blocked = waitingForPredecessors(tasks, links, day(5), false)
   assert.deepEqual([...blocked], [[id(2), ['任务1', '任务7']], [id(3), ['任务2']]])
-  assert.deepEqual([...waitingForPredecessors(tasks, links, day(8), false, { [id(7)]: { stage: 'open' } })],
-    [[id(2), ['任务7']], [id(3), ['任务2']]])
-  assert.equal(waitingForPredecessors(tasks, links, day(8), false, { [id(7)]: { stage: 'done' } }).size, 0)
+  assert.deepEqual([...waitingForPredecessors(tasks, links, day(6), false)],
+    [[id(2), ['任务1']], [id(3), ['任务2']]])
+  assert.equal(waitingForPredecessors(tasks, links, day(8), false).size, 0)
 })
 
 test('board honors FS lags at the exact hour and the inclusive end of a status day', () => {
   const tasks = [task(1, 1, 5, { end_date: '2026-12-05T09:00:00' }), task(2, 5, 6)]
   const links = [link(1, 2, 2, 120)]
-  assert.deepEqual(waitingForPredecessors(tasks, links, '2026-12-05T10:00:00', true, {}).get(id(2)), ['任务1'])
-  assert.equal(waitingForPredecessors(tasks, links, '2026-12-05T11:00:00', true, {}).size, 0)
-  assert.equal(waitingForPredecessors(tasks, links, day(5), false, {}).size, 0)
+  assert.deepEqual(waitingForPredecessors(tasks, links, '2026-12-05T10:00:00', true).get(id(2)), ['任务1'])
+  assert.equal(waitingForPredecessors(tasks, links, '2026-12-05T11:00:00', true).size, 0)
+  assert.equal(waitingForPredecessors(tasks, links, day(5), false).size, 0)
 })
 
 test('a delayed predecessor cannot silently override a locked start on its successor', () => {
@@ -361,9 +375,10 @@ test('an unchanged second review keeps the waiting reason without counting anoth
 test('a summary used as an FS predecessor waits for its unfinished children and releases together', () => {
   const tasks = [task(1, 1, 3), task(2, 1, 3, { parent_id: id(1) }), task(3, 3, 4), task(4, 4, 5)]
   const links = [link(1, 3), link(3, 4), link(1, 2)]
-  assert.deepEqual([...waitingForPredecessors(tasks, links, day(5), false, { [id(2)]: { stage: 'in_progress' } })],
+  const openChild = tasks.map(t => t.id === id(2) ? { ...t, end_date: day(6) } : t)
+  assert.deepEqual([...waitingForPredecessors(openChild, links, day(5), false)],
     [[id(3), ['任务1']], [id(4), ['任务3']]])
-  assert.equal(waitingForPredecessors(tasks, links, day(5), false, { [id(2)]: { stage: 'done' } }).size, 0)
+  assert.equal(waitingForPredecessors(tasks, links, day(5), false).size, 0)
   const s = source(tasks, links)
   s.stages[id(3)] = 'closed'
   const p = buildStatusProposal(s, request([delay(2, 3)]))

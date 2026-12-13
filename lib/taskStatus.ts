@@ -1,5 +1,5 @@
 import type { Task, PlanBaseline, ProgressMode } from '../types'
-import { computeTaskProgress } from './projectProgress'
+import { computeTaskProgress, progressDate } from './projectProgress'
 import { taskScheduleVariance } from './planBaseline'
 import { formatMinDuration } from './clientTime'
 
@@ -33,7 +33,7 @@ export function computeTaskStatus(
   const variance = varianceOf(t)
   const isEndExtended = (task: Task) => (varianceOf(task)?.finish ?? 0) > 0
   const ref      = statusDate ?? new Date()
-  const timePct = ctx?.summaryProgress?.get(t.id) ?? computeTaskProgress(t, ref, ctx?.progressMode)
+  const timePct = ctx?.summaryProgress?.get(t.id) ?? computeTaskProgress(t, progressDate(statusDate, !dayOnly), ctx?.progressMode)
   const progressStatus: AutoStatus = timePct >= 100 ? 'completed'
     : timePct > 0 ? 'started' : 'notstarted'
   if (!ctx?.planBaseline) return { status: progressStatus, reason: '尚未设置固定基线，无法判断提前或延期' }

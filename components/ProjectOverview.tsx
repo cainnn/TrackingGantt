@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import type { ProgressMode, Task } from '../types'
-import { computeTaskProgress, computeProjectProgressPercent } from '../lib/projectProgress'
+import { computeTaskProgress, computeProjectProgressPercent, progressDate } from '../lib/projectProgress'
 
 export default function ProjectOverview({ tasks, statusDate, progressMode, isMinute, onLocate }: {
   tasks: Task[]; statusDate: string | null; progressMode?:ProgressMode; isMinute: boolean; onLocate: (id: string) => void
@@ -13,11 +13,12 @@ export default function ProjectOverview({ tasks, statusDate, progressMode, isMin
     const active = tasks.filter(t => !t.is_deleted)
     const parents = new Set(active.map(t => t.parent_id))
     const leaves = active.filter(t => !parents.has(t.id))
-    const rows = leaves.map(task => ({ task, progress: computeTaskProgress(task, statusDate, progressMode) }))
-    return { progress: computeProjectProgressPercent(active, statusDate, progressMode), rows,
+    const at = progressDate(statusDate, isMinute)
+    const rows = leaves.map(task => ({ task, progress: computeTaskProgress(task, at, progressMode) }))
+    return { progress: computeProjectProgressPercent(active, at, progressMode), rows,
       completed: rows.filter(r => r.progress >= 100).length,
       started: rows.filter(r => r.progress > 0 && r.progress < 100).length }
-  }, [tasks, statusDate, progressMode])
+  }, [tasks, statusDate, progressMode, isMinute])
   const filtered = summary.rows.filter(({ task }) => task.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   const pageCount = Math.max(1, Math.ceil(filtered.length / 50))
   const currentPage = Math.min(page, pageCount - 1)

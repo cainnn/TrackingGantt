@@ -3,7 +3,7 @@ import type { SaveBaseline } from './clientSave'
 import { toDateTimeStr } from './clientTime'
 import { isUuid } from './projectAccessPolicy'
 import { invalidScheduleField } from './projectPrecision'
-import { computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress, validReportedPercent } from './projectProgress'
+import { computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress, dueAt, progressDate, progressWindow, validReportedPercent } from './projectProgress'
 import type { BoardStage, WorkspaceData } from './projectWorkspace'
 import { activeScheduleTasks } from './scheduleAnalysis'
 import { StatusInputError, forecastFinish, scheduleStatusTasks, statusCutoff, type StatusDriver } from './statusScheduling'
@@ -94,21 +94,17 @@ export function canRecordStatus(user: { id: string; role: string; teamRole?: str
 }
 
 export function dueStatusTasks(tasks: Task[], date: string, hourly: boolean) {
-  const cutoff = statusCutoff(date, hourly).slice(0, hourly ? 16 : 10)
+  const cutoff = progressWindow(progressDate(statusCutoff(date, hourly), hourly))
   const parents = new Set(tasks.filter(t => !t.is_deleted).map(t => t.parent_id))
-  return activeScheduleTasks(tasks).filter(t => {
-    const end = toDateTimeStr(t.end_date)
-    return !parents.has(t.id) && !!end && end.slice(0, cutoff.length) <= cutoff
-  })
+  return activeScheduleTasks(tasks).filter(t => !parents.has(t.id) && dueAt(t.end_date, cutoff))
 }
 
-/** The computed auto percentage describes the plan. Only an explicit workflow
- * stage or a reported percentage is evidence of actual completion. */
-export function suggestedCompletion(task: Task, stage: BoardStage | undefined, mode: ProgressMode): boolean | undefined {
+/** Only due tasks enter the review. Automatic reporting starts from the
+ * selected cutoff even if a stale stage or a manual percentage says otherwise. */
+export function suggestedCompletion(task: Task, stage: BoardStage | undefined, mode: ProgressMode, date: string) {
+  if (mode === 'auto') return dueAt(task.end_date, progressWindow(date))
   if (stage === 'open' || stage === 'in_progress') return false
-  if (mode === 'manual') return task.percent_done === 100
-  if (stage === 'done' || stage === 'closed') return true
-  return undefined
+  return task.percent_done === 100
 }
 
 function cleanNote(value: unknown, limit: number): string {
@@ -163,7 +159,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
   const due = dueStatusTasks(plan.tasks, date, hourly)
   const checks = new Map(request.checks.map(check => [check.taskId, check]))
   const dueIds = new Set(due.map(task => task.id))
-  const invalidCoverage = () => new StatusInputError('请逐项核对所有到期任务，不能遗漏、重复或加入范围外的任务')
+  const invalidCoverage = () => new StatusInputError('到期任务清单有遗漏、重复或范围外的任务，请刷新后重新预览')
   if (checks.size !== request.checks.length || request.checks.some(c => !dueIds.has(c.taskId))) throw invalidCoverage()
   const { tasks, drivers, active, parents } = scheduleStatusTasks(source, date, mode, checks)
   if (!tasks.length) throw new StatusInputError('项目还没有任务')
@@ -178,8 +174,9 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
   if (blocking.length) throw new StatusInputError(blocking.slice(0, 4).map(c => c.message).join('。') + '。请调整任务填报或先处理排程冲突。')
   const warnings = conflicts.map(c => c.message)
   const stages = { ...source.stages }
-  const beforeSummaries = computeSummaryProgressMap(plan.tasks, date, mode)
-  const summaries = computeSummaryProgressMap(tasks, date, mode)
+  const at = progressDate(date, hourly)
+  const beforeSummaries = computeSummaryProgressMap(plan.tasks, at, mode)
+  const summaries = computeSummaryProgressMap(tasks, at, mode)
   let completed = 0, total = 0, shifted = 0
   const records = tasks.map((task): StatusRecord => {
     const before = initial.get(task.id)!
@@ -193,12 +190,15 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
       if (problem) throw new StatusInputError('「' + task.name + '」' + problem)
       if ((task.duration ?? 0) > 2147483647) throw new StatusInputError('「' + task.name + '」工期过长，请核实剩余时间')
     }
-    const projected = summaries.get(task.id) ?? computeTaskProgress(task, date, mode)
+    const projected = summaries.get(task.id) ?? computeTaskProgress(task, at, mode)
     const percent = check ? check.completed ? 100 : Math.min(99, projected) : projected
     if (check) {
       stages[task.id] = check.completed ? stages[task.id] === 'closed' ? 'closed' : 'done' : percent ? 'in_progress' : 'open'
     }
-    if (driver && !check && projected < 100) stages[task.id] = projected ? 'in_progress' : 'open'
+    if (mode === 'auto' && !check && (kind === 'task' || kind === 'milestone') && task.end_date) {
+      const previous = source.stages[task.id]
+      if (driver || previous === 'done' || previous === 'closed') stages[task.id] = projected ? 'in_progress' : 'open'
+    }
     const stage: BoardStage = stages[task.id] ?? (percent >= 100 ? 'done' : percent ? 'in_progress' : 'open')
     if (kind === 'task' || kind === 'milestone') {
       total++
@@ -207,11 +207,11 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
     }
     return { taskId: task.id, kind, beforeStart, beforeEnd,
       ...(driver && source.stages[task.id] && source.stages[task.id] !== stage && { previousStage: source.stages[task.id] }),
-      beforePercent: beforeSummaries.get(task.id) ?? computeTaskProgress(before, date, mode),
+      beforePercent: beforeSummaries.get(task.id) ?? computeTaskProgress(before, at, mode),
       assignees: source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : []), percent, stage, check, moved, ...(driver && { driver }) }
   })
   return { tasks, records, stages, warnings, summary: {
-    hourly, mode, progress: computeProjectProgressPercent(tasks, date, mode), total, completed,
+    hourly, mode, progress: computeProjectProgressPercent(tasks, at, mode), total, completed,
     due: due.length, unfinished, shifted, ...(deferred && { deferred }), baselineName: plan.planBaseline?.sourceVersionName ?? null,
   } }
 }

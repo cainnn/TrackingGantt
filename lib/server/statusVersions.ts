@@ -89,7 +89,7 @@ async function applyStatus(client: PoolClient, id: string, userId: string, sourc
       stageChanged = true
     }
     const comment = check?.note || request.note
-    const change = check ? check.completed ? '确认完成' : '剩余 ' + check.remaining + (source.hourly ? ' 小时' : ' 天') :
+    const change = check ? check.completed ? (request.progressMode === 'auto' ? '按状态日期完成' : '确认完成') : '剩余 ' + check.remaining + (source.hourly ? ' 小时' : ' 天') :
       record.driver ? '前置任务调整 · ' + record.driver.predecessors.join('、') : '关联排期调整'
     for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
       const display = (value: string | number | null | undefined) => value == null ? null :

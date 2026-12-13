@@ -8,7 +8,7 @@ import {
   addDependency, removeDependency,
 } from '@/store/slices/tasksSlice'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
-import { computeProjectProgressPercent, validReportedPercent } from '@/lib/projectProgress'
+import { computeProjectProgressPercent, progressDate, validReportedPercent } from '@/lib/projectProgress'
 import { runFullCascade } from '@/lib/clientScheduling'
 import { planDependencyRemoval } from '@/lib/dependencyRemoval'
 import { uuid } from '@/lib/uuid'
@@ -502,7 +502,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
     }
 
     // 整体状态
-    const progress = computeProjectProgressPercent(tasks, currentProject?.status_date, currentProject?.progress_mode)
+    const progress = computeProjectProgressPercent(tasks, progressDate(currentProject?.status_date, isMinute), currentProject?.progress_mode)
     lines.push(`\n【项目状态】`)
     lines.push(`项目名称: ${currentProject?.name ?? '未知'}`)
     lines.push(`${isMinute ? '状态时间' : '状态日期'}: ${fmtStatusDate(currentProject?.status_date)}`)
@@ -566,7 +566,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
           dependencies,
           versionChanges,
           progressMode: currentProject?.progress_mode, statusDate: currentProject?.status_date ?? null,
-          progress: computeProjectProgressPercent(tasks, currentProject?.status_date, currentProject?.progress_mode),
+          progress: computeProjectProgressPercent(tasks, progressDate(currentProject?.status_date, isMinute), currentProject?.progress_mode),
           planBaseline: currentProject?.plan_baseline ?? null,
           isMinute: isHourlyProject(currentProject?.time_granularity),
           customFields: currentProject?.custom_fields ?? [],
@@ -622,7 +622,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
             customFields: currentProject?.custom_fields ?? [],
             currentDate: fmtLocalDate(new Date()),
             progressMode: currentProject?.progress_mode, statusDate: currentProject?.status_date ?? null,
-            progress: computeProjectProgressPercent(tasks, currentProject?.status_date, currentProject?.progress_mode),
+            progress: computeProjectProgressPercent(tasks, progressDate(currentProject?.status_date, isMinute), currentProject?.progress_mode),
         })
         const followData = await followRes.json()
         if (!followData.ok) {

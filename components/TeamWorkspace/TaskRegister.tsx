@@ -3,23 +3,25 @@ import {useMemo,useState} from 'react'
 import Link from 'next/link'
 import type {Project,Task} from '@/types'
 import {BOARD_STAGES,boardStage,leafTasks,type TaskMeta} from '@/lib/projectWorkspace'
-import {computeTaskProgress} from '@/lib/projectProgress'
+import { isHourlyProject } from '@/lib/projectPrecision'
+import {computeTaskProgress,progressDate} from '@/lib/projectProgress'
 import {exportWorkspaceTable} from '@/lib/client/exportWorkspaceTable'
 
-export default function TaskRegister({projects,tasks,meta,personal=false}:{projects:Pick<Project,'id'|'name'|'status_date'|'progress_mode'>[];tasks:Task[];meta:Record<string,TaskMeta>;personal?:boolean}) {
+export default function TaskRegister({projects,tasks,meta,personal=false}:{projects:Pick<Project,'id'|'name'|'status_date'|'time_granularity'|'progress_mode'>[];tasks:Task[];meta:Record<string,TaskMeta>;personal?:boolean}) {
   const [search,setSearch]=useState(''),[state,setState]=useState(personal?'incomplete':'all'),[milestones,setMilestones]=useState(false)
   const [group,setGroup]=useState('project'),[sort,setSort]=useState('start'),[page,setPage]=useState(0)
   const projectMap=useMemo(()=>new Map(projects.map(p=>[p.id,p])),[projects])
   const rows=useMemo(()=>leafTasks(tasks).flatMap(t=>{
     const p=projectMap.get(t.project_id)
     if(!p || (milestones&&!t.is_milestone))return []
-    const stage=boardStage(t,meta,p.status_date,p.progress_mode)
+    const at=progressDate(p.status_date,isHourlyProject(p.time_granularity))
+    const stage=boardStage(t,meta,at,p.progress_mode)
     if(state==='incomplete'&&(stage==='done'||stage==='closed'))return []
     if(state!=='all'&&state!=='incomplete'&&state!==stage)return []
     const assignee=meta[t.id]?.people?.map(m=>m.username).join('、')??t.assignee??''
     if(!(t.name+' '+p.name+' '+assignee).toLowerCase().includes(search.trim().toLowerCase()))return []
     const label=group==='project'?p.name:group==='stage'?BOARD_STAGES[stage]:group==='person'?assignee||'未分配':''
-    return [{t,project:p.name,label,stage:BOARD_STAGES[stage],assignee,progress:computeTaskProgress(t,p.status_date,p.progress_mode)}]
+    return [{t,project:p.name,label,stage:BOARD_STAGES[stage],assignee,progress:computeTaskProgress(t,at,p.progress_mode)}]
   }).sort((a,b)=>a.label.localeCompare(b.label,'zh-CN')||(sort==='name'?a.t.name.localeCompare(b.t.name,'zh-CN'):(a.t[sort==='start'?'start_date':'end_date']||'9999').localeCompare(b.t[sort==='start'?'start_date':'end_date']||'9999'))),[tasks,projectMap,meta,milestones,state,search,group,sort])
   const current=Math.min(page,Math.max(0,Math.ceil(rows.length/50)-1))
   const fields=['任务','项目','责任人','状态','开始','完成','完成比例（%）']

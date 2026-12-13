@@ -1,6 +1,6 @@
 import type { ProgressMode, Task } from '../types'
 import { isCalendarDate } from './taskDateFilter'
-import { computeTaskProgress } from './projectProgress'
+import { computeTaskProgress, dueAt, progressWindow } from './projectProgress'
 
 export const PROJECT_HEALTH = {
   none: { label: '无状态', color: '#d4d9de', text: '#36434d' },
@@ -18,6 +18,8 @@ export interface PersonAllocation { userId:string; username:string; hours:number
 export interface TaskMeta {
   /** Derived from dependencies for live views and snapshots, never accepted in a patch. */
   waitingFor?: string[]
+  /** Only populated from a saved status review, never writable by a client. */
+  frozenPercent?: number
   color?: string | null
   virtualNames?: string[]
   people?: PersonAllocation[]
@@ -61,9 +63,31 @@ export function leafTasks(tasks: Task[]): Task[] {
   const parents = new Set(active.map(t => t.parent_id))
   return active.filter(t => !parents.has(t.id))
 }
+export function finishedStage(stage: BoardStage) {
+  return stage === 'done' || stage === 'closed'
+}
+
+/** In automatic mode a board edit can archive a completed task or organize
+ * unfinished work. Only moving the dates may cross the completion boundary. */
+export function acceptsStage(task: Pick<Task, 'end_date'>, stage: BoardStage, statusDate: string | null,
+  mode: ProgressMode = 'auto') {
+  if (mode !== 'auto' || !statusDate || !task.end_date) return true
+  return finishedStage(stage) === dueAt(task.end_date, progressWindow(statusDate))
+}
+
+export function workspaceProgress(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto') {
+  const entry = meta[task.id]
+  if (entry?.frozenPercent != null) return entry.frozenPercent
+  if (mode === 'auto' && entry?.waitingFor?.length) return 0
+  return computeTaskProgress(task, statusDate, mode)
+}
+
 export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto'): BoardStage {
-  if (meta[task.id]?.stage) return meta[task.id].stage!
-  if (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage)) return task.initialStage
+  const entry = meta[task.id]
+  if (entry?.frozenPercent != null && entry.stage) return entry.stage
+  if (mode === 'auto' && entry?.waitingFor?.length) return 'open'
+  const stage = entry?.stage ?? (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage) ? task.initialStage : undefined)
+  if (stage && acceptsStage(task, stage, statusDate, mode)) return stage
   const p = computeTaskProgress(task, statusDate, mode)
   return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'
 }

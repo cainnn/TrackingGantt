@@ -1,5 +1,5 @@
 import type { Task, Dependency, TaskCustomField, PlanBaseline, ProgressMode } from '../../types'
-import { computeTaskProgress, computeSummaryProgressMap } from '../projectProgress'
+import { computeTaskProgress, computeSummaryProgressMap, progressDate } from '../projectProgress'
 import { formatMinDuration } from '../clientTime'
 import { taskScheduleVariance, formatBaselineDuration } from '../planBaseline'
 import { computeTaskStatus } from '../taskStatus'
@@ -212,7 +212,8 @@ export function buildSystemPrompt(
   planBaseline?: PlanBaseline | null,
   progressMode: ProgressMode = 'auto',
 ): string {
-  const summaries = computeSummaryProgressMap(tasks, statusDate, progressMode)
+  const progressAt = progressDate(statusDate, !!isMinute)
+  const summaries = computeSummaryProgressMap(tasks, progressAt, progressMode)
   const baselineById = new Map(planBaseline?.tasks.map(t => [t.id, t]) ?? [])
   const dayOnly = !isMinute
   const fmtDur = (mins: number, signed = false) =>
@@ -220,7 +221,7 @@ export function buildSystemPrompt(
   const codeById = new Map(tasks.map(t => [t.id, t.task_code]))
   const taskRows = tasks.slice(0, 200).map(t => {
     const parentCode = t.parent_id ? (codeById.get(t.parent_id) ?? '') : ''
-    const pct = summaries.get(t.id) ?? computeTaskProgress(t, statusDate, progressMode)
+    const pct = summaries.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode)
     const baseline = baselineById.get(t.id)
     const variance = baseline ? taskScheduleVariance(t, baseline) : null
     const curEnd = t.end_date ?? ''
@@ -332,12 +333,12 @@ ${JSON.stringify(buildTaskAttributeCatalog(tasks, customFields))}
 
 ## Core Tracking Logic — Time-Based Progress
 
-This system uses **time-based progress tracking**, NOT manual percent-done entry. Key concepts:
+Follow the selected project progress mode.
 
 ${progressMode === 'manual'
   ? 'Users report actual completion from 0 to 100. The status date is the reporting cut-off. Passing a planned finish date does not mark work complete. Summary and project progress are duration-weighted.'
-  : `1. **Status date** is the "as-of" cut line. Everything to the left of the status date on the Gantt chart represents the completed portion.
-2. **%done is auto-calculated**: For each task, %done = (status_date − start_date) / (end_date − start_date) × 100, capped at 0–100. Users do NOT manually set percent_done. The %done column shown above is this calculated value.
+  : `1. **Status date** determines completion. A task or milestone finishing on or before the cutoff is complete. The cutoff includes ${isMinute ? 'the selected hour exactly' : 'the entire selected day'}. Ignore stale board labels and manual percentages.
+2. **%done is auto-calculated**: Future tasks are 0%. For a task spanning the cutoff, %done = (status_date − start_date) / (end_date − start_date) × 100, rounded and capped at 99% until it finishes. Users do NOT manually set percent_done. The %done column shown above is this calculated value.
 3. **How progress is tracked at a status date check**:
    - If a task's end_date ≤ status_date → the task is 100% complete.
    - If a task should be complete but is NOT finished in reality, the project manager extends its end_date (and duration) to reflect the remaining work. For example: a task was supposed to end on 03-15, but at status date 03-15 it's found to still need 3 more days → end_date is pushed to 03-18, duration increases by 3. This is recorded in the current version snapshot.

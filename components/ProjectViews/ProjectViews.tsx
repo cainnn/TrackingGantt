@@ -1,8 +1,7 @@
 'use client'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { ProgressMode, Task, PlanBaseline } from '@/types'
-import { assignedNames, leafTasks, type Resource, type WorkspaceData } from '@/lib/projectWorkspace'
-import { computeTaskProgress } from '@/lib/projectProgress'
+import { assignedNames, leafTasks, workspaceProgress, type Resource, type WorkspaceData } from '@/lib/projectWorkspace'
 import Board from './BoardView'
 import Calendar from './CalendarView'
 import Dashboard from './ProjectDashboard'
@@ -40,7 +39,7 @@ export default function ProjectViews({ resourceTab,setResourceTab,onMembershipCh
   const selected = tasks.find(t => t.id === editing)
   const disabled = readOnly || busy
   const resources = names.map(name => workspace.resources.find(r => r.name === name) ?? { name, hoursPerDay: 8 })
-  const pct = (t: Task) => computeTaskProgress(t, statusDate,progressMode)
+  const pct = (t: Task) => workspaceProgress(t, workspace.taskMeta, statusDate,progressMode)
   return <div className={'project-multi-view'+(view==='people'?' people-surface':view==='list'?' list-surface':'')}>
     {view!=='people'&&view!=='list'&&<div className="view-filterbar"><span>{filtered.length} 项任务 · 状态日期 {statusDate?.slice(0,16).replace('T',' ') || '未设置'}</span>{filter}</div>}
     {historical && <div className="view-note">历史视图使用快照任务及状态日期；未记录的看板流程、人员容量和工时不套用当前值。</div>}

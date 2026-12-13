@@ -42,7 +42,7 @@ import { waitingForPredecessors } from '@/lib/statusScheduling'
 import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom } from '@/lib/workspaceFilters'
 import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
-import { computeProjectProgressPercent } from '@/lib/projectProgress'
+import { computeProjectProgressPercent, progressDate } from '@/lib/projectProgress'
 import { DEFAULT_TASK_NAME_WIDTH, taskGridWidth, DEFAULT_VISIBLE_COLS, OPTIONAL_COL_META, DEFAULT_INDICATORS, type OptionalCol, type IndicatorsConfig } from '@/components/GanttChart/GanttChart'
 
 const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
@@ -89,7 +89,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [discardSignal, setDiscardSignal] = useState(0)
   const [loadedBaseline, setLoadedBaseline] = useState<(SaveBaseline & { projectId: string }) | null>(null)
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
-  const progressStatusDate = previewStatusDate ?? effectiveStatusDate
+  const isMinute = isHourlyProject(currentProject?.time_granularity)
+  const progressStatusDate = progressDate(previewStatusDate ?? effectiveStatusDate, isMinute)
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
   const projectProgressPct = useMemo(() => viewSnapshot?.statusReview?.progress ??
     computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode), [viewSnapshot, displayedTasks, progressStatusDate, progressMode])
@@ -119,12 +120,21 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
   const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
   const [filters, setFilters] = useState(emptyFilters)
-  // 项目精度（创建时固定）
-  const isMinute = isHourlyProject(currentProject?.time_granularity)
   const viewWorkspace = useMemo(() => {
-    if (viewSnapshot) return { ...emptyWorkspace(), ...viewSnapshot.statusReview?.workspace }
+    if (viewSnapshot) {
+      const review = viewSnapshot.statusReview
+      const snapshot = { ...emptyWorkspace(), ...review?.workspace }
+      if (review) {
+        const taskMeta = { ...snapshot.taskMeta }
+        for (const record of review.records) {
+          taskMeta[record.taskId] = { ...taskMeta[record.taskId], stage: record.stage, frozenPercent: record.percent }
+        }
+        snapshot.taskMeta = taskMeta
+      }
+      return snapshot
+    }
     if (progressMode !== 'auto' || !progressStatusDate) return workspace.data
-    const blocked = waitingForPredecessors(displayedTasks, dependencies, progressStatusDate, isMinute, workspace.data.taskMeta)
+    const blocked = waitingForPredecessors(displayedTasks, dependencies, progressStatusDate, isMinute)
     if (!blocked.size) return workspace.data
     const taskMeta = { ...workspace.data.taskMeta }
     for (const [id, waitingFor] of blocked) taskMeta[id] = { ...taskMeta[id], stage: 'open', waitingFor }
@@ -486,7 +496,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         key={`${projectId}-${baselineRevision}`}
         progressHost={progressHost}
         initialBaseline={loadedBaseline}
-        displayStatusDate={progressStatusDate}
+        displayStatusDate={previewStatusDate ?? effectiveStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
         filterControls={workspaceView==='gantt'?filterControls:null}
         secondaryView={workspaceView!=='gantt'}

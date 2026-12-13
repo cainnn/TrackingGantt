@@ -1,9 +1,8 @@
 'use client'
 import { useMemo, useState } from 'react'
 import type { ProgressMode, Task } from '@/types'
-import { assignedNames, boardStage, TASK_PRIORITIES, type TaskPriority, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
+import { acceptsStage, assignedNames, boardStage, finishedStage, workspaceProgress, TASK_PRIORITIES, type TaskPriority, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
 import { LIST_STAGES } from '@/lib/projectTaskList'
-import { computeTaskProgress } from '@/lib/projectProgress'
 import type { WorkspacePatch } from '@/lib/client/useWorkspace'
 import type { TaskTarget } from '@/lib/client/useCreateProjectTask'
 import { useAppSelector } from '@/store/hooks'
@@ -14,6 +13,8 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
   members: { id: string; username: string }[]; names: string[]
 }) {
   const [group, setGroup] = useState('stage'), [limit, setLimit] = useState(50)
+  const [dragged, setDragged] = useState<Task | null>(null)
+  const dated = group === 'stage' && progressMode === 'auto' && !!statusDate
   const [adding,setAdding] = useState<string|null>(null)
   const baseline = useAppSelector(s=>s.draft.baseline)
   const saved = useMemo(()=>new Set(baseline?.tasks.map(t=>t.id)),[baseline])
@@ -23,6 +24,7 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
   const move = (task: Task, source: string, destination: string) => {
     if (disabled || blocked(task) || !saved.has(task.id) || source === destination) return
     if (group === 'stage') {
+      if (!acceptsStage(task, destination as BoardStage, statusDate, progressMode)) return
       void onSave({ action: 'task', taskId: task.id, patch: { stage: destination as BoardStage } })
       return
     }
@@ -44,11 +46,13 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
   return <section className="view-panel" aria-label="任务看板"><div className="view-heading"><h2>任务看板</h2>
     <select aria-label="看板分组" value={group} onChange={e => { setGroup(e.target.value); setAdding(null); setLimit(50) }}>
       <option value="stage">按流程状态</option><option value="priority">按优先级</option><option value="assignee">按分配人员</option>
-    </select></div><div className="board-columns">{groups.map(([key, label]) => {
+    </select>{dated && !disabled && <small>完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。</small>}</div><div className="board-columns">{groups.map(([key, label]) => {
       const rows = tasks.filter(t => group === 'stage' ? boardStage(t, workspace.taskMeta, statusDate,progressMode) === key
         : group === 'priority' ? (workspace.taskMeta[t.id]?.priority ?? t.initialPriority ?? 'normal') === key
         : key ? people(t).includes(key) : !people(t).length)
-      const canDrop = !disabled && (group !== 'assignee' || !key || members.some(m => m.username === key))
+      const available = !disabled && (group !== 'assignee' || !key || members.some(m => m.username === key))
+      const canDrop = available && (!dated || !dragged || acceptsStage(dragged, key as BoardStage, statusDate, progressMode))
+      const canAdd = available && (!dated || !finishedStage(key as BoardStage))
       return <section key={key} className="board-column" onDragOver={e => { if (canDrop) e.preventDefault() }}
         onDrop={e => {
           if (!canDrop) return
@@ -56,17 +60,17 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
           const task = tasks.find(t => t.id === e.dataTransfer.getData('text/task-id'))
           if (task) move(task, e.dataTransfer.getData('text/source-group'), key)
         }}>
-        <h3>{label}<span>{rows.length}</span>{canDrop&&<button aria-label={'在'+label+'中添加任务'} onClick={()=>setAdding(key)}>＋</button>}</h3>
+        <h3>{label}<span>{rows.length}</span>{canAdd&&<button aria-label={'在'+label+'中添加任务'} onClick={()=>setAdding(key)}>＋</button>}</h3>
         {adding===key&&<CreateViewTask label={label+' · 任务名称'} disabled={disabled} onCancel={()=>setAdding(null)}
           onCreate={name=>create(name,group==='stage'?{stage:key as BoardStage}:group==='priority'?{priority:key as TaskPriority}:{assignee:key})}/>}{rows.slice(0,limit).map(t => <article className="board-task" style={{borderInlineStart:'4px solid '+(workspace.taskMeta[t.id]?.color || '#52bfca')}} draggable={!disabled && saved.has(t.id) && !blocked(t)}
-          onDragStart={e => { e.dataTransfer.setData('text/task-id', t.id); e.dataTransfer.setData('text/source-group', key) }} key={t.id}>
+          onDragEnd={() => setDragged(null)} onDragStart={e => { setDragged(t); e.dataTransfer.setData('text/task-id', t.id); e.dataTransfer.setData('text/source-group', key) }} key={t.id}>
           <button className="board-task-title" onClick={() => onTask(t.id)}>{t.name}</button>
           <small>{t.start_date?.slice(0,10) || '待排期'} → {t.end_date?.slice(0,10) || '待排期'}</small>
           {workspace.taskMeta[t.id]?.waitingFor && <small className="board-waiting">等待前置「{workspace.taskMeta[t.id].waitingFor!.join('、')}」</small>}
-          <div className="board-task-progress"><i style={{width:(workspace.taskMeta[t.id]?.waitingFor ? 0 : computeTaskProgress(t,statusDate,progressMode))+'%'}} /></div>
+          <div className="board-task-progress"><i style={{width:workspaceProgress(t,workspace.taskMeta,statusDate,progressMode)+'%'}} /></div>
           <div className="board-task-footer"><button disabled={disabled||!saved.has(t.id)} title={'分配人员 · '+t.name} onClick={e => onAllocate(t,e.currentTarget)}>分配 · {people(t).join('、') || '未分配'}</button>
             <select aria-label={t.name+'看板分组'} disabled={disabled||!saved.has(t.id)||blocked(t)} value={key} onChange={e => move(t,key,e.target.value)}>
-              {groups.map(([k,l]) => <option value={k} key={k} disabled={group==='assignee'&&!!k&&!members.some(m=>m.username===k)}>{l}</option>)}</select>
+              {groups.map(([k,l]) => <option value={k} key={k} disabled={dated ? !acceptsStage(t,k as BoardStage,statusDate,progressMode) : group==='assignee'&&!!k&&!members.some(m=>m.username===k)}>{l}</option>)}</select>
           </div></article>)}
         {rows.length > limit && <button onClick={() => setLimit(n=>n+50)}>再显示 50 项</button>}
       </section>

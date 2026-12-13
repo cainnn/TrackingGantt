@@ -1,6 +1,6 @@
 'use client'
 
-import { computeTaskProgress, computeSummaryProgressMap, validReportedPercent } from '@/lib/projectProgress'
+import { computeTaskProgress, computeSummaryProgressMap, progressDate, validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject } from '../../lib/projectPrecision'
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
@@ -67,6 +67,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'note' | 'history' | 'custom'
   const [tab, setTab] = useState<TabKey>(attributesOnly?'custom':initialTab)
 
+  const progressAt = progressDate(currentProject?.status_date, isMinute)
   const manualProgress = currentProject?.progress_mode === 'manual'
   const [reported, setReported] = useState('')
   const [name,        setName]        = useState('')
@@ -779,8 +780,8 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                     onChange={e => { setReported(e.target.value); setFormError('') }}
                     className="mt-1 block w-full rounded border border-gray-300 px-3 py-1.5 text-sm"/> :
                   <span className="block mt-1">{isSummary
-                    ? computeSummaryProgressMap(allTasks, currentProject?.status_date, currentProject?.progress_mode).get(task.id) ?? 0
-                    : computeTaskProgress({ ...task, start_date: startDate, end_date: endDate }, currentProject?.status_date)}%
+                    ? computeSummaryProgressMap(allTasks, progressAt, currentProject?.progress_mode).get(task.id) ?? 0
+                    : computeTaskProgress({ ...task, start_date: startDate, end_date: endDate }, progressAt, currentProject?.progress_mode)}%
                     · {isSummary ? '按子任务工期加权' : '按状态日期自动计算'}</span>}
               </label>
               <div>

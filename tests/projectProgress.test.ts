@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { validReportedPercent, computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress } from '../lib/projectProgress'
+import { progressDate, validReportedPercent, computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress } from '../lib/projectProgress'
 import type { Task } from '../types'
 
 function task(partial: Partial<Task> & Pick<Task, 'id'>): Task {
@@ -148,4 +148,18 @@ test('a long automatic task with one hour remaining is still incomplete', () => 
   const t = task({ id: 'long', start_date: '2026-12-01T00:00:00', end_date: '2026-12-20T00:00:00' })
   assert.equal(computeTaskProgress(t, '2026-12-19T23:00:00'), 99)
   assert.equal(computeTaskProgress(t, '2026-12-20T00:00:00'), 100)
+})
+
+test('day cutoffs include same-day finishes while hourly cutoffs preserve midnight and the exact hour', () => {
+  const t = task({ id: 't', end_date: '2026-06-02T12:00:00', duration: 2160, percent_done: 33 })
+  const date = '2026-06-02T00:00:00'
+  assert.equal(computeTaskProgress(t, progressDate(date, false)), 100)
+  assert.equal(computeProjectProgressPercent([t], progressDate(date, false)), 100)
+  assert.equal(computeTaskProgress(t, progressDate(date, true)), 67)
+  assert.equal(computeTaskProgress(t, progressDate('2026-06-02T11:00:00', true)), 97)
+  assert.equal(computeTaskProgress(t, progressDate(t.end_date, true)), 100)
+  assert.equal(computeTaskProgress(t, progressDate(date, false), 'manual'), 33)
+  assert.equal(computeTaskProgress({ ...t, start_date: null }, progressDate(date, false)), 100)
+  assert.equal(computeTaskProgress(t, null), 33)
+  assert.equal(computeTaskProgress(task({ id: 'future' }), progressDate(date, false)), 50)
 })

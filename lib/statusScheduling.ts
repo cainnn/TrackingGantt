@@ -2,7 +2,7 @@ import type { Dependency, ProgressMode, Task } from '../types'
 import { MIN_PER_DAY, MIN_PER_HOUR, toDateTimeStr } from './clientTime'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
 import type { StatusCheck, StatusSource } from './statusVersion'
-import type { TaskMeta } from './projectWorkspace'
+import { progressDate, progressWindow } from './projectProgress'
 
 export class StatusInputError extends Error {}
 
@@ -37,15 +37,12 @@ export interface StatusDriver {
 }
 
 function reviewMinute(date: string, hourly: boolean) {
-  const minute = scheduleMinute(date)
-  if (minute == null || hourly) return minute
-  return Math.floor(minute / MIN_PER_DAY) * MIN_PER_DAY + MIN_PER_DAY - 1
+  return progressWindow(progressDate(date, hourly))?.through ?? null
 }
 
 /** Only active finish-to-start links impose this gate. Use the whole project,
  * never the board's filtered rows. Include descendants of stale overlaps. */
-export function waitingForPredecessors(tasks: Task[], dependencies: Dependency[], statusDate: string | null,
-  hourly: boolean, meta: Record<string, TaskMeta>) {
+export function waitingForPredecessors(tasks: Task[], dependencies: Dependency[], statusDate: string | null, hourly: boolean) {
   const blocked = new Map<string, string[]>()
   const cutoff = statusDate && reviewMinute(statusDate, hourly)
   if (typeof cutoff !== 'number') return blocked
@@ -70,9 +67,8 @@ export function waitingForPredecessors(tasks: Task[], dependencies: Dependency[]
   // even if the summary's own dates have not been refreshed yet.
   for (const t of active) {
     if (!t.parent_id || parents.has(t.id)) continue
-    const stage = meta[t.id]?.stage
     const end = scheduleMinute(t.end_date)
-    if (end == null || end > cutoff || stage === 'open' || stage === 'in_progress') markIncomplete(t)
+    if (end == null || end > cutoff) markIncomplete(t)
   }
   for (const dep of dependencies) {
     if (dep.active === false || (dep.type ?? 2) !== 2) continue
@@ -80,8 +76,7 @@ export function waitingForPredecessors(tasks: Task[], dependencies: Dependency[]
     if (!from || !to || parents.has(to.id) || from.id === to.id || isParent(from.id, to, byId)) continue
     const lag = dep.lag ?? 0
     const end = scheduleMinute(from.end_date)
-    const stage = parents.has(from.id) ? undefined : meta[from.id]?.stage
-    if (end == null || end + lag > cutoff || (lag >= 0 && (stage === 'open' || stage === 'in_progress'))) {
+    if (end == null || end + lag > cutoff) {
       block(from, to)
     } else if (lag >= 0) {
       if (!next.has(from.id)) next.set(from.id, [])
@@ -182,9 +177,10 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
       if (end >= start) Object.assign(task, { start_date: stamp(start), end_date: stamp(end), duration: end - start })
     }
     const check = checks.get(task.id)
-    const stage = source.stages[task.id]
-    const completed = check?.completed ?? (stage === 'done' || stage === 'closed' || (!auto && task.percent_done === 100))
     const start = scheduleMinute(task.start_date), end = scheduleMinute(task.end_date)
+    const stage = source.stages[task.id]
+    const completed = check?.completed ?? (auto ? end != null && end <= cutoff :
+      stage === 'done' || stage === 'closed' || task.percent_done === 100)
     const begin: Bound = { at: -Infinity, names: [], tentative: false }
     const finish: Bound = { at: -Infinity, names: [], tentative: false }
     for (const d of incoming.get(task.id) ?? []) {

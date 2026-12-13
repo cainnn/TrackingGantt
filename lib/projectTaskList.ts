@@ -1,7 +1,6 @@
 import type { ProgressMode, Task, TaskCustomField } from '../types'
 import { CUSTOM_FIELD_TYPES, taskCustomFields } from './taskCustomFields'
-import { assignedNames, boardStage, BOARD_STAGES, type TaskMeta } from './projectWorkspace'
-import { computeTaskProgress } from './projectProgress'
+import { assignedNames, boardStage, workspaceProgress, BOARD_STAGES, type TaskMeta } from './projectWorkspace'
 import { resourceCost, type ResourceDirectory } from './teamWorkspace'
 
 export const LIST_STAGES = { ...BOARD_STAGES, open: '打开' }
@@ -24,7 +23,7 @@ export function groupListTasks(tasks: Task[], meta: Record<string, TaskMeta>, da
     let order = a.order_index - b.order_index
     if (sort === 'name') order = a.name.localeCompare(b.name,'zh-CN')
     if (sort === 'end') order = (a.end_date || '9999').localeCompare(b.end_date || '9999')
-    if (sort === 'progress') order = computeTaskProgress(b,date,mode) - computeTaskProgress(a,date,mode)
+    if (sort === 'progress') order = workspaceProgress(b,meta,date,mode) - workspaceProgress(a,meta,date,mode)
     return reverse ? -order : order
   })
   for (const task of sorted) {

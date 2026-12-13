@@ -1,6 +1,5 @@
 import type { ProgressMode, Task } from '../types'
-import { assignedNames, boardStage, type TaskMeta } from './projectWorkspace'
-import { computeTaskProgress } from './projectProgress'
+import { assignedNames, boardStage, workspaceProgress, type TaskMeta } from './projectWorkspace'
 export interface WorkspaceFilters {
   assignee: string
   stage: string
@@ -18,7 +17,7 @@ export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, m
   }
   if (filters.stage && boardStage(task, meta, statusDate, mode) !== filters.stage) return false
   if (filters.type !== 'all' && task.is_milestone !== (filters.type === 'milestone')) return false
-  const p = computeTaskProgress(task, statusDate, mode)
+  const p = workspaceProgress(task, meta, statusDate, mode)
   return filters.progress === 'all' || (filters.progress === 'completed' ? p >= 100 : filters.progress === 'started' ? p > 0 && p < 100 : p <= 0)
 }
 export const TIMELINE_ZOOM = [3, 7, 14, 28, 56, 240, 720, 1440] as const

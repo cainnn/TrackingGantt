@@ -2,10 +2,9 @@
 import { isHourlyProject } from '../../lib/projectPrecision'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import type { ProgressMode, Task } from '@/types'
-import { boardStage, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
+import { acceptsStage, boardStage, finishedStage, workspaceProgress, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
 import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, groupListTasks, listAttributeColumns, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
 import { formatCustomValue } from '@/lib/taskCustomFields'
-import { computeTaskProgress } from '@/lib/projectProgress'
 import { useCreateProjectTask } from '@/lib/client/useCreateProjectTask'
 import { exportWorkspaceTable } from '@/lib/client/exportWorkspaceTable'
 import { useResourceDirectory } from '@/lib/client/useResourceDirectory'
@@ -83,7 +82,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
     if (key==='end') return day(t.end_date)
     if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate,progressMode)]
     if (key==='budget') return budgets ? (budgets.get(t.id)??0)/100 : '—'
-    if (key==='progress') return (workspace.taskMeta[t.id]?.waitingFor ? 0 : computeTaskProgress(t,statusDate,progressMode))+'%'
+    if (key==='progress') return workspaceProgress(t,workspace.taskMeta,statusDate,progressMode)+'%'
     const field=attributes.byKey.get(key)?.byTask.get(t.id)
     return field ? formatCustomValue(t.custom_values?.[field.id],field) : ''
   }
@@ -106,10 +105,10 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
     if (key==='stage') {
       const stage=boardStage(t,workspace.taskMeta,statusDate,progressMode)
       const waiting = workspace.taskMeta[t.id]?.waitingFor
-      return <label className={'list-stage stage-'+(waiting ? 'waiting' : stage)} title={waiting ? '等待前置「'+waiting.join('、')+'」' : undefined}><span aria-hidden="true">●</span>{waiting ? '等待前置' : LIST_STAGES[stage]}
+      return <label className={'list-stage stage-'+(waiting ? 'waiting' : stage)} title={waiting ? '等待前置「'+waiting.join('、')+'」' : progressMode==='auto' && statusDate && t.end_date ? '完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。' : undefined}><span aria-hidden="true">●</span>{waiting ? '等待前置' : LIST_STAGES[stage]}
         <select aria-label={t.name+'的流程状态'} disabled={!canChange||!!waiting} value={stage}
           onChange={e=>void onSave({action:'task',taskId:t.id,patch:{stage:e.target.value as BoardStage}})}>
-          {Object.entries(LIST_STAGES).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+          {Object.entries(LIST_STAGES).map(([id,label])=><option key={id} value={id} disabled={!acceptsStage(t,id as BoardStage,statusDate,progressMode)}>{label}</option>)}</select></label>
     }
     if (key==='assigned') return <button className="list-assigned" title={'分配人员 · '+t.name} disabled={!canChange}
       onClick={e=>onAllocate(t,e.currentTarget)}>{value(t,key)}</button>
@@ -156,7 +155,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
         return <Fragment key={g.key}>{layout.grouped && <tr className="list-group"><th scope="row">
           <button aria-expanded={!hidden} aria-label={(hidden?'展开':'收起')+g.label} onClick={()=>setCollapsed(prev=>{const next=new Set(prev);if(hidden)next.delete(g.key);else next.add(g.key);return next})}>{hidden?'▸':'▾'}</button>
           <span className={layout.group==='stage'?'list-stage stage-'+g.key:'list-group-name'}>{layout.group==='stage'?'● ':''}{g.label}</span> <small>{g.tasks.length}</small>
-          {!disabled && layout.group!=='assigned' && (layout.group!=='stage' || !shared) && <button aria-label={'在'+g.label+'中添加任务'} onClick={()=>beginAdd(layout.group==='stage'?{stage:g.key as BoardStage}:{milestone:g.key==='milestone'})}>＋</button>}
+          {!disabled && layout.group!=='assigned' && (layout.group!=='stage' || (!shared && !(progressMode==='auto' && statusDate && finishedStage(g.key as BoardStage)))) && <button aria-label={'在'+g.label+'中添加任务'} onClick={()=>beginAdd(layout.group==='stage'?{stage:g.key as BoardStage}:{milestone:g.key==='milestone'})}>＋</button>}
         </th>{columns.map(c=><td key={c.key} data-column={c.key}>{c.key==='budget'&&amount(g.tasks)}</td>)}<td/></tr>}
           {shown.map(t=><tr key={t.id} data-list-task={t.id} className={selected.includes(t.id)?'list-selected':''} onClick={()=>dispatch(setSelectedIds([t.id]))}>
             <td><button className="list-task-name" onClick={()=>onTask(t.id)}><i className={t.is_milestone?'list-milestone-icon':'list-task-icon'} aria-hidden="true"/>{t.name}</button></td>
