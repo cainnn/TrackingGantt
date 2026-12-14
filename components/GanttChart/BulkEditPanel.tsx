@@ -1,4 +1,5 @@
 'use client'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { isHourlyProject } from '../../lib/projectPrecision'
 import { useMemo, useState } from 'react'
@@ -9,6 +10,7 @@ import { buildBulkEdit, selectedTreeIds } from '@/lib/clientBulkEdit'
 import { toDateTimeStr } from '@/lib/clientTime'
 
 export default function BulkEditPanel({ onClose }: { onClose: () => void }) {
+  const scheduleOptions = useScheduleOptions()
   const dispatch = useAppDispatch()
   const { tasks, dependencies, selectedIds } = useAppSelector(s => s.tasks)
   const project = useAppSelector(s => s.project.currentProject)
@@ -25,7 +27,7 @@ export default function BulkEditPanel({ onClose }: { onClose: () => void }) {
       const updates = buildBulkEdit(tasks, dependencies, selectedIds, {
         ...(schedule !== 'keep' ? { autoSchedule: schedule === 'auto' } : {}),
         shiftMinutes: Number(shift) * (isMinute ? 60 : 1440),
-      }, isMinute, anchor)
+      }, isMinute, anchor, undefined, scheduleOptions)
       dispatch(labelDraftStep({ label: '批量修改任务', directTaskIds: [...selectedTreeIds(tasks, selectedIds)] }))
       dispatch(updateTasks(updates))
       dispatch(markDirty(updates.map(t => t.id)))

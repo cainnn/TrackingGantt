@@ -1,4 +1,8 @@
 'use client'
+import { moveToWork } from '@/lib/effort'
+import { DURATION_STEPS } from '@/lib/projectSettings'
+import { durationValue, parseWorkDuration, spanForWork } from '@/lib/workCalendar'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { computeTaskProgress, computeSummaryProgressMap, progressDate, validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject } from '../../lib/projectPrecision'
@@ -62,6 +66,7 @@ function Toggle({label,checked,onChange}:{label:string;checked:boolean;onChange:
 }
 
 export default function EditTaskModal({ taskId, projectId, focusFields, fieldRequest, onFieldsSaved, onClose }: Props) {
+  const scheduleOptions = useScheduleOptions()
   const dispatch = useAppDispatch()
   const allTasks = useAppSelector(s => s.tasks.tasks)
   const task = allTasks.find(t => t.id === taskId)
@@ -81,7 +86,12 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   const durMul = isMinute ? 60 : 1440      // 用户输入 → 存储分钟数的乘数
   const lagMul = isMinute ? 60 : 1440      // 用户输入 → 存储分钟数的乘数
   const lagLabel = isMinute ? '小时' : '天'
-  const durLabel = isMinute ? '工期（小时）' : '工期（天）'
+  const activeSettings = scheduleOptions.settings
+  const scheduleEnabled = activeSettings?.autoSchedule !== false
+  const durUnit = activeSettings ? DURATION_STEPS[activeSettings.durationStep] : isMinute ? '小时' : '天'
+  const durLabel = '工期（' + durUnit + '）'
+  const durationText = useCallback((t: Pick<Task, 'start_date' | 'end_date' | 'duration'>) =>
+    activeSettings ? durationValue(t, activeSettings) : t.duration == null ? '' : String(t.duration / durMul), [activeSettings, durMul])
 
 
   type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'history' | ActivityKind
@@ -217,7 +227,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     setPendingCustomFields(fieldRequest?.mode==='add' && existing.length<100 ? [...existing,emptyTaskField()] : undefined)
     if (focusFields || fieldRequest) setFieldFocus(reuse?.id ?? (fieldRequest?.mode==='values' && fieldRequest.field?.id || 'first'))
     // 工期：DB 总是分钟；天级 UI 展示为天数
-    setDurationIn(task.duration != null ? String(task.duration / durMul) : '')
+    setDurationIn(durationText(task))
     setConstraintType(task.constraint_type ?? 'asap')
     setConstraintDate((task.constraint_date ?? '').slice(0, dtSlice))
     setDeadline((task.deadline ?? '').slice(0, dtSlice))
@@ -234,7 +244,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     }
     setLagEdits(lags)
     setActiveEdits(acts)
-  }, [taskId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [durationText, taskId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fmtDateStr = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
@@ -267,13 +277,15 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     depList: Dependency[] = deps,
   ): Task => {
     const updated = { ...target, auto_schedule: autoSchedule }
-    if (!autoSchedule) return updated
+    if (!autoSchedule || !scheduleEnabled) return updated
     if (depList.some(d => d.active !== false && d.to_task_id === target.id)) return updated
     if (!target.start_date || !target.end_date) return updated
     if (hasPastStartDate(target.start_date)) return updated
     const ct = target.constraint_type
     if (ct && ct !== 'asap' && ct !== 'none') return updated
     const anchor = autoAnchorForTask(target, taskList)
+    const span = moveToWork(target, anchor, scheduleOptions)
+    if (span) return { ...updated, ...span }
     const dur = target.duration ?? Math.max(0, Math.round((new Date(target.end_date).getTime() - new Date(target.start_date).getTime()) / 60_000))
     return {
       ...updated,
@@ -281,7 +293,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
       end_date: normalizeAnchor(addMinutesStr(anchor, dur)),
       duration: dur,
     }
-  }, [allTasks, deps, autoAnchorForTask, normalizeAnchor])
+  }, [scheduleEnabled, scheduleOptions, allTasks, deps, autoAnchorForTask, normalizeAnchor])
 
   // ── 本地依赖变更后跑级联 ─────────────────────────────────────────────
   const recascadeAndUpdate = useCallback((nextDeps: Dependency[], nextTasks?: Task[]) => {
@@ -307,7 +319,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
       baseTasks = baseTasks.map(t => byId.get(t.id) ?? t)
       allChanged.push(...anchored)
     }
-    const cascaded = runFullCascade(baseTasks, nextDeps, { isMinute })
+    const cascaded = runFullCascade(baseTasks, nextDeps, scheduleOptions)
     if (cascaded.length > 0) {
       const cById = new Map(cascaded.map(t => [t.id, t]))
       baseTasks = baseTasks.map(t => cById.get(t.id) ?? t)
@@ -326,10 +338,10 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
       if (me) {
         setStartDate((me.start_date ?? '').slice(0, dtSlice))
         setEndDate((me.end_date ?? '').slice(0, dtSlice))
-        setDurationIn(me.duration != null ? String(me.duration / durMul) : '')
+        setDurationIn(durationText(me))
       }
     }
-  }, [dispatch, allTasks, deps, taskId, dtSlice, durMul, buildAutoScheduleTask, isMinute])
+  }, [scheduleOptions, durationText, dispatch, allTasks, deps, taskId, dtSlice, durMul, buildAutoScheduleTask, isMinute])
 
   // ── Add predecessor ──────────────────────────────────────────────────
   const handleAddPredecessor = useCallback((fromTaskId: string) => {
@@ -348,7 +360,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
       setLagEdits(prev => ({ ...prev, [newDep.id]: 0 }))
       // 添加依赖时本任务自动切换为自动排程
       let nextTasks = allTasks
-      if (task && task.auto_schedule === false) {
+      if (scheduleEnabled && task && task.auto_schedule === false) {
         const updatedTo = { ...task, auto_schedule: true }
         dispatch(updateTasks([updatedTo]))
         dispatch(markDirty([taskId]))
@@ -358,10 +370,10 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     } finally {
       setAddingPred(false)
     }
-  }, [addingPred, dispatch, projectId, taskId, deps, task, allTasks, recascadeAndUpdate])
+  }, [scheduleEnabled, addingPred, dispatch, projectId, taskId, deps, task, allTasks, recascadeAndUpdate])
 
   const removeDependencyAndCollapse = useCallback((depId: string) => {
-    const plan = planDependencyRemoval(allTasks, deps, [depId], { isMinute })
+    const plan = planDependencyRemoval(allTasks, deps, [depId], scheduleOptions)
     if (!plan.removedDependencies.length) return
     dispatch(labelDraftStep({ label: '移除任务依赖', directTaskIds: plan.removedDependencies.map(d => d.to_task_id) }))
     dispatch(removeDependency(depId))
@@ -374,10 +386,10 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
       if (me) {
         setStartDate((me.start_date ?? '').slice(0, dtSlice))
         setEndDate((me.end_date ?? '').slice(0, dtSlice))
-        setDurationIn(me.duration != null ? String(me.duration / durMul) : '')
+        setDurationIn(durationText(me))
       }
     }
-  }, [dispatch, allTasks, deps, isMinute, taskId, dtSlice, durMul])
+  }, [scheduleOptions, durationText, dispatch, allTasks, deps, isMinute, taskId, dtSlice, durMul])
 
   // ── Add successor ─────────────────────────────────────────────────
   const handleAddSuccessor = useCallback((toTaskId: string) => {
@@ -395,7 +407,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
       dispatch(addDependency(newDep))
       let nextTasks = allTasks
       const toTask = allTasks.find(t => t.id === toTaskId)
-      if (toTask && toTask.auto_schedule === false) {
+      if (scheduleEnabled && toTask && toTask.auto_schedule === false) {
         const updatedTo = { ...toTask, auto_schedule: true }
         dispatch(updateTasks([updatedTo]))
         dispatch(markDirty([toTaskId]))
@@ -405,7 +417,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     } finally {
       setAddingSucc(false)
     }
-  }, [addingSucc, dispatch, projectId, taskId, deps, allTasks, recascadeAndUpdate])
+  }, [scheduleEnabled, addingSucc, dispatch, projectId, taskId, deps, allTasks, recascadeAndUpdate])
 
   // ── Change dep type ──────────────────────────────────────────────────
   const handleDepTypeChange = useCallback((depId: string, newType: number) => {
@@ -461,13 +473,14 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   if (!task) return null
 
   const durNum = durationIn !== '' ? Number(durationIn) : null
-  // 用户输入按 UI 单位（分钟或天）；存储统一为分钟。
-  const duration = durNum != null && !isNaN(durNum) ? Math.round(durNum * durMul) : task.duration
+  const duration = activeSettings && durationIn !== durationText(task)
+    ? parseWorkDuration(durationIn, activeSettings, isMinute) ?? task.duration
+    : !activeSettings && durNum != null && !isNaN(durNum) ? Math.round(durNum * durMul) : task.duration
 
   // Determine date editability based on dep types
   const activeIncoming = incomingDeps.map(d => ({ ...d, active: activeEdits[d.id] ?? d.active ?? true })).filter(d => d.active)
-  const startReadonly = isSummary || !canEditTaskStart({ ...task, auto_schedule: !manualSchedule }, activeIncoming)
-  const endReadonly = isSummary || !canEditTaskEnd({ ...task, auto_schedule: !manualSchedule }, activeIncoming)
+  const startReadonly = isSummary || !canEditTaskStart({ ...task, auto_schedule: scheduleEnabled && !manualSchedule }, activeIncoming)
+  const endReadonly = isSummary || !canEditTaskEnd({ ...task, auto_schedule: scheduleEnabled && !manualSchedule }, activeIncoming)
 
   const handleDateChange = (field: 'start' | 'end', value: string) => {
     setFormError('')
@@ -482,13 +495,23 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     setStartDate(start)
     setEndDate(end)
     const span = scheduleDurationMinutes(start, end, isMinute)
-    if (span != null && span >= 0) setDurationIn(String(span / durMul))
+    if (span != null && span >= 0) setDurationIn(durationText({ start_date: start, end_date: end, duration: span }))
   }
 
-  // duration 输入单位：天级=天，小时级=分钟；内部统一换算为分钟保存。
+  // Work units are converted to dates before storing the elapsed span.
   const handleDurationChange = (val: string) => {
     setDurationIn(val)
     setFormError('')
+    if (activeSettings && val.trim() !== '') {
+      const work = parseWorkDuration(val, activeSettings, isMinute)
+      if (!work) return
+      const edge = normalizeScheduleDate(endReadonly ? endDate : startDate, isMinute)
+      const span = spanForWork(edge, work, activeSettings.calendar, isMinute, endReadonly)
+      if (!span || span.duration > 2147483647) { setFormError('工期超出允许范围'); return }
+      setStartDate(span.start_date.slice(0, dtSlice))
+      setEndDate(span.end_date.slice(0, dtSlice))
+      return
+    }
     const n = Number(val)
     if (val.trim() !== '' && Number.isSafeInteger(n * durMul) && n >= 0 && Number.isInteger(n)) {
       const totalMins = n * durMul
@@ -519,7 +542,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   const planEdits = !fieldsOnly && (
     name!==task.name || note!==(task.note??'') || isMilestone!==task.is_milestone ||
     startDate!==(task.start_date??'').slice(0,dtSlice) || endDate!==(task.end_date??'').slice(0,dtSlice) ||
-    durationIn!==(task.duration==null?'':String(task.duration/durMul)) || reported!==String(task.percent_done??0) ||
+    durationIn!==durationText(task) || reported!==String(task.percent_done??0) ||
     deadline!==(task.deadline??'').slice(0,dtSlice) || constraintType!==(task.constraint_type??'asap') ||
     constraintDate!==(task.constraint_date??'').slice(0,dtSlice) || manualSchedule!==(task.auto_schedule===false) ||
     rollup!==!!task.rollup || inactive!==!!task.inactive ||
@@ -562,7 +585,17 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     if (manualProgress && !isSummary && (!reported.trim() || !validReportedPercent(Number(reported)))) {
       setTab('general'); setFormError('完成比例须为 0 至 100 的整数'); return
     }
-    if (!isMilestone && durationIn.trim() !== '' && Number(durationIn) !== (task.duration ?? 0) / durMul &&
+    if (activeSettings && !isMilestone && durationIn !== durationText(task) && durationIn !== '') {
+      const work = parseWorkDuration(durationIn, activeSettings, isMinute)
+      const edge = normalizeScheduleDate(endReadonly ? endDate : startDate, isMinute)
+      const trial = edge && work ? spanForWork(edge, work, activeSettings.calendar, isMinute, endReadonly) : null
+      if (!work || (edge && (!trial || trial.duration > 2147483647))) {
+        setTab('general')
+        setFormError(isMinute ? '工期须折合为有效的正整数小时' : '工期须折合为完整工作日')
+        return
+      }
+    }
+    if (!activeSettings && !isMilestone && durationIn.trim() !== '' && Number(durationIn) !== (task.duration ?? 0) / durMul &&
         (!Number.isSafeInteger(Number(durationIn)) || Number(durationIn) < 0)) {
       setFormError(isMinute ? '工期必须是非负整数小时' : '工期必须是非负整数天')
       return
@@ -624,7 +657,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     const nextTasks = allTasks.map(t => t.id === task.id ? updated : t)
     if (depsChanged) recascadeAndUpdate(nextDeps, nextTasks)
     else {
-      const cascadedRaw = runFullCascade(nextTasks, deps, { isMinute })
+      const cascadedRaw = runFullCascade(nextTasks, deps, scheduleOptions)
       const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
       if (cascaded.length > 0) {
         dispatch(updateTasks(cascaded))
@@ -754,9 +787,9 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                 {dateInput('end')}
                 <div className="detail-duration">
                   <label htmlFor="task-duration">{durLabel}</label>
-                  <input id="task-duration" aria-label={durLabel} type="number" min={0} step={1} value={durationIn}
+                  <input id="task-duration" aria-label={durLabel} type="number" min={0} step={activeSettings ? "any" : 1} value={durationIn}
                     disabled={isSummary||isMilestone} onChange={e=>handleDurationChange(e.target.value)}
-                    placeholder={isMinute?'小时数':'天数'} />
+                    placeholder={durUnit+'数'} />
                 </div>
                 {workspace.save && !isSummary && <TaskEstimate taskId={taskId} canUpdate={canCollaborate}/>}
                 <div className="detail-deadline">
@@ -777,8 +810,9 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                     const checked=e.target.checked
                     setIsMilestone(checked)
                     setFormError('')
-                    const schedule=defaultTaskSchedule(startDate,isMinute,checked)
-                    setDurationIn(String((schedule.duration??0)/durMul))
+                    const schedule=defaultTaskSchedule(startDate,isMinute,checked,activeSettings)
+                    setStartDate((schedule.start_date??'').slice(0,dtSlice))
+                    setDurationIn(durationText(schedule))
                     setEndDate((schedule.end_date??'').slice(0,dtSlice))
                   }}/>里程碑</label>}
                 <span>{manualSchedule?'手动排程':'自动排程'}</span>

@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useState } from 'react'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import type { Task, ProgressMode } from '@/types'
 import { boardStage, TASK_PRIORITIES, type TaskMeta, type TaskPriority } from '@/lib/projectWorkspace'
 import { LIST_STAGES } from '@/lib/projectTaskList'
@@ -33,6 +34,7 @@ type ProgressProps = {
 export function TaskProgressRow({task,statusDate,mode,summary,progress,reported,setReported,canUpdate}:ProgressProps) {
   const {meta,save,busy}=useContext(TaskDetailWorkspace)
   const entry=meta[task.id]
+  const byCount = useScheduleOptions().settings?.progressWeight === 'count'
   const editable=mode==='manual' && !summary
   const blocked=mode==='auto' && entry?.waitingFor?.length
   const percent=blocked ? 0 : Math.max(0,Math.min(100,progress))
@@ -49,7 +51,7 @@ export function TaskProgressRow({task,statusDate,mode,summary,progress,reported,
         {editable ? <label><input aria-label="填报完成比例" type="number" min={0} max={100} step={1}
           value={reported} onChange={e=>setReported(e.target.value)} />%</label> : <strong>{percent}%</strong>}
       </div>
-      <small>{summary ? '按子任务工期加权' : editable ? '手动填报完成比例' : blocked ? '等待前置任务完成' : '按状态日期自动计算'}</small>
+      <small>{summary ? byCount ? '按叶子任务数量平均' : '按子任务工期加权' : editable ? '手动填报完成比例' : blocked ? '等待前置任务完成' : '按状态日期自动计算'}</small>
     </div>
     <span className="detail-stage" data-stage={blocked?'blocked':stage} title={blocked?entry?.waitingFor?.join('、'):undefined}>
       <i/>{blocked?'等待前置':LIST_STAGES[stage]}</span>

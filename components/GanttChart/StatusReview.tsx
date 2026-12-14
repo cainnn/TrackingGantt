@@ -223,7 +223,7 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
           let end = task.end_date
           if (adjusted && (driver || late)) end = tentative ? null : adjusted.end_date
           else if (late) {
-            try { end = forecastFinish(date, Number(entry.remaining), hourly) }
+            try { end = forecastFinish(date, Number(entry.remaining), hourly, plan.projectSettings?.calendar) }
             catch { end = null }
           }
           const stage = manual && !deferred && reportedStage(task.percent_done, stagesForMode(source, mode)[task.id])

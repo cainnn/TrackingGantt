@@ -1,4 +1,5 @@
 'use client'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import { useEffect, useMemo } from 'react'
 import type { Task, Dependency } from '@/types'
 import { getPlanScheduleIssues } from '@/lib/planScheduleValidation'
@@ -8,7 +9,8 @@ export default function ScheduleIssuesPanel({ tasks, dependencies, onClose, onLo
   tasks: Task[]; dependencies: Dependency[]; projectFinish?: string | null; isMinute?: boolean; onRepair?: () => void
   onClose: () => void; onLocate: (id: string) => void; onEdit?: (id: string) => void; onUndo?: () => void
 }) {
-  const issues = useMemo(() => getPlanScheduleIssues(tasks, dependencies, { isMinute, includeManualConflicts: true }), [tasks, dependencies, isMinute])
+  const scheduleOptions = useScheduleOptions()
+  const issues = useMemo(() => getPlanScheduleIssues(tasks, dependencies, { ...scheduleOptions, isMinute, includeManualConflicts: true }), [scheduleOptions, tasks, dependencies, isMinute])
   const analysis = useMemo(() => analyzeSchedule(tasks, dependencies, projectFinish), [tasks, dependencies, projectFinish])
   const errors = issues.filter(i => i.severity === 'error').length
   useEffect(() => {

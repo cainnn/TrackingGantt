@@ -1,4 +1,5 @@
 'use client'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
@@ -217,6 +218,7 @@ export default function GanttToolbar({
   onDiscardChanges,
   onTimelineNavigate, viewControls, remotePlan, impactOpen, onToggleImpact, traceOpen, onToggleTrace, onDrivingPath, onAllPredecessors,
 }: GanttToolbarProps) {
+  const scheduleOptions = useScheduleOptions()
   const dispatch = useAppDispatch()
   const reduxStore = useStore<RootState>()
   const { selectedIds, clipboard, clipboardDeps, tasks, dependencies, dirtyIds, viewSnapshot, diffFilter } = useAppSelector(s => s.tasks)
@@ -618,11 +620,11 @@ export default function GanttToolbar({
   // ── Create task（本地，保存版本时入库）────────────────────────────────
   const handleAddTask = useCallback(() => {
     const anchor = currentProject?.progress_mode === 'manual' ? (isMinute ? getNowYmdHm() : getTodayYmd()) : currentProject?.status_date ?? null
-    const newTask = newRootTask(projectId, tasks, anchor, !!isMinute, 'New Task')
+    const newTask = newRootTask(projectId, tasks, anchor, !!isMinute, 'New Task', activeSettings)
     dispatch(addTasks([newTask]))
     dispatch(markDirty([newTask.id]))
     dispatch(setSelectedIds([newTask.id]))
-  }, [dispatch, projectId, tasks, currentProject, isMinute])
+  }, [activeSettings, dispatch, projectId, tasks, currentProject, isMinute])
 
   // ── Delete（本地）────────────────────────────────────────────────────────
   const handleDeleteTasks = useCallback(() => {
@@ -630,8 +632,8 @@ export default function GanttToolbar({
     const ids = taskBranchIds(tasks, selectedIds)
     if (!ids.size || !confirm(`确定删除 ${ids.size} 个任务（包含所有层级的子任务）？`)) return
     dispatch(labelDraftStep({ label: '删除任务及子任务', directTaskIds: [...ids] }))
-    dispatch(deleteTasks([...ids], { isMinute }))
-  }, [dispatch, selectedIds, hasSelection, tasks, isMinute, readOnly])
+    dispatch(deleteTasks([...ids], scheduleOptions))
+  }, [scheduleOptions, dispatch, selectedIds, hasSelection, tasks, isMinute, readOnly])
 
   const selectedParent = selectedIds.length === 1 && tasks.some(t => !t.is_deleted && t.parent_id === selectedIds[0])
   const handleDeleteParentOnly = useCallback(() => {
@@ -640,8 +642,8 @@ export default function GanttToolbar({
     if (!parent || !tasks.some(t => !t.is_deleted && t.parent_id === parent.id)) return
     if (!confirm(`仅删除父任务「${parent.name}」？全部子任务将保留并提升一层，可整步撤销。`)) return
     dispatch(labelDraftStep({ label: '仅删除父任务，保留子任务', directTaskIds: [parent.id] }))
-    dispatch(deleteTasks([parent.id], { isMinute, includeDescendants: false }))
-  }, [dispatch, selectedIds, tasks, isMinute, readOnly])
+    dispatch(deleteTasks([parent.id], { ...scheduleOptions, includeDescendants: false }))
+  }, [scheduleOptions, dispatch, selectedIds, tasks, isMinute, readOnly])
 
   // ── Promote (升级) ────────────────────────────────────────────────────
   const handlePromote = useCallback(async () => {
@@ -815,13 +817,13 @@ export default function GanttToolbar({
     result.dependenciesToAdd.forEach(d => dispatch(addDependency(d)))
     const updated = new Map(result.tasksToUpdate.map(t => [t.id, t]))
     const nextTasks = [...tasks.map(t => updated.get(t.id) ?? t), ...result.tasksToAdd]
-    const cascaded = runFullCascade(nextTasks, [...dependencies, ...result.dependenciesToAdd], { isMinute })
+    const cascaded = runFullCascade(nextTasks, [...dependencies, ...result.dependenciesToAdd], scheduleOptions)
     if (cascaded.length) dispatch(updateTasks(cascaded))
     dispatch(markDirty([...result.tasksToAdd, ...result.tasksToUpdate, ...cascaded].map(t => t.id)))
     dispatch(setSelectedIds(result.tasksToAdd.map(t => t.id)))
     requestAnimationFrame(() => onFocusTask(result.tasksToAdd[0].id))
     if (result.skippedDependencies?.length) alert(`任务已复制，${result.skippedDependencies.length} 条依赖无法保留：\n${[...new Set(result.skippedDependencies.map(w => w.reason))].join('\n')}`)
-  }, [dispatch, tasks, dependencies, clipboard, clipboardDeps, selectedIds, isMinute, readOnly, onFocusTask])
+  }, [scheduleOptions, dispatch, tasks, dependencies, clipboard, clipboardDeps, selectedIds, isMinute, readOnly, onFocusTask])
 
   // ── Status date: free movement + separate confirm button ────────
   const [statusDateSaving, setStatusDateSaving] = useState(false)
@@ -870,7 +872,7 @@ export default function GanttToolbar({
       rememberPlan(latest)
       setSaveConflict(null)
       setReviewOpen(false)
-      if (findPlanScheduleConflicts(plan.tasks, plan.dependencies).length) setScheduleIssuesOpen(true)
+      if (findPlanScheduleConflicts(plan.tasks, plan.dependencies, plan.projectSettings).length) setScheduleIssuesOpen(true)
       else if (continueSaving) setContinueAfterReview(true)
     } catch (error) {
       setReconcileError(error instanceof Error ? error.message : '无法核对最新后台内容，请重试；当前草稿仍保留。')
@@ -893,7 +895,7 @@ export default function GanttToolbar({
     const sd = toDateTimeStr(currentProject?.status_date ?? null)
     if (readOnly || statusDateSaving || !hasChanges) return
 
-    if (findPlanScheduleConflicts(reduxStore.getState().tasks.tasks, reduxStore.getState().tasks.dependencies).length) {
+    if (findPlanScheduleConflicts(reduxStore.getState().tasks.tasks, reduxStore.getState().tasks.dependencies, reduxStore.getState().project.currentProject?.project_settings).length) {
       setReviewOpen(false); setScheduleIssuesOpen(true); return
     }
     setStatusDateSaving(true)
@@ -958,7 +960,7 @@ export default function GanttToolbar({
         setSaveConflict({ baseline: original, persisted, attempts: [...saveAttempts.current] })
         return
       }
-      const scheduleConflicts = findPlanScheduleConflicts(finalTasks, submittedDeps)
+      const scheduleConflicts = findPlanScheduleConflicts(finalTasks, submittedDeps, submittedSettings)
       if (scheduleConflicts.length) throw new Error(`排期校验未通过，尚未写入本次修改：\n${scheduleConflicts.slice(0, 8).join('\n')}`)
       saveAttempts.current.push(expectedPlan)
 
@@ -1186,18 +1188,18 @@ export default function GanttToolbar({
     dispatch(flushDraftStep())
     const state = reduxStore.getState()
     if (readOnly || state.tasks.viewSnapshot || state.draft.saving || state.draft.pendingScheduleEdit || statusDateSaving) return
-    if (findPlanScheduleConflicts(state.tasks.tasks, state.tasks.dependencies).length) {
+    if (findPlanScheduleConflicts(state.tasks.tasks, state.tasks.dependencies, state.project.currentProject?.project_settings).length) {
       setScheduleIssuesOpen(true); return
     }
     const source = snapshotDraft(state)
-    const proposal = planUnlinkedTaskStarts(source.tasks, source.dependencies, { isMinute })
+    const proposal = planUnlinkedTaskStarts(source.tasks, source.dependencies, scheduleOptions)
     if (proposal.updatedTasks.length) {
       if (!preserveReasons) { setReasons({}); setDependencyReasons({}); setCustomFieldsReason('') }
       setStartAlignment({ source, proposal }); return
     }
     if (preserveReasons) setReviewOpen(true)
     else openReview()
-  }, [dispatch, reduxStore, readOnly, statusDateSaving, isMinute, openReview])
+  }, [scheduleOptions, dispatch, reduxStore, readOnly, statusDateSaving, isMinute, openReview])
 
   useEffect(() => {
     if (!startAlignment && !reviewOpen && !statusDateSaving && !continueAfterReview && !saveConflict) {
@@ -1209,7 +1211,7 @@ export default function GanttToolbar({
     if (!startAlignment || readOnly || reduxStore.getState().draft.saving) return
     const current = snapshotDraft(reduxStore.getState())
     if (!draftsEqual(current, startAlignment.source) || startAlignment.proposal.anchor.slice(0, 10) !== getTodayYmd()) {
-      const proposal = planUnlinkedTaskStarts(current.tasks, current.dependencies, { isMinute })
+      const proposal = planUnlinkedTaskStarts(current.tasks, current.dependencies, scheduleOptions)
       if (proposal.updatedTasks.length) setStartAlignment({ source: current, proposal, error: '草稿或当天日期已变化，已重新计算，请核对新的调整结果。' })
       else { setStartAlignment(null); setContinueAfterReview(true) }
       return
@@ -1219,7 +1221,7 @@ export default function GanttToolbar({
     dispatch(markDirty(startAlignment.proposal.directTaskIds))
     setStartAlignment(null)
     setContinueAfterReview(true)
-  }, [startAlignment, readOnly, reduxStore, isMinute, dispatch])
+  }, [scheduleOptions, startAlignment, readOnly, reduxStore, isMinute, dispatch])
 
   useEffect(() => {
     if (!continueAfterReview || statusDateSaving) return
@@ -1499,8 +1501,8 @@ export default function GanttToolbar({
                   disabled={selectedIds.length !== 1} onClick={onAllPredecessors}>所有前置任务</button>}
                 {onDrivingPath && <button type="button" title="Get Driving Path：追溯驱动选中任务日期的前置链"
                   disabled={selectedIds.length !== 1} onClick={onDrivingPath}>驱动路径</button>}
-                {!readOnly && !viewSnapshot && <button type="button" data-action="repair-schedule" disabled={history.saving || history.uncertain}
-                  title="优先按有效前置依赖修复；没有有效前置的历史开始日期保持不变" onClick={() => setTaskRepairOpen(true)}>修复排程</button>}
+                {!readOnly && !viewSnapshot && <button type="button" data-action="repair-schedule" disabled={history.saving || history.uncertain || activeSettings?.autoSchedule === false}
+                  title={activeSettings?.autoSchedule === false ? '请先在项目设置中开启自动调度' : '优先按有效前置依赖修复；没有有效前置的历史开始日期保持不变'} onClick={() => setTaskRepairOpen(true)}>修复排程</button>}
                 {onToggleImpact && <button type="button" aria-expanded={impactOpen} aria-controls="schedule-impact-panel"
                   onClick={onToggleImpact} title="按顺序查看任务和依赖修改及固定基线偏差">变更跟踪</button>}
               </div>
@@ -1592,7 +1594,7 @@ export default function GanttToolbar({
       {taskRepairOpen && !readOnly && <TaskRepairPanel tasks={getFlatOrder(tasks.filter(task => !task.is_deleted))} onClose={() => setTaskRepairOpen(false)} />}
       {scheduleIssuesOpen && <ScheduleIssuesPanel tasks={viewSnapshot?.tasks ?? tasks} dependencies={viewSnapshot?.dependencies ?? dependencies} projectFinish={viewSnapshot ? null : currentProject?.end_date}
         isMinute={isMinute}
-        onRepair={!readOnly && !viewSnapshot && !history.saving && !history.uncertain ? () => { setScheduleIssuesOpen(false); setTaskRepairOpen(true) } : undefined}
+        onRepair={activeSettings?.autoSchedule !== false && !readOnly && !viewSnapshot && !history.saving && !history.uncertain ? () => { setScheduleIssuesOpen(false); setTaskRepairOpen(true) } : undefined}
         onClose={() => setScheduleIssuesOpen(false)}
         onLocate={id => { dispatch(setSelectedIds([id])); onExpandAll(); onFocusTask(id); setScheduleIssuesOpen(false) }}
         onEdit={!readOnly && !history.saving ? id => { dispatch(setSelectedIds([id])); setScheduleIssuesOpen(false); setEditModalOpen(true) } : undefined}

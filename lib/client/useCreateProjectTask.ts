@@ -11,11 +11,12 @@ export function useCreateProjectTask(projectId: string, statusDate: string | nul
   const dispatch = useAppDispatch()
   const tasks = useAppSelector(s => s.tasks.tasks)
   const manual = useAppSelector(s => s.project.currentProject?.progress_mode === 'manual')
+  const settings = useAppSelector(s => s.project.currentProject?.project_settings)
   const minute = useAppSelector(s => isHourlyProject(s.project.currentProject?.time_granularity))
   return (name: string, target: TaskTarget = {}) => {
     const reference = manual ? (minute ? getNowYmdHm() : getTodayYmd()) : statusDate
     const anchor = target.date ? target.date + (minute ? 'T09:00:00' : 'T00:00:00') : reference
-    const task = newRootTask(projectId, tasks, anchor, minute, name.trim())
+    const task = newRootTask(projectId, tasks, anchor, minute, name.trim(), settings)
     if (target.stage) {
       task.initialStage = target.stage
       if (manual) task.percent_done = reportedPercent(target.stage, task.percent_done)

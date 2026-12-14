@@ -33,6 +33,7 @@ import { useLivePlan } from '@/lib/client/useLivePlan'
 import Link from 'next/link'
 import WorkspaceShell from '@/components/WorkspaceShell'
 import WorkspaceIcon from '@/components/WorkspaceIcon'
+import { ScheduleContext } from '@/lib/client/useScheduleOptions'
 import ProjectActions from '@/components/ProjectViews/ProjectActions'
 import { useProjectStars } from '@/lib/client/useProjectStars'
 import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttChart/PeopleAllocationPicker'
@@ -170,6 +171,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     for (const [id, waitingFor] of blocked) taskMeta[id] = { ...taskMeta[id], stage: 'open', waitingFor }
     return { ...workspace.data, taskMeta }
   }, [viewSnapshot, workspace.data, progressMode, progressStatusDate, displayedTasks, dependencies, isMinute])
+  const scheduleOptions = useMemo(() => ({ isMinute, settings: activeSettings, workspace: viewWorkspace }),
+    [isMinute, activeSettings, viewWorkspace])
   // ── Gantt UI state ─────────────────────────────────────────────────────
   const [colW,              setColW]              = useState(28)
   const [searchQuery,       setSearchQuery]       = useState('')
@@ -434,6 +437,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     : currentProject?.is_project_manager ? '项目经理' : '项目成员'
 
   return (
+    <ScheduleContext.Provider value={scheduleOptions}>
     <WorkspaceShell projectFullscreen={fullscreen}
       projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:openPeople}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
@@ -691,5 +695,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         canAdd={user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'} onReload={workspace.reload} onClose={()=>setAllocation(null)}
         onSave={(people,virtual,resourceRevision)=>workspace.save({action:'people',taskId:allocation.task.id,people,virtual,resourceRevision})}/>}
     </WorkspaceShell>
+    </ScheduleContext.Provider>
   )
 }

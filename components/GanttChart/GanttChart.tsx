@@ -1,8 +1,12 @@
 'use client'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { layoutTaskLabel, customBarInk } from '@/lib/ganttLabels'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
+import { DURATION_STEPS } from '@/lib/projectSettings'
+import { durationValue } from '@/lib/workCalendar'
+import { moveToWork } from '@/lib/effort'
 import { planScheduleCollapse } from '@/lib/scheduleCollapse'
 import DependencyLagDialog from './DependencyLagDialog'
 import ReactDOM from 'react-dom'
@@ -319,7 +323,12 @@ export default function GanttChart({
   const [reasonPopup, setReasonPopup] = useState<{ x: number; y: number; reason: string; taskName: string } | null>(null)
   const [statusDateDrag, setStatusDateDrag] = useState<{ startX: number; originX: number; dragging: boolean } | null>(null)
   const [previewStatusDate, setPreviewStatusDate] = useState<string | null>(null)
+  const scheduleOptions = useScheduleOptions()
   const activeSettings = viewSnapshot ? viewSnapshot.projectSettings : currentProject?.project_settings
+  const scheduleEnabled = activeSettings?.autoSchedule !== false
+  const durationUnit = activeSettings ? DURATION_STEPS[activeSettings.durationStep] : isMinute ? '小时' : '天'
+  const durationText = useCallback((task: Task) => activeSettings ? durationValue(task, activeSettings)
+    : durationInputValue(task.duration, isMinute), [activeSettings, isMinute])
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const todayMarker = progressMode === 'manual' && !viewSnapshot
   const effectiveChartStatusDate = toDateTimeStr(todayMarker ? statusDate : previewStatusDate ?? statusDate ?? null)
@@ -1293,7 +1302,7 @@ export default function GanttChart({
       }
 
       // auto_schedule 任务根据依赖类型限制拖动方向（无依赖则不限制）
-      if (task.auto_schedule !== false) {
+      if (scheduleEnabled && task.auto_schedule !== false) {
         const incoming = deps.filter(d => d.to_task_id === task.id)
         if (incoming.length > 0) {
           const depType = incoming[0].type ?? 2
@@ -1314,7 +1323,7 @@ export default function GanttChart({
       dragging: false,
     })
     setPreviewMap({ [task.id]: { ...task } })
-  }, [getSvgX, dateToX, summarySet, deps, readOnly])
+  }, [scheduleEnabled, getSvgX, dateToX, summarySet, deps, readOnly])
 
   // ── Row drag handle: mousedown ──────────────────────────────────────────
   const onRowDragStart = useCallback((e: React.MouseEvent, taskId: string) => {
@@ -1395,7 +1404,7 @@ export default function GanttChart({
             const updates = new Map(plan.updates.map(t => [t.id, t]))
             const next = tasks.map(t => updates.get(t.id) ?? t)
             for (const summary of rollupSummaryTasks(next)) updates.set(summary.id, summary)
-            const linked = cascadeDragSuccessors(tasks, deps, Object.fromEntries(updates), [])
+            const linked = cascadeDragSuccessors(tasks, deps, Object.fromEntries(updates), [], scheduleOptions)
             dispatch(labelDraftStep({ label: '拖动任务顺序', directTaskIds: session.taskIds }))
             dispatch(updateTasks(Object.values(linked)))
             dispatch(markDirty(Object.keys(linked)))
@@ -1420,7 +1429,7 @@ export default function GanttChart({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', cancel)
     }
-  }, [!!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll])
+  }, [scheduleOptions, !!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll])
 
   // ── 节流函数：限制setState频率，trailing 确保最后一帧一定生效 ──────────
   const throttleTimer = useRef<NodeJS.Timeout | null>(null)
@@ -1495,7 +1504,7 @@ export default function GanttChart({
           if (!orig) return
 
           if (drag.mode === 'move' && selectedIds.includes(drag.taskId) && selectedIds.length > 1) {
-            const updated = buildBulkEdit(tasks, deps, selectedIds, { shiftMinutes: mins }, subdayDrag, statusDate ?? fmtDt(new Date()))
+            const updated = buildBulkEdit(tasks, deps, selectedIds, { shiftMinutes: mins }, subdayDrag, statusDate ?? fmtDt(new Date()), undefined, scheduleOptions)
             throttledSetPreview(Object.fromEntries(updated.map(t => [t.id, t])))
             return
           }
@@ -1515,7 +1524,8 @@ export default function GanttChart({
               if (!dt?.start_date || !dt?.end_date) continue
               const s = addDays(new Date(dt.start_date), effectiveDays)
               const e = addDays(new Date(dt.end_date), effectiveDays)
-              map[did] = { ...dt, start_date: fmtDt(s), end_date: fmtDt(e), duration: diffMins(s, e) }
+              const span = scheduleEnabled && dt.auto_schedule !== false && moveToWork(dt, fmtDt(s), scheduleOptions)
+              map[did] = { ...dt, ...(span || { start_date: fmtDt(s), end_date: fmtDt(e), duration: diffMins(s, e) }) }
             }
 
             // 级联子树外部的下游依赖
@@ -1527,7 +1537,7 @@ export default function GanttChart({
                 if (!descendantSet.has(d)) externalDownstream.add(d)
               }
             }
-            map = cascadeDragSuccessors(tasks, deps, map, [...externalDownstream])
+            map = cascadeDragSuccessors(tasks, deps, map, [...externalDownstream], scheduleOptions)
 
             // 更新摘要任务日期（包括被拖的摘要任务本身及其祖先）
             const refreshSummary = (pid: string | null) => {
@@ -1592,7 +1602,11 @@ export default function GanttChart({
           }
 
           // 自动后继跟随依赖；手动后继保持当前已确认或草稿中的日期。
-          map = cascadeDragSuccessors(tasks, deps, map, downstreamIds(drag.taskId))
+          if (drag.mode === 'move' && scheduleEnabled && orig.auto_schedule !== false) {
+            const span = moveToWork(orig, fmtDt(newStart), { ...scheduleOptions, isMinute: subdayDrag })
+            if (span) map[orig.id] = { ...orig, ...span }
+          }
+          map = cascadeDragSuccessors(tasks, deps, map, downstreamIds(drag.taskId), scheduleOptions)
 
           // ── 更新摘要任务（父任务）日期范围 ──
           const affectedParents = new Set<string>()
@@ -1662,7 +1676,7 @@ export default function GanttChart({
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [drag, tasks, deps, getSvgX, colW, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
+  }, [scheduleOptions, scheduleEnabled, drag, tasks, deps, getSvgX, colW, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
 
   // ── Global mouseup ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -1718,7 +1732,7 @@ export default function GanttChart({
           // ── 普通叶子任务拖动：暂存直接编辑与自动后继的预览。
           // 手动后继不参与依赖级联，只有显式选中平移时才会更新。
           const draggedTask = tasks.find(t => t.id === drag.taskId)
-          if (draggedTask && draggedTask.auto_schedule !== false) {
+          if (scheduleEnabled && draggedTask && draggedTask.auto_schedule !== false) {
             const dragged = finalPreview.find(t => t.id === drag.taskId)
             const incoming = deps.filter(d => d.active !== false && d.to_task_id === drag.taskId)
             const depType = incoming.length > 0 ? (incoming[0].type ?? 2) : -1
@@ -1793,7 +1807,7 @@ export default function GanttChart({
     }
     window.addEventListener('mouseup', onUp)
     return () => window.removeEventListener('mouseup', onUp)
-  }, [drag, previewMap, displayRows, tasks, deps, selectedIds, dispatch, projectId, dateToX, getSvgX, colW, splitterDrag, nameDrag, depDrag, statusDateDrag, previewStatusDate, onStatusDatePreviewChange, readOnly, viewSnapshot, isMinute, subdayDrag])
+  }, [scheduleEnabled, drag, previewMap, displayRows, tasks, deps, selectedIds, dispatch, projectId, dateToX, getSvgX, colW, splitterDrag, nameDrag, depDrag, statusDateDrag, previewStatusDate, onStatusDatePreviewChange, readOnly, viewSnapshot, isMinute, subdayDrag])
 
   // ── Commit name edit ────────────────────────────────────────────────────
   const commitName = useCallback(async () => {
@@ -1820,7 +1834,12 @@ export default function GanttChart({
     const orig = tasks.find(t => t.id === cellEdit.taskId)
     if (!orig) { setCellEdit(null); return }
 
-    const patch = buildTaskScheduleEdit(orig, deps, cellEdit.field, valueOverride ?? cellEdit.value, isMinute)
+    const value = valueOverride ?? cellEdit.value
+    if (cellEdit.field === 'duration' && value === durationText(orig)) { setCellEdit(null); return }
+    const patch = buildTaskScheduleEdit(orig, deps, cellEdit.field, value, isMinute, activeSettings)
+    if (cellEdit.field === 'duration' && !Object.keys(patch).length) {
+      setGridError(isMinute ? '工期须折合为正整数小时。' : '工期须折合为完整工作日。')
+    }
 
     if (Object.keys(patch).length === 0) { setCellEdit(null); return }
     const updated = { ...orig, ...patch } as typeof orig
@@ -1837,7 +1856,7 @@ export default function GanttChart({
 
 
     const nextTasks = tasks.map(t => t.id === updated.id ? updated : t)
-    const cascadedRaw = runFullCascade(nextTasks, deps, { isMinute }).filter(t => t.id !== updated.id)
+    const cascadedRaw = runFullCascade(nextTasks, deps, scheduleOptions).filter(t => t.id !== updated.id)
     const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
     dispatch(labelDraftStep({ label: '修改任务单元格', directTaskIds: [orig.id] }))
     dispatch(updateTasks([updated, ...cascaded]))
@@ -1846,7 +1865,7 @@ export default function GanttChart({
     const fieldLabels: Record<string, string> = { duration: '工期', start_date: '开始日期', end_date: '结束日期' }
     dispatch(setEditDescription({ taskId: orig.id, description: `修改了「${orig.name}」的${fieldLabels[cellEdit.field] ?? cellEdit.field}` }))
     setCellEdit(null)
-  }, [cellEdit, tasks, deps, dispatch, isMinute, readOnly])
+  }, [durationText, activeSettings, scheduleOptions, cellEdit, tasks, deps, dispatch, isMinute, readOnly])
 
   // ── 通用字段修改（限制类型/日期/状态等） ─────────────────────────
   const handleTaskFieldChange = useCallback((taskId: string, patch: Partial<Task>) => {
@@ -1857,7 +1876,7 @@ export default function GanttChart({
     const updated = { ...t, ...patch }
     const isConstraintChange = 'constraint_type' in patch || 'constraint_date' in patch
     const nextTasks = tasks.map(x => x.id === taskId ? updated : x)
-    const cascadedRaw = isConstraintChange ? runFullCascade(nextTasks, deps, { isMinute }) : []
+    const cascadedRaw = isConstraintChange ? runFullCascade(nextTasks, deps, scheduleOptions) : []
     const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
     const merged = new Map<string, Task>([[updated.id, updated]])
     for (const c of cascaded) merged.set(c.id, c)
@@ -1869,7 +1888,7 @@ export default function GanttChart({
     const fieldLabels: Record<string, string> = { constraint_type: '限制类型', constraint_date: '限制日期', status: '状态', deadline: '截止日期' }
     const label = fields.map(f => fieldLabels[f] ?? f).join('、')
     dispatch(setEditDescription({ taskId, description: `修改了「${t.name}」的${label}` }))
-  }, [tasks, deps, dispatch, isMinute, readOnly])
+  }, [scheduleOptions, tasks, deps, dispatch, isMinute, readOnly])
 
   const normalizeAnchor = useCallback((value: string | Date | null | undefined): string | null => {
     if (!value) return null
@@ -1899,7 +1918,7 @@ export default function GanttChart({
     allTasks: Task[] = tasks,
   ): Task => {
     const updated = { ...task, auto_schedule: autoSchedule }
-    if (!autoSchedule) return updated
+    if (!autoSchedule || !scheduleEnabled) return updated
     const hasIncoming = nextDeps.some(d => d.active !== false && d.to_task_id === task.id)
     if (hasIncoming || !task.start_date || !task.end_date) return updated
     if (hasPastStartDate(task.start_date)) return updated
@@ -1907,6 +1926,8 @@ export default function GanttChart({
     if (ct && ct !== 'asap' && ct !== 'none') return updated
 
     const anchor = autoAnchorForTask(task, allTasks)
+    const span = moveToWork(task, anchor, scheduleOptions)
+    if (span) return { ...updated, ...span }
     const dur = task.duration ?? Math.max(0, diffMins(new Date(task.start_date), new Date(task.end_date)))
     const newEndDate = addMins(new Date(anchor), dur)
     return {
@@ -1915,7 +1936,7 @@ export default function GanttChart({
       end_date: isMinute ? fmtDt(newEndDate) : `${fmtDate(sod(newEndDate))}T00:00:00`,
       duration: dur,
     }
-  }, [deps, tasks, autoAnchorForTask, isMinute])
+  }, [scheduleEnabled, scheduleOptions, deps, tasks, autoAnchorForTask, isMinute])
 
   // ── 本地依赖变更后重算：先 anchor（拉无依赖任务回 anchor），再 cascade ──
   const recascade = useCallback((nextDeps: Dependency[], nextTasks?: Task[]) => {
@@ -1934,7 +1955,7 @@ export default function GanttChart({
     if (merged.size > 0) {
       baseTasks = baseTasks.map(t => merged.get(t.id) ?? t)
     }
-    const cascaded = runFullCascade(baseTasks, nextDeps, { isMinute })
+    const cascaded = runFullCascade(baseTasks, nextDeps, scheduleOptions)
     const normalizedCascaded = isMinute ? cascaded : snapTaskUpdatesToDayLevel(cascaded, baseTasks, nextDeps)
     for (const t of normalizedCascaded) merged.set(t.id, t)
     if (merged.size > 0) {
@@ -1942,7 +1963,7 @@ export default function GanttChart({
       dispatch(updateTasks(list))
       dispatch(markDirty(list.map(t => t.id)))
     }
-  }, [dispatch, tasks, deps, isMinute, buildAutoScheduleTask])
+  }, [scheduleOptions, dispatch, tasks, deps, isMinute, buildAutoScheduleTask])
 
   // ── 自动排程开关 ────────────────────────────────────────────────────────
   const handleAutoScheduleChange = useCallback(async (taskId: string, autoSchedule: boolean) => {
@@ -1965,14 +1986,14 @@ export default function GanttChart({
     if (readOnly || viewSnapshot || !dep || (dep.lag ?? 0) === newLag) return
     const changedDependency = { ...dep, lag: newLag }
     const nextDeps = deps.map(d => d.id === depId ? changedDependency : d)
-    const { updatedTasks } = planScheduleCollapse(tasks, nextDeps, { changedDependency }, { isMinute })
+    const { updatedTasks } = planScheduleCollapse(tasks, nextDeps, { changedDependency }, scheduleOptions)
     dispatch(labelDraftStep({ label: '修改依赖间隔', directTaskIds: [] }))
     dispatch(updateDependency({ id: depId, lag: newLag }))
     if (updatedTasks.length) {
       dispatch(updateTasks(updatedTasks))
       dispatch(markDirty(updatedTasks.map(t => t.id)))
     }
-  }, [dispatch, deps, tasks, isMinute, readOnly, viewSnapshot])
+  }, [scheduleOptions, dispatch, deps, tasks, isMinute, readOnly, viewSnapshot])
   // 同步 ref，供全局 mouseup 使用
   handleDepLagChangeRef.current = handleDepLagChange
 
@@ -2017,7 +2038,7 @@ export default function GanttChart({
       const dur = t.duration ?? 0
       const emptyStart = projectStartDate
       const newEnd = addMinutesStr(emptyStart, dur)
-      const updatedEmpty = hasPastStartDate(t.start_date)
+      const updatedEmpty = !scheduleEnabled || hasPastStartDate(t.start_date)
         ? { ...t, auto_schedule: true }
         : { ...t, auto_schedule: true, start_date: emptyStart, end_date: newEnd, duration: dur }
       dispatch(updateTasks([updatedEmpty]))
@@ -2035,11 +2056,11 @@ export default function GanttChart({
       dispatch(setEditDescription({ taskId, description: `「${t.name}」排程模式改为手动` }))
       recascade(remainDeps, tasks.map(x => x.id === taskId ? updatedManual : x))
     }
-  }, [tasks, deps, dispatch, projectStartDate, recascade])
+  }, [scheduleEnabled, tasks, deps, dispatch, projectStartDate, recascade])
 
   const removeDependenciesAndCollapse = useCallback((ids: string[]) => {
     if (readOnly || viewSnapshot) return
-    const plan = planDependencyRemoval(tasks, deps, ids, { isMinute })
+    const plan = planDependencyRemoval(tasks, deps, ids, scheduleOptions)
     if (!plan.removedDependencies.length) return
     dispatch(labelDraftStep({ label: '移除任务依赖', directTaskIds: plan.removedDependencies.map(d => d.to_task_id) }))
     for (const dep of plan.removedDependencies) dispatch(removeDependency(dep.id))
@@ -2047,7 +2068,7 @@ export default function GanttChart({
       dispatch(updateTasks(plan.updatedTasks))
       dispatch(markDirty(plan.updatedTasks.map(t => t.id)))
     }
-  }, [dispatch, tasks, deps, isMinute, readOnly, viewSnapshot])
+  }, [scheduleOptions, dispatch, tasks, deps, isMinute, readOnly, viewSnapshot])
 
   const addTaskLink = useCallback((fromTaskId: string, toTaskId: string, type: number) => {
     if (readOnly || viewSnapshot) return
@@ -2064,14 +2085,14 @@ export default function GanttChart({
     dispatch(addDependency(newDep))
     let nextTasks = tasks
     const toTask_ = tasks.find(x => x.id === toTaskId)
-    if (toTask_ && toTask_.auto_schedule === false) {
+    if (scheduleEnabled && toTask_ && toTask_.auto_schedule === false) {
       const updatedTo = { ...toTask_, auto_schedule: true }
       dispatch(updateTasks([updatedTo]))
       dispatch(markDirty([toTaskId]))
       nextTasks = tasks.map(t => t.id === toTaskId ? updatedTo : t)
     }
     recascade([...deps, newDep], nextTasks)
-  }, [deps, tasks, dispatch, projectId, recascade, readOnly, viewSnapshot, summarySet])
+  }, [scheduleEnabled, deps, tasks, dispatch, projectId, recascade, readOnly, viewSnapshot, summarySet])
 
   const togglePredecessor = useCallback((from: string, to: string) => {
     if (readOnly) return
@@ -2152,7 +2173,7 @@ export default function GanttChart({
     order_index: number,
     extra: { is_milestone?: boolean; start_date?: string | null; auto_schedule?: boolean } = {}
   ): Task | null => {
-    const schedule = defaultTaskSchedule(extra.start_date !== undefined ? extra.start_date : defaultStart, isMinute, extra.is_milestone)
+    const schedule = defaultTaskSchedule(extra.start_date !== undefined ? extra.start_date : defaultStart, isMinute, extra.is_milestone, activeSettings)
 
     const siblings = tasks.filter(t => !t.is_deleted && t.parent_id === parent_id && t.order_index >= order_index)
     if (siblings.length > 0) {
@@ -2196,7 +2217,7 @@ export default function GanttChart({
     dispatch(addTasks([newTask]))
     dispatch(markDirty([newTask.id]))
     return newTask
-  }, [tasks, dispatch, projectId, defaultStart, isMinute])
+  }, [activeSettings, tasks, dispatch, projectId, defaultStart, isMinute])
 
   const createdChild = useRef<string | null>(null)
   useEffect(() => {
@@ -2246,8 +2267,8 @@ export default function GanttChart({
     const ids = taskBranchIds(tasks, [taskId])
     if (!ids.size || !confirm(`确定删除 ${ids.size} 个任务（包含所有层级的子任务）？`)) return
     dispatch(labelDraftStep({ label: '删除任务及子任务', directTaskIds: [...ids] }))
-    dispatch(deleteTasks([...ids], { isMinute }))
-  }, [dispatch, tasks, isMinute, readOnly])
+    dispatch(deleteTasks([...ids], scheduleOptions))
+  }, [scheduleOptions, dispatch, tasks, isMinute, readOnly])
 
   const handleCtxDeleteParentOnly = useCallback((taskId: string) => {
     setCtxMenu(null)
@@ -2256,8 +2277,8 @@ export default function GanttChart({
     if (!parent || !tasks.some(t => !t.is_deleted && t.parent_id === taskId)) return
     if (!confirm(`仅删除父任务「${parent.name}」？全部子任务将保留并提升一层，可整步撤销。`)) return
     dispatch(labelDraftStep({ label: '仅删除父任务，保留子任务', directTaskIds: [taskId] }))
-    dispatch(deleteTasks([taskId], { isMinute, includeDescendants: false }))
-  }, [dispatch, tasks, isMinute, readOnly, viewSnapshot])
+    dispatch(deleteTasks([taskId], { ...scheduleOptions, includeDescendants: false }))
+  }, [scheduleOptions, dispatch, tasks, isMinute, readOnly, viewSnapshot])
 
   const handleCtxAddAbove = useCallback((taskId: string) => {
     setCtxMenu(null)
@@ -2353,13 +2374,13 @@ export default function GanttChart({
     if (!t) return
 
     const toMilestone = !t.is_milestone
-    const updated = { ...t, ...defaultTaskSchedule(t.start_date, isMinute, toMilestone), is_milestone: toMilestone }
-    const cascaded = runFullCascade(tasks.map(task => task.id === taskId ? updated : task), deps, { isMinute })
+    const updated = { ...t, ...defaultTaskSchedule(t.start_date, isMinute, toMilestone, activeSettings), is_milestone: toMilestone }
+    const cascaded = runFullCascade(tasks.map(task => task.id === taskId ? updated : task), deps, scheduleOptions)
     const merged = new Map([[taskId, updated], ...cascaded.map(task => [task.id, task] as const)])
     const updates = isMinute ? [...merged.values()] : snapTaskUpdatesToDayLevel([...merged.values()], tasks, deps)
     dispatch(updateTasks(updates))
     dispatch(markDirty(updates.map(task => task.id)))
-  }, [dispatch, tasks, deps, isMinute])
+  }, [activeSettings, scheduleOptions, dispatch, tasks, deps, isMinute])
 
   const handleCtxIndent = useCallback((taskId: string) => {
     setCtxMenu(null)
@@ -2760,7 +2781,7 @@ export default function GanttChart({
     if (readOnly) return
     const task = tasks.find(t => t.id === cell.taskId)
     if (!task) return
-    if (!gridCellEditable(task, cell.col, tasks, deps)) {
+    if (!gridCellEditable(task, cell.col, tasks, deps, scheduleOptions)) {
       if (cell.col === 'start' || cell.col === 'end') setGridNotice(tasks.some(t => !t.is_deleted && t.parent_id === task.id)
         ? '摘要任务的日期由子任务汇总，请修改子任务日期。'
         : `${cell.col === 'start' ? '开始' : '完成'}日期由前置依赖决定，可调整前置关系或切换为手动排程后修改。`)
@@ -2772,7 +2793,7 @@ export default function GanttChart({
     if (cell.col === 'name') { nameCommittedRef.current = false; setEditId(task.id); setEditName(task.name) }
     else if (['duration', 'start', 'end'].includes(cell.col)) {
       const field = cell.col === 'start' ? 'start_date' : cell.col === 'end' ? 'end_date' : cell.col as 'duration'
-      setCellEdit({ taskId: task.id, field, value: field === 'duration' ? durationInputValue(task.duration, isMinute) : (task[field] ?? '').slice(0, isMinute ? 16 : 10) })
+      setCellEdit({ taskId: task.id, field, value: field === 'duration' ? durationText(task) : (task[field] ?? '').slice(0, isMinute ? 16 : 10) })
     } else if (cell.col === 'pred' || cell.col === 'succ') {
       const el = leftRef.current?.querySelector<HTMLElement>(`[data-task-cell="${cell.taskId}"][data-col="${cell.col}"]`)
       const rect = el?.getBoundingClientRect()
@@ -2783,13 +2804,13 @@ export default function GanttChart({
       }
     } else if (cell.col === 'inactive') handleTaskFieldChange(task.id, { inactive: !task.inactive })
     else setActiveEditor({ taskId: task.id, col: cell.col })
-  }, [tasks, deps, isMinute, readOnly, handleTaskFieldChange])
+  }, [scheduleOptions, durationText, tasks, deps, isMinute, readOnly, handleTaskFieldChange])
 
   const handleGridFillDown = () => {
     if (readOnly || !selectedCell) return
     try {
       const contextRows = displayRows.filter(row => row.contextOnly).map(row => row.task.id)
-      const next = applyGridFillDown(tasks, deps, gridRowIds, gridColumns, selectedCell, cellRangeEnd, isMinute, contextRows)
+      const next = applyGridFillDown(tasks, deps, gridRowIds, gridColumns, selectedCell, cellRangeEnd, isMinute, contextRows, scheduleOptions)
       const diff = buildSaveDiff(tasks, deps, next.tasks, next.dependencies)
       if (!diff.tasksToUpdate.length && !diff.depsToUpdate.length) {
         setGridError(''); setGridNotice('选区下方已与首行相同，无需重复填充。'); return
@@ -2859,7 +2880,7 @@ export default function GanttChart({
       if (col < 0) { col = gridColumns.length - 1; row-- }
       if (row < 0 || row >= displayRows.length) { leftRef.current?.focus({ preventScroll: true }); return }
       const task = displayRows[row].task
-      if (tab && !gridCellEditable(task, gridColumns[col], tasks, deps)) continue
+      if (tab && !gridCellEditable(task, gridColumns[col], tasks, deps, scheduleOptions)) continue
       const next = { taskId: task.id, col: gridColumns[col] }
       if (e.shiftKey && arrow && !editing) setCellRangeEnd(next)
       else { setSelectedCell(next); setCellRangeEnd(null) }
@@ -2883,7 +2904,7 @@ export default function GanttChart({
         // Copy uses the complete plan, including rows not mounted in the DOM.
         switch (col) {
           case 'assigned': return assignedLabel(task)
-          case 'duration': return task.duration == null ? '' : isMinute
+          case 'duration': return task.duration == null ? '' : activeSettings ? durationText(task) + durationUnit : isMinute
             ? task.duration >= 60 && task.duration % 60 === 0 ? `${task.duration / 60}小时` : `${task.duration}分钟`
             : `${Math.round(task.duration / 1440)}天`
           case 'pct': return `${summaryProgressMap.get(id) ?? (summary ? 0 : computeTaskProgress(task, progressAt, progressMode))}%`
@@ -2918,7 +2939,7 @@ export default function GanttChart({
     if (!text) return
     e.preventDefault(); e.stopPropagation()
     try {
-      const next = applyGridPaste(tasks, deps, gridRowIds, gridColumns, selectedCell, text, isMinute, cellRangeEnd)
+      const next = applyGridPaste(tasks, deps, gridRowIds, gridColumns, selectedCell, text, isMinute, cellRangeEnd, scheduleOptions)
       const original = new Map(tasks.map(task => [task.id, task]))
       const manualCount = next.tasks.filter(task => original.get(task.id)?.auto_schedule !== false && task.auto_schedule === false).length
       cellCommittedRef.current = true; cancelEditorRef.current = true
@@ -3063,11 +3084,11 @@ export default function GanttChart({
           </div>}
           <div>分配：{assignedLabel(task) || '未分配'} · {task.auto_schedule === false ? '手动排程' : '自动排程'}</div>
           <div>开始：{date(preview.start_date)}</div><div>结束：{date(preview.end_date)}</div>
-          <div>工期：{fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, progressAt, progressMode)}%</div>
+          <div>工期：{activeSettings ? durationText(preview) + durationUnit : fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, progressAt, progressMode)}%</div>
           {task.constraint_type && <div>限制：{CONSTRAINT_TYPES.find(c => c.value === task.constraint_type)?.label ?? task.constraint_type} {date(task.constraint_date)}</div>}
           {task.deadline && <div>截止：{date(task.deadline)}</div>}
           {drag?.dragging && <><div className="text-blue-200">{drag.mode === 'move' ? `移动 ${fmtMinDur(delta, { signed: true, dayOnly: !subdayDrag })}` : '调整工期'} · 影响 {changed} 个任务</div>
-            {drag.mode === 'move' && task.auto_schedule !== false && !summarySet.has(task.id) && <div className="text-amber-200">松开后切换为手动排程</div>}
+            {drag.mode === 'move' && scheduleEnabled && task.auto_schedule !== false && !summarySet.has(task.id) && <div className="text-amber-200">松开后切换为手动排程</div>}
             <div className="text-gray-300">Esc 取消；松开后可撤销，确认前不保存</div></>}
           {!drag && <div className="text-gray-300">双击编辑 · Shift 连选 · Ctrl/⌘ 多选</div>}
         </div>, document.body)
@@ -3364,13 +3385,13 @@ export default function GanttChart({
                        data-col="duration" onClick={pickCell('duration')}
                        onDoubleClick={e => {
                          e.stopPropagation()
-                         if (readOnly) return
-                         setCellEdit({ taskId: t.id, field: 'duration', value: durationInputValue(t.duration, isMinute) })
+                         if (readOnly || row.hasChildren || t.is_milestone) return
+                         setCellEdit({ taskId: t.id, field: 'duration', value: durationText(t) })
                        }}>
                     {cellEdit?.taskId === t.id && cellEdit.field === 'duration'
-                      ? <input autoFocus type="number" min={1} step={1}
-                               aria-label={isMinute ? '工期（小时）' : '工期（天）'}
-                               title={isMinute ? '工期（小时）' : '工期（天）'}
+                      ? <input autoFocus type="number" min={0} step={activeSettings ? 'any' : 1}
+                               aria-label={'工期（' + durationUnit + '）'}
+                               title={'工期（' + durationUnit + '）'}
                                className="w-full border border-blue-400 rounded px-1 text-[11px] outline-none text-right"
                                value={cellEdit.value}
                                onFocus={e => e.currentTarget.select()}
@@ -3384,7 +3405,7 @@ export default function GanttChart({
                                onClick={e => e.stopPropagation()} />
                       : <span className="text-[11px] text-gray-600">
                           {t.duration != null
-                            ? (isMinute
+                            ? activeSettings ? durationText(t) + durationUnit : (isMinute
                                 ? (t.duration >= 60 && t.duration % 60 === 0
                                     ? `${t.duration / 60}小时`
                                     : `${t.duration}分钟`)

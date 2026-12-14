@@ -1,4 +1,5 @@
 'use client'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { isHourlyProject } from '../../lib/projectPrecision'
 import React, { useState, useRef, useEffect, useCallback } from 'react'
@@ -130,6 +131,7 @@ function codeToId(tasks: Task[], code: string): string | null {
 }
 
 export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMessageConsumed }: Props) {
+  const scheduleOptions = useScheduleOptions()
   const dispatch = useAppDispatch()
   const { tasks, dependencies, diffFilter, comparison } = useAppSelector(s => s.tasks)
   const { versions } = useAppSelector(s => s.versions)
@@ -226,7 +228,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
               const cascaded = runFullCascade(
                 tasks.map(t => t.id === id ? updated : t),
                 dependencies,
-                { isMinute },
+                scheduleOptions,
               )
               if (cascaded.length > 0) {
                 dispatch(updateTasks(cascaded))
@@ -241,7 +243,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
             const ids = (args.task_codes as string[]).map(c => codeToId(tasks, c)).filter(Boolean) as string[]
             if (ids.length === 0) { result = 'No matching tasks found'; break }
             const idSet = taskBranchIds(tasks, ids)
-            dispatch(deleteTasks([...idSet], { isMinute }))
+            dispatch(deleteTasks([...idSet], scheduleOptions))
             result = `Deleted ${idSet.size} task(s), including descendants`
             break
           }
@@ -260,7 +262,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
               active: true,
             }
             dispatch(addDependency(newDep))
-            const cascaded = runFullCascade(tasks, [...dependencies, newDep], { isMinute })
+            const cascaded = runFullCascade(tasks, [...dependencies, newDep], scheduleOptions)
             if (cascaded.length > 0) {
               dispatch(updateTasks(cascaded))
               dispatch(markDirty(cascaded.map(t => t.id)))
@@ -275,7 +277,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
             if (!fromId || !toId) { result = `Task code not found`; break }
             const dep = dependencies.find(d => d.from_task_id === fromId && d.to_task_id === toId)
             if (!dep) { result = `Dependency not found`; break }
-            const { updatedTasks: cascaded } = planDependencyRemoval(tasks, dependencies, [dep.id], { isMinute })
+            const { updatedTasks: cascaded } = planDependencyRemoval(tasks, dependencies, [dep.id], scheduleOptions)
             dispatch(labelDraftStep({ label: '移除任务依赖', directTaskIds: [toId] }))
             dispatch(removeDependency(dep.id))
             if (cascaded.length > 0) {
@@ -374,7 +376,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
             dispatch(updateTasks(updatedTasks))
             dispatch(markDirty(ids))
             const nextTasks = tasks.map(t => updatedTasks.find(u => u.id === t.id) ?? t)
-            const cascaded = runFullCascade(nextTasks, dependencies, { isMinute })
+            const cascaded = runFullCascade(nextTasks, dependencies, scheduleOptions)
             if (cascaded.length > 0) {
               dispatch(updateTasks(cascaded))
               dispatch(markDirty(cascaded.map(t => t.id)))
@@ -394,7 +396,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
     }
 
     return results
-  }, [tasks, dependencies, projectId, dispatch, isMinute, currentProject?.custom_fields, currentProject?.progress_mode])
+  }, [scheduleOptions, tasks, dependencies, projectId, dispatch, isMinute, currentProject?.custom_fields, currentProject?.progress_mode])
 
   // ── 检测"总结进展"类意图的关键词 ─────────────────────────────────────────
   const isSummaryIntent = (text: string) =>

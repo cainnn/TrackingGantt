@@ -1,4 +1,5 @@
 'use client'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { isHourlyProject } from '../../lib/projectPrecision'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -14,6 +15,7 @@ const repairAnchor = (isMinute: boolean) => isMinute ? `${getNowYmdHm().slice(0,
 const PAGE_SIZE = 100
 
 export default function TaskRepairPanel({ tasks, onClose }: { tasks: Task[]; onClose: () => void }) {
+  const scheduleOptions = useScheduleOptions()
   const dispatch = useAppDispatch()
   const dependencies = useAppSelector(state => state.tasks.dependencies)
   const project = useAppSelector(state => state.project.currentProject)
@@ -23,7 +25,7 @@ export default function TaskRepairPanel({ tasks, onClose }: { tasks: Task[]; onC
   const [page, setPage] = useState(0)
   const [notice, setNotice] = useState('')
   const dialog = useRef<HTMLDivElement>(null)
-  const plan = useMemo(() => buildTaskRepair(tasks, dependencies, date, isMinute), [tasks, dependencies, date, isMinute])
+  const plan = useMemo(() => buildTaskRepair(tasks, dependencies, date, isMinute, scheduleOptions), [scheduleOptions, tasks, dependencies, date, isMinute])
   const direct = new Set(plan.repairedIds)
   const dependencyRepairs = new Set(plan.dependencyTaskIds)
   const changed = new Map(plan.updates.map(task => [task.id, task]))
