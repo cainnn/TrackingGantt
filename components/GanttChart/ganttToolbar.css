@@ -22,15 +22,16 @@
 }
 @container project-menu (max-width: 690px) {
   .project-progress-slot [data-toolbar-row=progress],.toolbar-save-actions { gap:2px; }
-  .toolbar-status-link { width:22px; }
+  /* Today includes the date in the button. The status date has its own input. */
+  .toolbar-status-link { min-width:22px; gap:4px; }
   .toolbar-status-link::before { width:4px; }
-  .toolbar-status-link span { display:none; }
+  .toolbar-status-link:not([data-action=jump-today]) span { display:none; }
   .project-progress-slot input[type=text] { width:104px; font-size:11px; padding-left:5px; padding-right:23px; }
   .project-progress-slot input[placeholder="YYYY-MM-DD HH:00"] { width:136px; }
 }
 @container project-menu (max-width: 360px) {
   .project-progress-slot [data-toolbar-row=progress] { gap:0; }
-  .toolbar-status-link { width:16px; }
+  .toolbar-status-link { min-width:16px; }
   .project-progress-slot input[placeholder="YYYY-MM-DD HH:00"] { width:126px; font-size:10px; padding-left:4px; }
 }
 

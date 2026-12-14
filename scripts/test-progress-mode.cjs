@@ -55,6 +55,31 @@ async function run() {
     const view = document.querySelector('[data-timeline-scroll]')?.getBoundingClientRect()
     return bar && view && bar.right > view.left && bar.left < view.right
   }, {}, id)
+  async function verifyTodayLayout() {
+    const desktop = page.viewport()
+    for (const width of [320, 390, 690]) {
+      await page.setViewport({ width, height: 844 })
+      await page.waitForFunction(() =>
+        !!document.querySelector('.project-menu-tools [data-mode-switch=project]') === matchMedia('(max-width:540px)').matches)
+      const layout = await page.$eval('[data-action=jump-today]', button => {
+        // The text can overflow a fixed-width button without widening the document.
+        const range = document.createRange()
+        range.selectNodeContents(button)
+        const text = range.getBoundingClientRect()
+        const box = button.getBoundingClientRect()
+        const save = document.querySelector('[data-action=save-plan]').getBoundingClientRect()
+        return {
+          label: button.innerText,
+          fits: text.left >= box.left - 1 && text.right <= box.right + 1,
+          separate: box.right <= save.left && save.right <= innerWidth,
+        }
+      })
+      assert.ok(layout.fits && layout.separate, `Today overlaps save controls at ${width}px: ${JSON.stringify(layout)}`)
+      assert.match(layout.label, /今天\s*\d{4}-\d{2}-\d{2}/)
+    }
+    await page.setViewport(desktop)
+    await page.waitForSelector('.project-workspace-header [data-mode-switch=project]')
+  }
   const verifyMarker = async (manual, cutoff) => {
     if (manual) {
       await page.waitForSelector('[data-today-marker=body]')
@@ -112,6 +137,7 @@ async function run() {
   await page.waitForSelector('[data-action=save-plan]:disabled')
   await choose('manual')
   await waitPercent(0)
+  await verifyTodayLayout()
   await verifyMarker(true)
   await page.click('[data-task-cell="' + id + '"][data-col="name"]')
   await button('编辑任务')
@@ -127,6 +153,7 @@ async function run() {
   await waitPercent(35)
   await saveAndVerify('manual', 35)
   await waitForWork()
+  await verifyTodayLayout()
   await verifyMarker(true)
   assert.equal((await api('/tasks/' + projectId + '?save_state=1')).statusDate.slice(0,10), '2030-06-02')
   await api('/projects/' + projectId, 'PUT', { status_date: '2030-06-04' })
