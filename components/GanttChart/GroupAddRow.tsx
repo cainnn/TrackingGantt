@@ -62,7 +62,7 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
       <span aria-hidden="true" />
       <button type="button" data-add-kind="milestone" disabled={disabled} onClick={() => open(true)}
         title={`在「${parent.name}」中添加里程碑`}>添加里程碑</button>
-      {adjacent && <small title={parent.name} data-number={sequence}>{parent.name}</small>}
+      <small title={parent.name} data-number={sequence} data-adjacent={adjacent || undefined} aria-hidden="true">{parent.name}</small>
     </div>}
   </div>
 }

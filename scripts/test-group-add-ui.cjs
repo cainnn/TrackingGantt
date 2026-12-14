@@ -218,6 +218,72 @@ async function checkWidth(f) {
   await frames()
   console.log('PASS visible buttons, name entry and cancellation at 320, 390, 540, 768 and 1440 px')
 }
+async function checkScrolledActions(f) {
+  const panel = '.gantt-task-panel'
+  const controls = add(f.group)
+  async function columns(selector) {
+    await page.click('.gantt-grid-head .task-column-add')
+    await visible('.task-column-menu')
+    await page.click('.task-column-menu ' + selector)
+    await page.keyboard.press('Escape')
+    await gone('.task-column-menu')
+    await frames()
+    await page.$eval(panel, el => Promise.allSettled(el.getAnimations().map(a => a.finished)))
+  }
+  async function inPanel(count) {
+    await frames()
+    const result = await page.$eval(controls, el => {
+      const viewport = el.closest('.gantt-task-panel')
+      const panel = viewport.getBoundingClientRect()
+      const hits = [...el.querySelectorAll('input, button')].map(control => {
+        const rect = control.getBoundingClientRect()
+        return rect.left >= panel.left - 1 && rect.right <= panel.right + 1 &&
+          control.contains(document.elementFromPoint(rect.x+rect.width/2, rect.y+rect.height/2))
+      })
+      return { offset: viewport.scrollLeft, max: viewport.scrollWidth-viewport.clientWidth, hits }
+    })
+    assert.ok(result.max>150 && Math.abs(result.offset-result.max)<2, JSON.stringify(result))
+    assert.deepEqual(result.hits, Array(count).fill(true))
+  }
+  await columns('.column-selection-actions button:first-child')
+  for (const width of [1024,390,320]) {
+    await page.setViewport({width,height:844})
+    await frames()
+    await page.$eval(panel, el => Promise.allSettled(el.getAnimations().map(a => a.finished)))
+    await page.$eval(panel, el => { el.scrollLeft=el.scrollWidth })
+    await inPanel(2)
+    const hint = await visible(controls+' small')
+    assert.equal(await hint.evaluate(el=>el.title),'柳州')
+    await page.mouse.move(1,1)
+    if (width === 390) await shot('07-scroll')
+    await openEditor(f.group, width === 320 ? 'milestone' : 'task')
+    await page.type(input,'横向滚动检查')
+    await inPanel(3)
+    if (width === 390) await shot('08-scroll-input')
+    if (width === 320) {
+      await page.click(controls + ' [type=submit]')
+      await gone(input)
+      const created = await page.$eval(controls,el=>el.previousElementSibling.dataset.taskRow)
+      await visible(row(created)+' [title="横向滚动检查"]')
+      assert.ok(await page.$(bar(created)+' polygon[data-link-body]'))
+      await page.click('button[title^="撤销"]')
+      await gone(row(created))
+    } else {
+      await page.keyboard.press('Escape')
+      await gone(input)
+      await inPanel(2)
+    }
+    await page.$eval(panel, el => { el.scrollLeft=0 })
+    await frames()
+    await gone(controls+' small')
+  }
+  await page.setViewport({width:1600,height:1000})
+  await frames()
+  await columns('.task-column-reset')
+  await alignment(f)
+  assert.ok(await page.$('[data-action=save-plan]:disabled'))
+  console.log('PASS task and milestone buttons, group hint, name field, cancel, create and undo with horizontally scrolled columns')
+}
 async function dragIntoGroup(f) {
   const start = await page.$eval('[data-task-drag-handle="' + f.other + '"]', el => {
     const r = el.getBoundingClientRect()
@@ -246,6 +312,7 @@ async function checkDay(f) {
   await openProject(f)
   await checkDisplay(f)
   await checkWidth(f)
+  await checkScrolledActions(f)
   await dragIntoGroup(f)
   await page.click(cell(f.children.at(-1)))
   await page.focus(add(f.group) + ' [data-add-kind=task]')

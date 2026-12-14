@@ -385,21 +385,22 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .gantt-schedule[data-gantt-gesture] .group-add-row { pointer-events:none; }
 .gantt-task-grid { width:var(--grid-width); }
 .group-add-row {
-  position:absolute; inset-inline:0; display:flex; align-items:center;
-  background:white; border-bottom:1px solid #e8edf4; font-size:13px; color:#2163ce;
+  position:absolute; inset-inline:0; display:flex; align-items:center; overflow:clip;
+  background:white; border-bottom:1px solid #e8edf4; font-size:12px; color:#1262d4;
   --child-offset:calc(112px + var(--child-level) * var(--task-indent,16px));
   --group-gutter:clamp(5px,var(--child-offset),100cqw - 182px);
 }
 .group-add-actions, .group-add-form {
   display:flex; align-items:center; min-width:0; width:min(100%,100cqw); height:100%; padding-right:5px;
-  padding-left:var(--group-gutter);
+  padding-left:var(--group-gutter); transform:translateX(var(--group-scroll-x,0px));
 }
 .group-add-row button {
   display:inline-flex; align-items:center; justify-content:center; height:28px; flex:none;
-  padding:0 7px; gap:8px; border-radius:5px; white-space:nowrap;
+  padding:0 6px; gap:10px; border-radius:5px; white-space:nowrap;
 }
 .group-add-actions button:first-child { margin-left:-4px; padding-left:4px; }
-.group-add-actions span { height:14px; width:1px; background:#a5c4f9; flex:none; }
+.group-add-actions span { height:14px; width:1px; background:#609bf1; flex:none; }
+.gantt-task-panel:not([data-group-context]) .group-add-actions small:not([data-adjacent]) { display:none; }
 .group-add-actions small {
   position:absolute; left:6px; width:calc(var(--group-gutter) - 16px); text-align:right;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#586f8e; font-size:12px;
@@ -416,7 +417,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .group-add-form button[type=submit]:enabled { background:#215ed1; color:white; }
 .group-add-form button[type=button] { color:#53657e; }
 @container gantt-panel (max-width:285px) {
-  .group-add-row { font-size:12px; }
   .group-add-actions button { padding-inline:5px; gap:5px; }
   .group-add-actions { --group-gutter:clamp(5px,var(--child-offset),100cqw - 161px); }
   .group-add-form input { font-size:16px; }

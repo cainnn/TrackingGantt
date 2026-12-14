@@ -3075,6 +3075,14 @@ export default function GanttChart({
       {/* Keep the splitter and timeline reachable on narrow screens without
           changing the panel width saved for the user's larger workspace. */}
       <div className={`${rightCollapsed ? 'flex-1' : 'flex-none'} gantt-task-panel bg-white`}
+           onScroll={event => {
+             // The grid body scrolls vertically inside this horizontal scroller.
+             // Keep group controls in the panel without re-rendering the task rows.
+             const panel = event.currentTarget
+             const offset = Math.max(0, panel.scrollLeft)
+             panel.style.setProperty('--group-scroll-x', offset + 'px')
+             panel.toggleAttribute('data-group-context', offset > COL_NUM + COL_CHECK)
+           }}
            style={{ width: rightCollapsed ? undefined : effectivePanelW,
                     maxWidth: rightCollapsed ? undefined : 'max(60%, calc(100% - 184px))',
                     minWidth: 0, overflowX: 'scroll', overflowY: 'hidden', transition: splitterDrag || restoringView ? undefined : 'width 0.15s ease' }}>
