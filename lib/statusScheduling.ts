@@ -228,10 +228,9 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
       if (delta && settings) {
         const nextStart = pushFinish > pushStart ? startForFinish(task, stamp(finish.at), options) : stamp(startAfter)
         const span = nextStart && moveToWork(task, stamp(Math.max(scheduleMinute(nextStart)!, begin.at)), options)
-        if (span) {
-          startAfter = scheduleMinute(span.start_date)!
-          finishAfter = scheduleMinute(span.end_date)!
-        }
+        if (!span) throw new StatusInputError('「' + task.name + '」无法按工作日历顺延，请核对工作时段、资源工作日和每日容量。')
+        startAfter = scheduleMinute(span.start_date)!
+        finishAfter = scheduleMinute(span.end_date)!
       }
       const deferred = auto && end <= cutoff && finishAfter > cutoff
       const waiting = begin.at > cutoff

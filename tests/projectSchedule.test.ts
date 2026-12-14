@@ -13,7 +13,7 @@ import { planTaskDeletion } from '../lib/taskDeletion'
 import { planUnlinkedTaskStarts } from '../lib/unlinkedTaskSchedule'
 import { findPlanScheduleConflicts } from '../lib/planScheduleValidation'
 import { forecastFinish, scheduleStatusTasks } from '../lib/statusScheduling'
-import { estimateSpan, type ScheduleOptions } from '../lib/effort'
+import { estimateSpan, moveToWork, type ScheduleOptions } from '../lib/effort'
 
 const calendar = { ...fullWeek(), weekdays: [1, 2, 3, 4, 5], startHour: 9, endHour: 18, breakStart: 12, breakEnd: 13 }
 const settings = { ...projectSettings(), calendar }
@@ -113,4 +113,9 @@ test('fixed estimation respects each person’s availability and rejects zero ca
   resources[0].hoursPerDay = 8
   resources[0].workdays=[]
   assert.equal(estimateSpan(a,date(11),options),null)
+  assert.equal(moveToWork(a,date(14),options),null)
+  assert.deepEqual(runFullCascade([a,task('p',14)], [dep('p','a')],options), [])
+  assert.deepEqual(planUnlinkedTaskStarts([a],[],{...options,anchorDate:date(1)}).updatedTasks,[])
+  const noEstimate = { ...options, workspace:{taskMeta:{},resources} }
+  assert.equal(moveToWork(a,date(14),noEstimate)?.end_date,date(15))
 })

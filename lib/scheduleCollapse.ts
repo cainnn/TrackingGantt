@@ -77,6 +77,7 @@ export function planScheduleCollapse(
     // Unlinked future work can start at the anchor; never postpone an existing start.
     const span = moveToWork(task, anchor, options)
     if (span) return { ...task, ...span }
+    if (options.settings) return task
     const duration = task.is_milestone ? 0 : Math.max(0, scheduleDurationMinutes(task.start_date, task.end_date, !!options.isMinute) ?? 0)
     return { ...task, start_date: anchor, end_date: addMinutesStr(anchor, duration), duration }
   })

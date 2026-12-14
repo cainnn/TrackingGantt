@@ -165,6 +165,7 @@ export function planTaskDeletion(tasks: Task[], dependencies: Dependency[], requ
     if (options.settings?.autoSchedule === false || !lostIncoming.has(task.id) || hasIncoming.has(task.id) || summaries.has(task.id) || inactive(task.id, remainingById)) return task
     const span = moveToWork(task, anchor, options)
     if (span) return { ...task, ...span }
+    if (options.settings) return task
     const duration = task.is_milestone ? 0 : task.start_date && task.end_date
       ? Math.max(0, diffMinutesStr(task.start_date, task.end_date)) : Math.max(0, task.duration ?? 0)
     return { ...task, start_date: anchor, end_date: addMinutesStr(anchor, duration), duration }

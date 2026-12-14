@@ -53,13 +53,14 @@ export function estimatedHours(t: Task, settings: ProjectSettings | null | undef
   return capacityInSpan(t, settings, person)
 }
 
-/** People work concurrently. Running out of capacity for an assignee must not
- * shorten a task or silently discard their estimate. */
-export function estimateSpan(t: Task, anchor: string, options: ScheduleOptions, reverse = false): ScheduleSpan | null {
+/** Undefined means there is no estimate to apply. Null means a real
+ * assignment cannot be scheduled, so callers must not use a shorter fallback. */
+export function estimateSpan(t: Task, anchor: string, options: ScheduleOptions, reverse = false): ScheduleSpan | null | undefined {
   const { settings, workspace, isMinute } = options
-  if (!settings || settings.workloadMode !== 'estimate' || !workspace || t.is_milestone) return null
+  if (!settings || settings.workloadMode !== 'estimate' || !workspace || t.is_milestone) return undefined
   const entry = workspace.taskMeta[t.id]
   const assignments = [...taskEfforts(t, entry, workspace.resources), ...(entry?.labor ?? [])].filter(p => p.hours && p.hours > 0)
+  if (!assignments.length) return undefined
   let result: ScheduleSpan | null = null
   for (const person of assignments) {
     const c = allocationCalendar(settings, person), daily = capacityPerDay(settings, person)
@@ -90,7 +91,7 @@ export function moveToWork(t: Task, anchor: string, options: ScheduleOptions, re
   const { settings, isMinute } = options
   if (!settings) return null
   const estimate = estimateSpan(t, anchor, options, reverse)
-  if (estimate) return estimate
+  if (estimate !== undefined) return estimate
   const c = settings.calendar
   return spanForWork(anchor, movedWork(t, previous ?? c, c, !!isMinute), c, !!isMinute, reverse)
 }

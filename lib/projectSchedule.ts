@@ -22,7 +22,7 @@ export function projectScheduleProposal(tasks: Task[], dependencies: Dependency[
   const calendarChanged = JSON.stringify(validateCalendar(before.calendar)) !== JSON.stringify(validateCalendar(settings.calendar))
   const realign = !assignedIds && settings.autoSchedule && (calendarChanged || !before.autoSchedule)
   const estimate = settings.workloadMode === 'estimate' && !!workspace &&
-    (assignedIds || calendarChanged || before.workloadMode !== 'estimate' || before.resourceCalendar !== settings.resourceCalendar)
+    (assignedIds || realign || calendarChanged || before.workloadMode !== 'estimate' || before.resourceCalendar !== settings.resourceCalendar)
   if (!realign && !estimate) return empty
   const automatic = new Set(activeScheduleTasks(tasks).filter(t => t.auto_schedule !== false).map(t => t.id))
   const summaries = new Set(tasks.filter(t => !t.is_deleted).map(t => t.parent_id))
