@@ -81,7 +81,7 @@ module.exports = async function checkProjectGuide(browser, url) {
     await page.waitForSelector('[data-gantt-grid] [data-task-row]')
     await checkGanttRows(page)
     await page.click('.project-guide-entry button')
-    assert.match(await page.$eval('.project-guide', el => el.textContent), /视频 2:13.*分步教程 5 步/)
+    assert.match(await page.$eval('.project-guide', el => el.textContent), /视频 2:13.*分步教程 7 步/)
     await page.setRequestInterception(true)
     page.on('request', request => {
       if (new URL(request.url()).hostname === 'www.youtube-nocookie.com') return request.respond({status:200, contentType:'text/html', body:''})
@@ -102,15 +102,17 @@ module.exports = async function checkProjectGuide(browser, url) {
     }
     await page.click('.project-guide-entry button')
     await page.click('.project-guide-cards button:last-child')
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 7; i++) {
       await page.waitForFunction(n => document.querySelector('.project-guide small')?.textContent.includes('第 '+n+' 步'), {}, i)
       await page.waitForSelector('.project-guide-highlight')
       if (i === 5) assert.ok(await page.$('[data-toolbar-row="progress"].project-guide-highlight'))
+      if (i === 6) assert.ok(await page.$('.gantt-view-trigger.project-guide-highlight'))
+      if (i === 7) assert.ok(await page.$('[aria-label="显示设置"].project-guide-highlight'))
       if (i === 3) {
         await click('.project-guide', '上一步')
         await click('.project-guide', '下一步')
       }
-      await click('.project-guide', i === 5 ? '完成' : '下一步')
+      await click('.project-guide', i === 7 ? '完成' : '下一步')
     }
     assert.ok(await page.$eval('.project-guide-entry button', b => document.activeElement === b))
     assert.equal(await page.$('.project-guide-highlight'), null)
