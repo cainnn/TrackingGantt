@@ -111,7 +111,8 @@ async function checkSizes() {
         height:innerWidth<=540 || row.bottom<=120,
         fits:['.project-view-bar','.project-workspace-header','.gantt-tool-row'].every(check),
         mobileTabs:innerWidth>540 || check('.project-view-nav'),
-        end:fits('.chart-more-tools') && fits('[data-action=toggle-fullscreen]') && fits('.project-star'),
+        end:fits('.chart-more-tools') && fits('[data-action=toggle-fullscreen]') && fits('.project-star')
+          && fits('.gantt-view-trigger') && fits('[aria-label="显示设置"]'),
         reachable:fits('.project-heading-actions button[aria-haspopup=menu]') && fits('[aria-label="时间轴缩放"]'),
         date:date.width>0 && date.right<=save.left+1 && save.right<=innerWidth+1 && Math.abs(date.y-save.y)<3,
       }

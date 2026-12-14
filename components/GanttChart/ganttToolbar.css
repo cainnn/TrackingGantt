@@ -110,18 +110,18 @@
   .timeline-slider { width:80px; }
   .toolbar-divider { margin-inline:3px; }
 }
-@container gantt-tools (max-width: 1100px) {
+@container gantt-tools (max-width: 1120px) {
   .gantt-tool-row > [aria-label="任务层级"] button span { display:none; }
   .gantt-tool-row > div > button[aria-label="级联排序"] .toolbar-menu-label { display:none; }
 }
-@container gantt-tools (max-width: 940px) {
+@container gantt-tools (max-width: 960px) {
   .gantt-tool-row > .chart-field-button span,.gantt-tool-row > .chart-export-button span,.gantt-tool-row > .workspace-filter > button > span { display:none; }
   .gantt-tool-row > .workspace-filter b { position:absolute; top:0; right:0; }
   .timeline-slider { width:62px; }
 }
 @container gantt-tools (max-width: 830px) {
   .gantt-tool-row { padding-inline:4px; gap:0; }
-  .gantt-tool-row > .toolbar-divider { margin-inline:2px; }
+  .gantt-tool-row > .toolbar-divider { margin-inline:1px; }
   .gantt-tool-row > button,.gantt-tool-row > div > button { padding-inline:4px; }
 }
 @container gantt-tools (min-width: 501px) {
@@ -139,9 +139,10 @@
   .gantt-tool-row > div > button[aria-label="显示设置"] { gap:2px; }
 }
 @container gantt-tools (max-width: 350px) {
-  .gantt-tool-row > button { width:25px; }
+  .gantt-tool-row > button.w-8,.gantt-tool-row > .gantt-critical-toggle { width:24px; }
   .gantt-tool-row .timeline-zoom button { width:18px; }
   .timeline-stops i { width:4px; height:4px; }
+  .timeline-stops i:nth-child(even):not(:last-child) { display:none; }
   .timeline-stops { left:4px; right:4px; }
 }
 @media (forced-colors:active) {
