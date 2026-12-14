@@ -106,7 +106,7 @@ export function POST(req: NextRequest) {
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING RETURNING *`,[user.userId,user.teamId,name,dates[0]?.slice(0,10) ?? null,
       dates.at(-1)?.slice(0,10) ?? null,input.statusDate,input.time_granularity,mode,projectId])
     if (!project) {
-      const existing=await db.query('SELECT * FROM projects WHERE id=$1 AND user_id=$2 AND team_id=$3',[projectId,user.userId,user.teamId])
+      const existing=await db.query('SELECT * FROM projects WHERE id=$1 AND user_id=$2 AND team_id=$3 AND archived_at IS NULL',[projectId,user.userId,user.teamId])
       if (!existing.rowCount) throw new InputError('导入请求冲突，请重新打开向导',409)
       return existing.rows[0]
     }

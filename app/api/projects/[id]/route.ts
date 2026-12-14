@@ -1,5 +1,7 @@
 import { invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
+import { confirmedProjectPlan, lockManagedProject, projectAdminApi } from '@/lib/server/projectManagement'
+import { body as readBody } from '@/lib/server/teamApi'
 import { canRecordStatus } from '@/lib/statusVersion'
 import { SettingsError, validateProjectSettings } from '@/lib/projectSettings'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
@@ -55,7 +57,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    await lockAndCheckPlan(client, id, req.headers)
+    await lockAndCheckPlan(client, id, req.headers, true)
     const access = projectAccessSql(auth.value, 2)
     const mode = projectAccessModeSql(auth.value, access.values.length + 2)
     const existing = await client.query(`SELECT p.*, ${mode.sql} FROM projects p WHERE p.id = $1 AND (${access.sql}) FOR UPDATE OF p`, [id, ...access.values, ...mode.values])
@@ -156,19 +158,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
 }
 
 export async function DELETE(req: NextRequest, { params }: Params) {
-  const auth = await getAuthUser(req)
-  if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
-  const writeBlock = requireAdministrator(auth); if (writeBlock) return writeBlock
-  const { id } = await params
-
-  if (!isUuid(id)) return NextResponse.json(failure('Project not found', 404), { status: 404 })
-  const access = projectAccessSql(auth.value, 2)
-  const result = await pool.query(
-    `DELETE FROM projects p WHERE p.id = $1 AND (${access.sql}) RETURNING id`,
-    [id, ...access.values]
-  )
-  if (result.rows.length === 0) {
-    return NextResponse.json(failure('Project not found', 404), { status: 404 })
-  }
-  return NextResponse.json(success({ deleted: true }))
+  return projectAdminApi(req, async (db, user) => {
+    const project = await lockManagedProject(db, user.teamId, (await params).id)
+    // Directory and bulk deletion predate revision-aware confirmation on the project page.
+    if (req.headers.has('x-gantt-plan-revision')) {
+      await confirmedProjectPlan(db, req, project, (await readBody(req)).projectName)
+    }
+    await db.query('DELETE FROM projects WHERE id=$1', [project.id])
+    return { deleted: true }
+  })
 }

@@ -6,7 +6,7 @@ import { toDateTimeStr } from '../clientTime'
 
 export const PLAN_REVISION_HEADER = 'x-gantt-plan-revision'
 export class PlanSaveConflict extends Error {
-  constructor() { super('后台计划已在其他窗口或被其他用户修改，本次保存已停止，未保存的修改仍保留；请核对最新计划后再提交') }
+  constructor(message = '后台计划已在其他窗口或被其他用户修改，本次保存已停止，未保存的修改仍保留；请核对最新计划后再提交') { super(message) }
 }
 
 /** Caller holds the project write lock, or uses a repeatable-read transaction. */
@@ -29,9 +29,17 @@ export async function readPlanState(client: PoolClient, projectId: string): Prom
   return { ...state, revision: createHash('sha256').update(JSON.stringify(stable(canonical))).digest('hex') }
 }
 
-export async function lockAndCheckPlan(client: PoolClient, projectId: string, headers: Headers) {
+export async function lockPlan(client: PoolClient, projectId: string) {
   await client.query("SET LOCAL lock_timeout = '10s'")
-  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [projectId])
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [projectId.toLowerCase()])
+}
+
+export async function lockAndCheckPlan(client: PoolClient, projectId: string, headers: Headers, scopeCheckedUnderLock = false) {
+  await lockPlan(client, projectId)
+  // An archive can finish between the initial access check and acquisition of this lock.
+  if (!scopeCheckedUnderLock && !(await client.query('SELECT 1 FROM projects WHERE id=$1 AND archived_at IS NULL', [projectId])).rowCount) {
+    throw new PlanSaveConflict('项目已归档或删除，请返回所有项目核对。')
+  }
   const expected = headers.get(PLAN_REVISION_HEADER)
   if (expected && (await readPlanState(client, projectId)).revision !== expected) throw new PlanSaveConflict()
 }

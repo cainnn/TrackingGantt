@@ -1,5 +1,6 @@
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
+import { lockPlan } from '@/lib/server/planRevision'
 import { validReportedPercent } from '@/lib/projectProgress'
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
@@ -418,9 +419,13 @@ export async function POST(req: NextRequest, { params }: Params) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [projectId])
+    await lockPlan(client, projectId)
 
-    const project = await client.query('SELECT custom_fields FROM projects WHERE id=$1 FOR UPDATE', [projectId])
+    const project = await client.query('SELECT custom_fields FROM projects WHERE id=$1 AND archived_at IS NULL FOR UPDATE', [projectId])
+    if (!project.rowCount) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure('项目已归档或删除，导入已停止', 409), { status: 409 })
+    }
     const oldFields = normalizeCustomFields(project.rows[0]?.custom_fields ?? [])
     const { fields, idMap } = mergeImportedCustomFields(oldFields, normalizeCustomFields(body.custom_fields ?? []))
     const previous = await client.query('SELECT task_code, custom_values, custom_fields FROM tasks WHERE project_id=$1 AND is_deleted=false', [projectId])

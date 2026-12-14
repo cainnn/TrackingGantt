@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     const result = await pool.query(`
       SELECT p.id, p.name, p.user_id, u.username AS creator_name,
         ARRAY(SELECT pm.user_id FROM project_memberships pm WHERE pm.project_id = p.id) AS member_ids
-      FROM projects p JOIN users u ON u.id = p.user_id WHERE p.team_id=$1 ORDER BY p.created_at DESC, p.id
+      FROM projects p JOIN users u ON u.id = p.user_id WHERE p.team_id=$1 AND p.archived_at IS NULL ORDER BY p.created_at DESC, p.id
     `,[auth.value.teamId])
     return NextResponse.json(success(result.rows))
   } catch (error) {
@@ -36,7 +36,7 @@ async function changeMembership(req: NextRequest, associate: boolean) {
     // Lock the target user while checking their role and updating an association.
     const user = await client.query(`SELECT u.role FROM users u WHERE u.id=$1 AND (u.role='administrator' OR EXISTS
         (SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id=$2)) FOR UPDATE`,[userId,auth.value.teamId])
-    const project = await client.query('SELECT id FROM projects WHERE id=$1 AND team_id=$2 FOR KEY SHARE',[projectId,auth.value.teamId])
+    const project = await client.query('SELECT id FROM projects WHERE id=$1 AND team_id=$2 AND archived_at IS NULL FOR SHARE',[projectId,auth.value.teamId])
     if (!user.rows.length || !project.rows.length) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('用户或项目不存在，请刷新后重试', 404), { status: 404 })

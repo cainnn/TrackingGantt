@@ -57,7 +57,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     await client.query('BEGIN')
     // A manual stage change writes both the board and the plan. Use the same
     // lock order as plan saves and compare the exact percent seen by the editor.
-    if (patch?.stage) await lockAndCheckPlan(client, id, req.headers)
+    if (patch?.stage) await lockAndCheckPlan(client, id, req.headers, true)
     const access = projectAccessSql(auth.value, 2)
     const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.project_settings, p.time_granularity
       FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE`, [id, ...access.values])).rows[0]

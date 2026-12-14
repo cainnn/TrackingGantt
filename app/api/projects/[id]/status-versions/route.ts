@@ -26,7 +26,7 @@ async function handle(req: NextRequest, { params }: Params, writing: boolean) {
   try {
     await client.query(writing ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
     // Revision validation must follow the idempotency check for a lost response.
-    if (writing) await lockAndCheckPlan(client, id, new Headers())
+    if (writing) await lockAndCheckPlan(client, id, new Headers(), true)
     const hourly = await statusProject(client, id, auth.value, writing || prepare, writing)
     if (writing) {
       if (!revision || !/^[a-f0-9]{64}$/.test(revision)) throw new StatusVersionError('请先读取最新计划再保存状态日期版本', 428)
