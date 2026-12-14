@@ -35,7 +35,26 @@ async function click(label, scope = 'body') {
   await handle.asElement().click({ delay: 50 }); await handle.dispose();
   await page.waitForFunction(count => window.__trustedClicks > count, {}, before);
 }
-async function openCheck() { await click('任务操作'); await click('检查与修复'); await page.waitForSelector(dialog); }
+async function openCheck() {
+  await click('更多工具')
+  await page.click('.workspace-analysis-menu > summary')
+  await click('修复排程')
+  await page.waitForSelector(dialog)
+}
+async function saveDraft() {
+  await click('保存', '[data-toolbar-row="progress"]')
+  await page.waitForSelector(review)
+  await click('确认并保存',review)
+  await saved()
+}
+async function showColumns() {
+  await click('添加或隐藏任务列')
+  for(const name of ['任务类型','开始时间']) {
+    const label=await page.waitForFunction(name=>[...document.querySelectorAll('.task-column-menu label')].find(l=>l.textContent.trim()===name),{},name)
+    if(!await label.evaluate(l=>l.querySelector('input').checked))await label.asElement().click()
+  }
+  await click('关闭任务显示列')
+}
 async function previewIds(expected) {
   assert.deepEqual((await page.$$eval('[data-repair-task]', rows => rows.map(row => row.dataset.repairTask))).sort(), [...expected].sort());
 }
@@ -46,6 +65,8 @@ async function saved() {
 async function loginAndOpen() {
   await page.waitForFunction(() => { const form = document.querySelector('form'); return form && Object.keys(form).some(key => key.startsWith('__reactProps$')); });
   await page.type('input[type=text]', login); await page.type('input[type=password]', password); await click('登录');
+  await page.waitForSelector('.workspace-sidebar')
+  await click('所有项目','.workspace-sidebar')
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await page.click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
 }
 async function waitForProject() {
@@ -111,7 +132,7 @@ async function main() {
   assert.equal(await page.$eval('[data-status-date-handle="body"]', element => element.getAttribute('aria-valuetext')), line);
   pass('修复含全部联动可一步撤销/重做，修复前后未写库，状态日期线不变，重复检查无待修复项');
 
-  await click('保存', '[data-toolbar-row="progress"]'); await saved(); assert.equal(await page.$(review), null);
+  await saveDraft(); assert.equal(await page.$(review), null);
   const persisted = await state();
   for (const id of [root, child, none, disabledDep]) {
     const task = persisted.tasks.find(task => task.id === id);
@@ -121,17 +142,18 @@ async function main() {
   assert.equal(normalized(persisted.tasks.find(task => task.id === successor).start_date), `${day(2)}T00:00`);
   const changedIds = new Set([summary, child, root, successor, none, disabledDep]);
   for (const before of initial.tasks.filter(task => !changedIds.has(task.id))) assert.deepEqual(persisted.tasks.find(task => task.id === before.id), before);
-  assert.equal((await versions()).length, 0);
+  assert.equal((await versions()).length, 1);
   await reload(); await saved(); await openCheck(); await previewIds([]); await click('取消', dialog);
   assert.deepEqual(await state(), persisted);
-  pass('草稿直接保存，无审核/原因/版本；工期与自动属性保留，其他任务不变，重进项目不回退');
+  pass('草稿经审核保存，不填原因也会保留版本；工期与自动属性保留，其他任务不变，重进项目不回退');
 
   // Restore only the fixture dates to exercise the stable review path.
   await api(`/tasks/${project.id}`, 'PUT', tasks);
-  await reload(); await page.select('select[aria-label="计划状态"]', 'stable');
-  await openCheck(); await click('修复 4 个任务', dialog); await click('确认变更'); await page.waitForSelector(review);
-  assert.equal(await page.$eval(review, element => [...element.querySelectorAll('button')].find(button => button.textContent.trim() === '确认并保存').disabled), true);
-  const reasons = await page.$$(`${review} textarea[aria-required=true]`); assert.ok(reasons.length >= 2);
+  await api(`/projects/${project.id}`,'PUT',{planning_status:'stable'})
+  await reload(); assert.equal(await page.$('select[aria-label="计划状态"]'),null);
+  await openCheck(); await click('修复 4 个任务', dialog); await click('保存','[data-toolbar-row="progress"]'); await page.waitForSelector(review);
+  assert.equal(await page.$eval(review, element => [...element.querySelectorAll('button')].find(button => button.textContent.trim() === '确认并保存').disabled), false);
+  const reasons = await page.$$(`${review} textarea[aria-label$="变更原因"]`); assert.ok(reasons.length >= 2);
   for (const reason of reasons) await reason.type('检查发现无前置任务，按今天启动计划');
   await page.screenshot({ path: path.join(output, 'stable-review.png'), fullPage: true });
   await click('确认并保存', review); await saved();
@@ -140,38 +162,39 @@ async function main() {
   assert.equal(normalized(snapshot.snapshot.tasks.find(task => task.id === root).start_date), `${today}T00:00`);
   assert.equal(normalized((await api(`/projects/${project.id}`)).status_date), `${today}T00:00`);
   await reload(); await saved();
-  pass('稳定态修复仍要求原因，保存后版本、数据库与状态日期一致');
+  pass('稳定态支持选填原因，保存后版本、数据库与状态日期一致');
 
-  await makeProject('minute', null);
+  await makeProject('hour', null);
   const minuteId = randomUUID();
-  await api(`/tasks/${project.id}`, 'POST', [{ id: minuteId, name: '分钟任务', task_code: '1', parent_id: null, order_index: 0,
-    start_date: date(12, '23:30'), end_date: date(13, '01:05'), duration: 95, duration_unit: 'minute', auto_schedule: true, constraint_type: 'asap' }]);
+  await api(`/tasks/${project.id}`, 'POST', [{ id: minuteId, name: '小时任务', task_code: '1', parent_id: null, order_index: 0,
+    start_date: date(12, '23:00'), end_date: date(13, '01:00'), duration: 120, duration_unit: 'hour', auto_schedule: true, constraint_type: 'asap' }]);
   clicks += await page.evaluate(() => window.__trustedClicks);
   await page.goto(`${base}/projects/${project.id}`, { waitUntil: 'networkidle2' }); await waitForProject(); await saved();
   await openCheck(); await previewIds([minuteId]);
   assert.ok(await page.$eval(dialog, (element, today) => element.textContent.includes(today) && element.textContent.includes('无前置的未来任务对齐到上方时间'), today));
   await page.screenshot({ path: path.join(output, 'minute-preview.png'), fullPage: true });
   const minuteAnchor = await page.$eval(`${dialog} [data-repair-task] td:nth-child(4)`, element => element.textContent.trim().replace(' ', 'T'));
-  await click('修复 1 个任务', dialog); await click('保存', '[data-toolbar-row="progress"]'); await saved();
+  await click('修复 1 个任务', dialog); await saveDraft();
   const minute = (await state()).tasks[0];
-  assert.equal(normalized(minute.start_date), minuteAnchor); assert.equal((Date.parse(`${normalized(minute.end_date)}Z`) - Date.parse(`${minuteAnchor}Z`)) / 60000, 95); assert.equal(minute.duration, 95);
+  assert.equal(normalized(minute.start_date), minuteAnchor); assert.equal((Date.parse(`${normalized(minute.end_date)}Z`) - Date.parse(`${minuteAnchor}Z`)) / 60000, 120); assert.equal(minute.duration, 120);
   await reload(); await saved(); await openCheck(); await previewIds([]); await click('取消', dialog);
-  assert.equal(normalized((await state()).tasks[0].start_date), minuteAnchor); assert.equal((await versions()).length, 0);
-  pass('分钟级对齐预览时间并保留 95 分钟工期；无状态日期、项目开始在未来时，修复保存后刷新仍保持当天');
-  for (const granularity of ['day', 'minute']) {
-    const minuteMode = granularity === 'minute';
+  assert.equal(normalized((await state()).tasks[0].start_date), minuteAnchor); assert.equal((await versions()).length, 1);
+  pass('小时级对齐预览时间并保留 2 小时工期；无状态日期、项目开始在未来时，修复保存后刷新仍保持当天');
+  for (const granularity of ['day', 'hour']) {
+    const minuteMode = granularity === 'hour';
     await makeProject(granularity, minuteMode ? null : date(10), day(-10));
     const [inlineId, editorId, bulkA, bulkB, predecessor, orphan] = Array.from({ length: 6 }, randomUUID);
-    const start = minuteMode ? date(-4, '09:15') : date(-4);
-    const end = minuteMode ? date(-4, '10:45') : date(-2);
-    const duration = minuteMode ? 90 : 2880;
+    const start = minuteMode ? date(-4, '09:00') : date(-4);
+    const end = minuteMode ? date(-4, '11:00') : date(-2);
+    const duration = minuteMode ? 120 : 2880;
     const rows = [inlineId, editorId, bulkA, bulkB, predecessor, orphan].map((id, index) => ({ id, name: `历史开始-${index + 1}`, task_code: String(index + 1), parent_id: null,
       order_index: index, start_date: start, end_date: end, duration, auto_schedule: id === orphan, constraint_type: 'asap', duration_unit: granularity }));
-    Object.assign(rows[4], { start_date: minuteMode ? date(-5, '09:15') : date(-6), end_date: start, duration: minuteMode ? 1440 : 2880 });
+    Object.assign(rows[4], { start_date: minuteMode ? date(-5, '09:00') : date(-6), end_date: start, duration: minuteMode ? 1440 : 2880 });
     await api(`/tasks/${project.id}`, 'POST', rows);
     await api(`/dependencies/${project.id}`, 'POST', { from_task_id: predecessor, to_task_id: orphan, type: 2 });
     clicks += await page.evaluate(() => window.__trustedClicks);
     await page.goto(`${base}/projects/${project.id}`, { waitUntil: 'networkidle2' }); await waitForProject(); await saved();
+    await showColumns()
     const baseline = await state(), writesBefore = report.writes.length;
     const nameCell = id => `[data-task-cell="${id}"][data-col="name"]`;
     const typeCell = id => `[data-task-cell="${id}"][data-col="taskType"]`;
@@ -201,7 +224,7 @@ async function main() {
     }
     await openCheck(); await previewIds([]); await click('取消', dialog);
     assert.equal(report.writes.length, writesBefore); assert.deepEqual(await state(), baseline);
-    await click('保存', '[data-toolbar-row="progress"]'); await saved();
+    await saveDraft();
     const persisted = await state(); assert.equal(persisted.dependencies.length, 0);
     for (const before of baseline.tasks) {
       const after = persisted.tasks.find(task => task.id === before.id);
@@ -209,9 +232,9 @@ async function main() {
       assert.equal(after.auto_schedule, before.id !== predecessor);
     }
     await reload(); await saved(); await openCheck(); await previewIds([]); await click('取消', dialog);
-    assert.deepEqual(await state(), persisted); assert.equal((await versions()).length, 0);
+    assert.deepEqual(await state(), persisted); assert.equal((await versions()).length, 1);
     await page.screenshot({ path: path.join(output, `${granularity}-past-start-preserved.png`), fullPage: true });
-    pass(`${granularity === 'day' ? '天级' : '分钟级'}历史任务在表格切自动、编辑窗口切自动、批量设自动及删除最后前置后，原开始/结束/工期保持，保存重进也不推到今天`);
+    pass(`${granularity === 'day' ? '天级' : '小时级'}历史任务在表格切自动、编辑窗口切自动、批量设自动及删除最后前置后，原开始/结束/工期保持，保存重进也不推到今天`);
   }
   assert.deepEqual(report.pageErrors, []); report.trustedClicks = clicks + await page.evaluate(() => window.__trustedClicks); report.passed = true;
 }

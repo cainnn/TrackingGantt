@@ -6,7 +6,7 @@ const puppeteer = require('puppeteer');
 const base = process.argv[2] || 'http://127.0.0.1:3127';
 const projects = [], users = [], errors = [];
 const modal = '[role="dialog"][aria-label="编辑任务"]';
-const settings = '[role="dialog"][aria-label="显示设置"]';
+const settings = '[role="dialog"][aria-label="任务显示列"]';
 let token, browser, page;
 async function api(route, method = 'GET', body, expected = 200) {
   const response = await fetch(`${base}/api${route}`, { method, headers: {
@@ -41,16 +41,18 @@ async function editDate(id, col, value, key = 'Enter') {
 async function save() {
   await page.waitForFunction(() => document.querySelector('[data-action="save-plan"]')?.disabled === false);
   await page.click('[data-action="save-plan"]');
+  await page.waitForSelector('[aria-label="变更审核"]')
+  await click('确认并保存','[aria-label="变更审核"]')
   await page.waitForFunction(() => { const button = document.querySelector('[data-action="save-plan"]'); return button?.disabled === true && !button.textContent.includes('保存中'); });
 }
 async function columns() {
-  await click('显示设置'); await click('全不选', settings);
+  await click('添加或隐藏任务列'); await click('仅显示任务名称', settings);
   for (const label of ['开始时间', '完成时间', '持续时间']) {
     const checkbox = await page.evaluateHandle(({ label, settings }) => [...document.querySelectorAll(`${settings} label`)]
       .find(e => e.textContent.trim() === label)?.querySelector('input'), { label, settings });
     assert.ok(checkbox.asElement()); await checkbox.asElement().click(); await checkbox.dispose();
   }
-  await click('关闭显示设置');
+  await click('关闭任务显示列');
 }
 async function openTask(id) { await page.click(cell(id, 'name')); await click('编辑任务'); await page.waitForSelector(modal); }
 function pass(message) { console.log(`PASS ${message}`); }
@@ -72,9 +74,11 @@ async function main() {
     make(blocked, '封网', '2026-08-18', '2026-08-27', 1), make(next, '提交采购', '2026-08-27', '2026-09-01', 2),
     make(manual, '数字日期录入', '2026-08-10', '2026-08-27', 3, { auto_schedule: false })], 201);
   for (const [from, to] of [[first, blocked], [blocked, next]]) await api(`/dependencies/${project.id}`, 'POST', { from_task_id: from, to_task_id: to, type: 2 }, 201);
-  await api(`/tasks/${minute.id}`, 'POST', [make(minuteTask, '分钟日期录入', '2026-08-14T09:35:00', '2026-08-14T11:00:00', 0, { auto_schedule: false, duration_unit: 'minute' })], 201);
+  await api(`/tasks/${minute.id}`, 'POST', [make(minuteTask, '分钟日期录入', '2026-08-14T09:35:00', '2026-08-14T11:00:00', 0, { auto_schedule: false, duration_unit: 'minute' })], 400);
+  assert.equal((await api(`/tasks/${minute.id}`)).tasks.length,0,'non-hour input is rejected atomically')
+  await api(`/tasks/${minute.id}`, 'POST', [make(minuteTask, '小时日期录入', '2026-08-14T09:00:00', '2026-08-14T11:00:00', 0, {auto_schedule:false,duration_unit:'hour'})],201)
   assert.equal((await api(`/projects/${project.id}`)).start_date, '2026-08-10T00:00:00');
-  assert.equal((await api(`/projects/${minute.id}`)).start_date, '2026-08-14T09:35:00');
+  assert.equal((await api(`/projects/${minute.id}`)).start_date, '2026-08-14T09:00:00');
   assert.equal((await api(`/projects/${project.id}`, 'PUT', { start_date: '2030-01-01' })).start_date, '2026-08-10T00:00:00');
   pass('project metadata follows task minimum and ignores independent manual start overrides');
   browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] }); page = await browser.newPage();
@@ -84,6 +88,8 @@ async function main() {
   });
   await page.goto(`${base}/login`, { waitUntil: 'networkidle0' });
   await page.type('input[type="text"]', username); await page.type('input[type="password"]', password); await click('登录');
+  await page.waitForSelector('.workspace-sidebar')
+  await click('所有项目','.workspace-sidebar')
   await page.waitForSelector(`a[href="/projects/${project.id}"]`);
   assert.equal(await page.$eval(`[data-project-start="${project.id}"]`, e => e.textContent), '2026-08-10');
   await page.click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]'); await columns();
@@ -118,15 +124,16 @@ async function main() {
   await api(`/tasks/${project.id}`, 'DELETE', { ids: [first] });
   assert.equal((await api(`/projects/${project.id}`)).start_date, '2026-08-14T00:00:00');
   pass('status-date text entry also normalizes once, and moving/deleting the earliest task resynchronizes the project');
-  await page.click('a[href="/dashboard"]'); await page.waitForSelector(`a[href="/projects/${minute.id}"]`);
+  await page.click('a[href="/dashboard"]'); await page.waitForSelector('.workspace-sidebar')
+  await click('所有项目','.workspace-sidebar'); await page.waitForSelector(`a[href="/projects/${minute.id}"]`);
   await page.click(`a[href="/projects/${minute.id}"]`); await page.waitForSelector('[data-task-row]'); await columns();
-  await editDate(minuteTask, 'start', '260814 10:15'); await save();
-  assert.equal((await api(`/projects/${minute.id}`)).start_date, '2026-08-14T10:15:00');
-  assert.equal((await api(`/tasks/${minute.id}`)).tasks[0].duration, 45);
+  await editDate(minuteTask, 'start', '260814 10:00'); await save();
+  assert.equal((await api(`/projects/${minute.id}`)).start_date, '2026-08-14T10:00:00');
+  assert.equal((await api(`/tasks/${minute.id}`)).tasks[0].duration, 60);
   assert.deepEqual(errors, []);
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gantt-date-start-'));
   await page.screenshot({ path: path.join(output, 'verified.png'), fullPage: true }); console.log(`Screenshot: ${output}/verified.png`);
-  pass('minute precision and project/role isolation remain intact; no browser errors');
+  pass('hour precision, rejection of non-hour input and project/role isolation verified; no browser errors');
 }
 main().catch(async error => {
   console.error(error); process.exitCode = 1;
