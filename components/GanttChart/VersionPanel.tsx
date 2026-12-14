@@ -233,6 +233,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
         dependencies: Array.isArray(snap.dependencies) ? snap.dependencies : [],
         lines: snap.lines,
+        projectSettings: snap.project_settings ?? null,
         progressMode: snap.progress_mode ?? 'auto',
         planningStatus: normalizePlanningStatus(snap.planning_status),
         customFields: snap.custom_fields,

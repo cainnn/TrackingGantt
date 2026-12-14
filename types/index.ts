@@ -47,6 +47,7 @@ export interface Project {
   end_date: string | null
   status_date: string | null
   time_granularity?: TimeGranularity  // 'day' 或 'hour'，创建时固定
+  project_settings?: import('../lib/projectSettings').ProjectSettings | null
   progress_mode?: ProgressMode
   planning_status?: PlanningStatus
   custom_fields?: TaskCustomField[]

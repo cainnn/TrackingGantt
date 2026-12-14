@@ -1,5 +1,7 @@
 import { invalidScheduleField } from '@/lib/projectPrecision'
-import { getAccessibleProject } from '@/lib/projectAccess'
+import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
+import { canRecordStatus } from '@/lib/statusVersion'
+import { SettingsError, validateProjectSettings } from '@/lib/projectSettings'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
@@ -55,11 +57,24 @@ export async function PUT(req: NextRequest, { params }: Params) {
     await client.query('BEGIN')
     await lockAndCheckPlan(client, id, req.headers)
     const access = projectAccessSql(auth.value, 2)
-    const existing = await client.query(`SELECT * FROM projects p WHERE p.id = $1 AND (${access.sql}) FOR UPDATE`, [id, ...access.values])
+    const mode = projectAccessModeSql(auth.value, access.values.length + 2)
+    const existing = await client.query(`SELECT p.*, ${mode.sql} FROM projects p WHERE p.id = $1 AND (${access.sql}) FOR UPDATE OF p`, [id, ...access.values, ...mode.values])
     if (!existing.rows.length) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('Project not found', 404), { status: 404 })
     }
+    const changeSettings = Object.hasOwn(body, 'project_settings')
+    if (changeSettings) {
+      if (auth.value.shareProjectId || !canRecordStatus({ ...auth.value, id: auth.value.userId }, existing.rows[0])) {
+        await client.query('ROLLBACK')
+        return NextResponse.json(failure('仅项目所有者、项目经理及管理员可修改项目设置', 403), { status: 403 })
+      }
+      if (!req.headers.get('x-gantt-plan-revision')) {
+        await client.query('ROLLBACK')
+        return NextResponse.json(failure('修改项目设置需要最新的计划版本，请刷新后重试', 428), { status: 428 })
+      }
+    }
+    const settings = changeSettings && body.project_settings !== null ? validateProjectSettings(body.project_settings) : null
     const precisionError = invalidScheduleField({ start_date, end_date, status_date }, existing.rows[0])
     if (precisionError) {
       await client.query('ROLLBACK')
@@ -121,11 +136,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
            progress_mode = COALESCE($10, progress_mode),
            planning_status = COALESCE($7, planning_status),
            custom_fields = COALESCE($8::jsonb, custom_fields),
+           project_settings = CASE WHEN $11 THEN $12::jsonb ELSE project_settings END,
            plan_baseline = $9::jsonb
        WHERE p.id = $6
        RETURNING *`,
       [name ?? null, start_date ?? null, end_date ?? null,
-       Object.hasOwn(body, 'status_date'), status_date ?? null, id, planning_status ?? null, fields ? JSON.stringify(fields) : null, JSON.stringify(baseline), body.progress_mode ?? null]
+       Object.hasOwn(body, 'status_date'), status_date ?? null, id, planning_status ?? null, fields ? JSON.stringify(fields) : null, JSON.stringify(baseline), body.progress_mode ?? null, changeSettings, settings ? JSON.stringify(settings) : null]
     )
     const headers = await planRevisionHeaders(client, id, req.headers)
     await client.query('COMMIT')
@@ -133,7 +149,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     if (err instanceof PlanSaveConflict) return NextResponse.json(failure(err.message, 409), { status: 409 })
-    if (err instanceof CustomFieldError) return NextResponse.json(failure(err.message, 400), { status: 400 })
+    if (err instanceof CustomFieldError || err instanceof SettingsError) return NextResponse.json(failure(err.message, 400), { status: 400 })
     console.error('Update project failed:', err)
     return NextResponse.json(failure('保存项目失败，请重试', 500), { status: 500 })
   } finally { client.release() }

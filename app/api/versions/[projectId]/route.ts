@@ -71,7 +71,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const isAutosave: boolean = body.is_autosave === true
     const description: string | null = body.description ?? null
     const projectRes = await client.query(
-      'SELECT time_granularity, progress_mode, status_date, planning_status, custom_fields, plan_baseline FROM projects WHERE id = $1',
+      'SELECT time_granularity, project_settings, progress_mode, status_date, planning_status, custom_fields, plan_baseline FROM projects WHERE id = $1',
       [projectId],
     )
     const isMinuteProject = isHourlyProject(projectRes.rows[0]?.time_granularity)
@@ -114,6 +114,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const linesResult = await client.query('SELECT id, project_id, name, line_date, color, visible FROM project_lines WHERE project_id = $1 ORDER BY line_date', [projectId])
     const snapshot = { tasks: snapshotTasks, dependencies: snapshotDeps, lines: linesResult.rows,
       ...(ordinary && { tracking_status_date: projectRes.rows[0]?.status_date ?? null }),
+      project_settings: projectRes.rows[0]?.project_settings ?? null,
       progress_mode: projectRes.rows[0]?.progress_mode, planning_status: normalizePlanningStatus(projectRes.rows[0]?.planning_status), custom_fields: projectRes.rows[0]?.custom_fields ?? [], plan_baseline: projectRes.rows[0]?.plan_baseline ?? null }
 
     // A retry after a lost confirmation can reuse the last undated snapshot.

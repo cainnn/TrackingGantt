@@ -79,7 +79,7 @@ export interface StatusRecord {
   driver?: StatusDriver
   moved: boolean
 }
-export interface StatusSnapshot extends Pick<SaveBaseline, 'tasks' | 'dependencies' | 'planBaseline' | 'lines' | 'customFields' | 'planningStatus'> {
+export interface StatusSnapshot extends Pick<SaveBaseline, 'tasks' | 'dependencies' | 'planBaseline' | 'lines' | 'customFields' | 'planningStatus' | 'projectSettings'> {
   workspace?: Pick<WorkspaceData, 'taskMeta' | 'resources'>
   records: StatusRecord[]
 }

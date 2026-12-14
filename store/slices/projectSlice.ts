@@ -58,6 +58,12 @@ const projectSlice = createSlice({
         state.currentProject.status_date = statusDate
       }
     },
+    setProjectSettings(state, action: PayloadAction<{ projectId: string; settings: import('../../lib/projectSettings').ProjectSettings }>) {
+      const { projectId, settings } = action.payload
+      const project = state.projects.find(p => p.id === projectId)
+      if (project) project.project_settings = settings
+      if (state.currentProject?.id === projectId) state.currentProject.project_settings = settings
+    },
     setProgressMode(state, action: PayloadAction<{ projectId: string; progressMode: ProgressMode }>) {
       const { projectId, progressMode } = action.payload
       const project = state.projects.find(p => p.id === projectId)
@@ -87,6 +93,6 @@ const projectSlice = createSlice({
 
 export const {
   setProjects, addProject, updateProject, deleteProject, setProjectHealth,
-  setCurrentProject, setStatusDate, setProgressMode, setPlanningStatus, setCustomFields, setPlanBaseline, setLoading, setError,
+  setCurrentProject, setStatusDate, setProjectSettings, setProgressMode, setPlanningStatus, setCustomFields, setPlanBaseline, setLoading, setError,
 } = projectSlice.actions
 export default projectSlice.reducer

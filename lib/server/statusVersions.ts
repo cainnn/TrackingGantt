@@ -165,7 +165,7 @@ export async function saveStatusVersion(client: PoolClient, id: string, auth: Jw
   const plan = await readPlanState(client, id)
   const snapshot: StatusSnapshot = {
     tasks: plan.tasks, dependencies: plan.dependencies, records: proposal.records, planBaseline: plan.planBaseline,
-    customFields: plan.customFields, lines: plan.lines, planningStatus: plan.planningStatus,
+    projectSettings: plan.projectSettings, customFields: plan.customFields, lines: plan.lines, planningStatus: plan.planningStatus,
     workspace: { resources, taskMeta: Object.fromEntries(proposal.records.map(r => [
       r.taskId, { ...names[r.taskId], stage: r.stage, ...(r.driver?.waiting && { waitingFor: r.driver.predecessors }) },
     ])) },

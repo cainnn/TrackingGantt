@@ -318,7 +318,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       const baseline = {
         tasks: taskData.value.tasks, dependencies: taskData.value.dependencies,
         statusDate: toDateTimeStr(projectData.value.status_date), progressMode: projectData.value.progress_mode, planningStatus: normalizePlanningStatus(projectData.value.planning_status), lines: linesData.value,
-        customFields: projectData.value.custom_fields ?? [], planBaseline: projectData.value.plan_baseline ?? null,
+        projectSettings: projectData.value.project_settings ?? null, customFields: projectData.value.custom_fields ?? [], planBaseline: projectData.value.plan_baseline ?? null,
       }
       dispatch(setCurrentProject(projectData.value))
       dispatch(resetDraft({ ...baseline, descriptions: {} }))
@@ -361,9 +361,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         const saved = tr.value
         const baseline = { tasks: saved.tasks, dependencies: saved.dependencies, lines: saved.lines,
           statusDate: saved.statusDate, progressMode: saved.progressMode ?? 'auto', planningStatus: normalizePlanningStatus(saved.planningStatus),
-          customFields: saved.customFields ?? [], planBaseline: saved.planBaseline ?? null }
+          projectSettings: saved.projectSettings ?? null, customFields: saved.customFields ?? [], planBaseline: saved.planBaseline ?? null }
         dispatch(setCurrentProject({ ...pr.value, status_date: baseline.statusDate, progress_mode: baseline.progressMode, planning_status: baseline.planningStatus,
-          custom_fields: baseline.customFields, plan_baseline: baseline.planBaseline }))
+          project_settings: baseline.projectSettings, custom_fields: baseline.customFields, plan_baseline: baseline.planBaseline }))
         setColW(isHourlyProject(pr.value.time_granularity) ? 1440 : 28)
         dispatch(setTasks({ tasks: baseline.tasks, dependencies: baseline.dependencies }))
         dispatch(setProjectLines(baseline.lines))

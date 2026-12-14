@@ -23,6 +23,7 @@ interface ViewSnapshot {
   versionId: string
   versionName: string
   lines?: ProjectLine[]
+  projectSettings?: import('../../lib/projectSettings').ProjectSettings | null
   progressMode?: import('../../types').ProgressMode
   planningStatus?: PlanningStatus
   customFields?: TaskCustomField[]

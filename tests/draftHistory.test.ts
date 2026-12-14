@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configureStore } from '@reduxjs/toolkit'
 import { beginProgressUpdate, finishProgressUpdate, rootReducer, createDraftMiddleware, labelDraftStep, initializeDraft, snapshotDraft, undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, resetDraft, hasDraftChanges, resolveScheduleConflict, flushDraftStep } from '../store/draftHistory'
-import { setCurrentProject, setStatusDate } from '../store/slices/projectSlice'
+import { projectSettings } from '../lib/projectSettings'
+import { setCurrentProject, setProjectSettings, setStatusDate } from '../store/slices/projectSlice'
 import { setTasks, updateTasks, addDependency, setSelectedIds, clearTasks, deleteTasks, setViewSnapshot, clearViewSnapshot } from '../store/slices/tasksSlice'
 import { addProjectLine } from '../store/slices/projectLinesSlice'
 import type { Task } from '../types'
@@ -20,6 +21,27 @@ function setup() {
   store.dispatch(initializeDraft({ projectId: 'p', baseline: snapshotDraft(store.getState()) }))
   return store
 }
+test('a calendar change, edits and undo share one step, retaining a later change across save', () => {
+  const store = setup()
+  const settings = projectSettings()
+  store.dispatch(labelDraftStep('项目设置'))
+  store.dispatch(setProjectSettings({ projectId: 'p', settings }))
+  store.dispatch(updateTasks([{ ...task, name: 'changed' }]))
+  store.dispatch(undoDraft())
+  assert.equal(hasDraftChanges(store.getState()), false)
+  assert.equal(store.getState().tasks.tasks[0].name, 'A')
+  store.dispatch(redoDraft())
+  const submitted = snapshotDraft(store.getState())
+  assert.deepEqual(submitted.projectSettings, settings)
+  store.dispatch(beginDraftSave())
+  store.dispatch(setProjectSettings({ projectId: 'p', settings: { ...settings, autoBudget: false } }))
+  store.dispatch(finishDraftSave(submitted))
+  assert.equal(store.getState().project.currentProject?.project_settings?.autoBudget, false)
+  assert.equal(hasDraftChanges(store.getState()), true)
+  store.dispatch(undoDraft())
+  assert.deepEqual(snapshotDraft(store.getState()), submitted)
+})
+
 test('one user operation undoes task edits, dependency changes and cascades together; selection has no history', async () => {
   const store = setup()
   const base = snapshotDraft(store.getState())

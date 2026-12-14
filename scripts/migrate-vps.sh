@@ -27,6 +27,7 @@ echo "对 ${VPS_USER}@${VPS_HOST}:${VPS_PORT}/${VPS_DB} 执行迁移..."
 PGPASSWORD="$VPS_PASSWORD" psql \
   -h "$VPS_HOST" -p "$VPS_PORT" -U "$VPS_USER" -d "$VPS_DB" \
   -v ON_ERROR_STOP=1 <<'SQL'
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS project_settings JSONB;
 ALTER TABLE tasks            ADD COLUMN IF NOT EXISTS rollup              BOOLEAN     DEFAULT false;
 ALTER TABLE tasks            ADD COLUMN IF NOT EXISTS inactive            BOOLEAN     DEFAULT false;
 ALTER TABLE tasks            ADD COLUMN IF NOT EXISTS project_boundary    VARCHAR(20) DEFAULT 'ask';

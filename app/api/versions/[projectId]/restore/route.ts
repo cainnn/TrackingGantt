@@ -1,4 +1,6 @@
-import { hasProjectAccess } from '@/lib/projectAccess'
+import { hasProjectAccess, projectAccessModeSql } from '@/lib/projectAccess'
+import { settingsEqual } from '@/lib/projectSettings'
+import { canRecordStatus } from '@/lib/statusVersion'
 import { NextRequest, NextResponse } from 'next/server'
 import type { PoolClient } from 'pg'
 import pool from '@/lib/db'
@@ -145,6 +147,19 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     const version = versionRes.rows[0]
+    // Old snapshots did not capture settings. Keep the current calendar when restoring one.
+    const restoreSettings = Object.hasOwn(version.snapshot ?? {}, 'project_settings')
+    const settings = version.snapshot?.project_settings ?? null
+    if (restoreSettings) {
+      const mode = projectAccessModeSql(auth.value, 2)
+      const { rows: [project] } = await client.query(
+        `SELECT p.user_id, p.project_settings, ${mode.sql} FROM projects p WHERE p.id = $1 FOR UPDATE OF p`, [projectId, ...mode.values])
+      if (!settingsEqual(project.project_settings, settings) &&
+        (auth.value.shareProjectId || !canRecordStatus({ ...auth.value, id: auth.value.userId }, project))) {
+        await client.query('ROLLBACK')
+        return NextResponse.json(failure('版本包含不同的项目设置，请联系项目所有者、项目经理或管理员恢复', 403), { status: 403 })
+      }
+    }
     const cutoff = version.snapshot?.tracking_status_date ?? version.status_date ?? null
     const tasks = asTaskArray(version.snapshot?.tasks)
     const dependencies = asDependencyArray(version.snapshot?.dependencies)
@@ -207,9 +222,9 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     await client.query(
       `UPDATE projects
-       SET progress_mode = $5, status_date = $1, planning_status = $3, custom_fields = COALESCE($4::jsonb, custom_fields), updated_at = NOW()
+       SET project_settings = CASE WHEN $6 THEN $7::jsonb ELSE project_settings END, progress_mode = $5, status_date = $1, planning_status = $3, custom_fields = COALESCE($4::jsonb, custom_fields), updated_at = NOW()
        WHERE id = $2`,
-      [cutoff, projectId, normalizePlanningStatus(version.snapshot?.planning_status), Array.isArray(version.snapshot?.custom_fields) ? JSON.stringify(version.snapshot.custom_fields) : null, version.snapshot?.progress_mode ?? 'auto'],
+      [cutoff, projectId, normalizePlanningStatus(version.snapshot?.planning_status), Array.isArray(version.snapshot?.custom_fields) ? JSON.stringify(version.snapshot.custom_fields) : null, version.snapshot?.progress_mode ?? 'auto', restoreSettings, settings ? JSON.stringify(settings) : null],
     )
 
     const [tasksRes, depsRes] = await Promise.all([

@@ -5,6 +5,7 @@ import tasks from './slices/tasksSlice'
 import projectLines from './slices/projectLinesSlice'
 import versions from './slices/versionsSlice'
 import type { Task, Dependency, ProjectLine, PlanningStatus, TaskCustomField, PlanBaseline } from '../types'
+import { settingsEqual, type ProjectSettings } from '../lib/projectSettings'
 import { baselinesEqual } from '../lib/planBaseline'
 import { customFieldsEqual } from '../lib/taskCustomFields'
 import { buildSaveDiff, hasAnyDiff, mergeSavedRecords } from '../lib/clientSave'
@@ -18,6 +19,7 @@ export interface DraftSnapshot {
   tasks: Task[]
   dependencies: Dependency[]
   statusDate: string | null
+  projectSettings?: ProjectSettings | null
   progressMode?: import('../types').ProgressMode
   planningStatus?: PlanningStatus
   customFields?: TaskCustomField[]
@@ -64,6 +66,7 @@ export function snapshotDraft(state: DraftRootState): DraftSnapshot {
   return {
     tasks: state.tasks.tasks, dependencies: state.tasks.dependencies,
     statusDate: toDateTimeStr(state.project.currentProject?.status_date ?? null),
+    projectSettings: state.project.currentProject?.project_settings ?? null,
     progressMode: state.project.currentProject?.progress_mode ?? 'auto',
     planningStatus: normalizePlanningStatus(state.project.currentProject?.planning_status),
     customFields: state.project.currentProject?.custom_fields ?? [],
@@ -79,6 +82,7 @@ export function linesEqual(a: ProjectLine[], b: ProjectLine[]): boolean {
 }
 export function draftsEqual(a: DraftSnapshot, b: DraftSnapshot): boolean {
   return toDateTimeStr(a.statusDate) === toDateTimeStr(b.statusDate)
+    && settingsEqual(a.projectSettings, b.projectSettings)
     && (a.progressMode ?? 'auto') === (b.progressMode ?? 'auto')
     && normalizePlanningStatus(a.planningStatus) === normalizePlanningStatus(b.planningStatus)
     && customFieldsEqual(a.customFields, b.customFields)
@@ -101,8 +105,8 @@ function restore(state: DraftRootState, value: DraftSnapshot): DraftRootState {
     },
     projectLines: { ...state.projectLines, lines: value.lines },
     project: { ...state.project,
-      currentProject: state.project.currentProject ? { ...state.project.currentProject, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, progress_mode: value.progressMode ?? 'auto', planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : null,
-      projects: state.project.projects.map(p => p.id === state.draft.projectId ? { ...p, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, progress_mode: value.progressMode ?? 'auto', planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : p),
+      currentProject: state.project.currentProject ? { ...state.project.currentProject, project_settings: value.projectSettings ?? null, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, progress_mode: value.progressMode ?? 'auto', planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : null,
+      projects: state.project.projects.map(p => p.id === state.draft.projectId ? { ...p, project_settings: value.projectSettings ?? null, plan_baseline: value.planBaseline ?? null, status_date: value.statusDate, progress_mode: value.progressMode ?? 'auto', planning_status: normalizePlanningStatus(value.planningStatus), custom_fields: value.customFields ?? [] } : p),
     },
   }
 }
@@ -112,6 +116,7 @@ function rebase(saved: DraftSnapshot, submitted: DraftSnapshot, current: DraftSn
     dependencies: mergeSavedRecords(saved.dependencies, submitted.dependencies, current.dependencies),
     lines: mergeSavedRecords(saved.lines, submitted.lines, current.lines),
     customFields: mergeSavedRecords(saved.customFields ?? [], submitted.customFields ?? [], current.customFields ?? []),
+    projectSettings: settingsEqual(current.projectSettings, submitted.projectSettings) ? saved.projectSettings : current.projectSettings,
     planBaseline: baselinesEqual(current.planBaseline, submitted.planBaseline) ? saved.planBaseline : current.planBaseline,
     statusDate: toDateTimeStr(current.statusDate) === toDateTimeStr(submitted.statusDate) ? saved.statusDate : current.statusDate,
     progressMode: (current.progressMode ?? 'auto') === (submitted.progressMode ?? 'auto') ? saved.progressMode : current.progressMode,
@@ -244,7 +249,7 @@ export function rootReducer(state: DraftRootState | undefined, action: UnknownAc
 const mutations = new Set([
   'tasks/setTasks', 'tasks/addTasks', 'tasks/updateTasks', 'tasks/deleteTasks',
   'tasks/addDependency', 'tasks/removeDependency', 'tasks/updateDependency',
-  'project/setStatusDate', 'project/setPlanningStatus', 'project/setProgressMode', 'project/setCustomFields', 'project/setPlanBaseline', 'projectLines/setProjectLines', 'projectLines/addProjectLine',
+  'project/setStatusDate', 'project/setPlanningStatus', 'project/setProgressMode', 'project/setProjectSettings', 'project/setCustomFields', 'project/setPlanBaseline', 'projectLines/setProjectLines', 'projectLines/addProjectLine',
   'projectLines/updateProjectLine', 'projectLines/removeProjectLine',
 ])
 export const createDraftMiddleware = (): Middleware<{}, DraftRootState> => api => {

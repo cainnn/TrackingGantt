@@ -3,6 +3,7 @@ import type { DraftSnapshot } from '../store/draftHistory'
 import { buildSaveDiff } from './clientSave'
 import { toDateTimeStr } from './clientTime'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
+import { settingsEqual } from './projectSettings'
 import { baselinesEqual } from './planBaseline'
 import { customFieldsEqual, customValuesEqual } from './taskCustomFields'
 
@@ -135,6 +136,7 @@ export function buildScheduleImpact(before: DraftSnapshot, after: DraftSnapshot,
   tasks.sort((a, b) => (a.category === 'direct' ? 0 : 1) - (b.category === 'direct' ? 0 : 1) || order.get(a.id)! - order.get(b.id)!)
   const projectChanges: string[] = []
   if (toDateTimeStr(before.statusDate) !== toDateTimeStr(after.statusDate)) projectChanges.push('状态日期')
+  if (!settingsEqual(before.projectSettings, after.projectSettings)) projectChanges.push('项目设置')
   if ((before.progressMode ?? 'auto') !== (after.progressMode ?? 'auto')) projectChanges.push('进度模式')
   if ((before.planningStatus ?? 'draft') !== (after.planningStatus ?? 'draft')) projectChanges.push('计划状态')
   if (!baselinesEqual(before.planBaseline, after.planBaseline)) projectChanges.push('固定基线')
