@@ -146,6 +146,25 @@ test('列表属性列按名称、类型和单位组合，各行仍使用自己�
   assert.deepEqual(data.resolve(data.persist(units.key)),[units.key])
   assert.deepEqual(data.resolve(data.persist(sets.key)),[sets.key])
 })
+test('复用列表字段只带入格式，同名冲突、停用字段和数量上限均不允许直接添加', async () => {
+  const {canAddListField,newListField,listAttributeColumns}=await import('../lib/projectTaskList.js')
+  const field={id:'original',name:'机型',type:'select' as const,options:['A','B']}
+  const copy=newListField(field,'second')
+  assert.deepEqual(copy,{...field,id:'second'})
+  assert.notEqual(copy.options,field.options)
+  assert.equal(canAddListField([],field),true)
+  assert.equal(canAddListField([{...field,type:'text'}],copy),false)
+  assert.equal(canAddListField([{...field,archived:true}],copy),false)
+  assert.equal(canAddListField([], {...field,archived:true}),false)
+  const full=Array.from({length:100},(_,i)=>({...field,id:String(i),name:'字段'+i,archived:true}))
+  assert.equal(canAddListField(full.slice(1),copy),true)
+  assert.equal(canAddListField(full,copy),false)
+  const rows=[task('a',{custom_fields:[field],custom_values:{original:'B'}}),task('b',{custom_fields:[copy],custom_values:{second:'A'}})]
+  const catalog=listAttributeColumns(rows)
+  const [column]=catalog.byKey.values()
+  assert.deepEqual(catalog.resolve(['field:original','field:second']),[column.key])
+  assert.deepEqual(rows.map(t=>t.custom_values?.[column.byTask.get(t.id)!.id]),['B','A'])
+})
 test('critical task filter combines with other filters and survives layout normalization', () => {
   const saved = { ...emptyFilters(), criticalOnly: true, assignee: '李工' }
   const critical = new Set(['a', 'b'])

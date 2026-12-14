@@ -60,6 +60,17 @@ export function listBudgetCents(directory: ResourceDirectory) {
   return costs
 }
 
+// Reuse a list column's format, never another task's identity or value.
+export function canAddListField(fields: TaskCustomField[], source: TaskCustomField) {
+  return !source.archived && fields.length < 100 &&
+    !fields.some(f => f.name.trim().toLocaleLowerCase() === source.name.trim().toLocaleLowerCase())
+}
+
+export function newListField(source: TaskCustomField, id: string): TaskCustomField {
+  const { name, type, unit, options } = source
+  return { id, name, type, ...(unit && {unit}), ...(options && {options:[...options]}) }
+}
+
 // Definitions belong to individual tasks. Only the column layout is shared across rows.
 export function listAttributeColumns(tasks: Task[], legacy?: TaskCustomField[]) {
   type Column = { key: string; label: string; definition: TaskCustomField; byTask: Map<string,TaskCustomField> }

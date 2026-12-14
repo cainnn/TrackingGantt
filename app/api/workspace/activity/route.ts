@@ -23,13 +23,15 @@ export function GET(req: NextRequest) {
     if ((from&&!isCalendarDate(from))||(to&&!isCalendarDate(to))||(from&&to&&from>to)) throw new InputError('日期范围无效')
     const search=(params.get('q')||'').trim().slice(0,200)
     const ext=(params.get('extension')||'').toLowerCase().slice(0,16)
-    const access=projectAccessSql(user,8)
+    const task=params.get('task')
+    const access=projectAccessSql(user,9)
     const source=`FROM workspace_entries e JOIN projects p ON p.id=e.project_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN tasks t ON t.id=e.task_id
       WHERE e.kind=$1 AND (e.kind<>'time' OR e.user_id=$2) AND ($3::uuid IS NULL OR p.id=$3) AND (${access.sql})
       AND ($4::date IS NULL OR e.entry_date>=$4) AND ($5::date IS NULL OR e.entry_date<=$5)
       AND ($6='' OR strpos(lower(concat_ws(' ',e.file_name,e.note,t.name,p.name,u.username)),lower($6))>0)
-      AND ($7='' OR right(lower(e.file_name),length($7)+1)='.'||$7)`
-    const values=[kind,user.userId,project?id(project):null,from,to,search,ext,...access.values]
+      AND ($7='' OR right(lower(e.file_name),length($7)+1)='.'||$7)
+      AND ($8::uuid IS NULL OR e.task_id=$8)`
+    const values=[kind,user.userId,project?id(project):null,from,to,search,ext,task?id(task):null,...access.values]
     const group=params.get('group')
     if(group && kind==='time'){
       const field=({project:'p.name',date:'e.entry_date::text',task:"coalesce(t.name,'整个项目')"} as Record<string,string>)[group]

@@ -1,9 +1,8 @@
 'use client'
 import {useEffect,useState} from 'react'
 import type {Project,Task} from '@/types'
-import {teamRequest,postTeam} from '@/lib/client/teamRequest'
+import {teamRequest,postTeam,downloadWorkspaceFile} from '@/lib/client/teamRequest'
 import {exportWorkspaceTable} from '@/lib/client/exportWorkspaceTable'
-import {authFetch} from '@/lib/client/authFetch'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 interface Entry {task_id:string|null;id:string;project_id:string;project_name:string;task_name:string|null;username:string;entry_date:string;minutes:number;note:string;file_name:string;bytes:number;own:boolean;created_at:string}
 type Kind='time'|'file'
@@ -51,9 +50,7 @@ export default function Activity({kind,projects,readOnly}:{kind:Kind;projects:Pr
     }catch(e){setError((e as Error).message)}
   }
   async function download(r:Entry){
-    try{const res=await authFetch('/api/workspace/activity?download='+r.id);if(!res.ok)throw new Error('下载失败')
-      const url=URL.createObjectURL(await res.blob()),a=document.createElement('a');a.href=url;a.download=r.file_name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
-    }catch(e){setError((e as Error).message)}
+    try{await downloadWorkspaceFile(r)}catch(e){setError((e as Error).message)}
   }
   async function remove(r:Entry){
     if(!confirm('删除这条记录？'))return
