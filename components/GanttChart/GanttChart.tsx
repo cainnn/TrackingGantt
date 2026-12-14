@@ -239,6 +239,8 @@ interface Props {
   visibleCols?: OptionalCol[]
   onVisibleColsChange?: (cols: OptionalCol[]) => void
   indicators?: IndicatorsConfig
+  appearance?: import('@/lib/ganttView').GanttViewOptions
+  today?: string
   readOnly?: boolean
   showComparison?: boolean
   onStatusDatePreviewChange?: (statusDate: string | null) => void

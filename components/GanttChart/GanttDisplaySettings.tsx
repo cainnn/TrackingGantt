@@ -2,7 +2,6 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { INDICATOR_META, type IndicatorsConfig } from './GanttChart'
-import WorkspaceIcon from '../WorkspaceIcon'
 
 export default function GanttDisplaySettings({ indicators, onIndicatorsChange, viewControls }: {
   indicators?: IndicatorsConfig
@@ -37,9 +36,11 @@ export default function GanttDisplaySettings({ indicators, onIndicatorsChange, v
     return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape) }
   }, [open])
   return <div ref={root} className="relative">
-    <button ref={trigger} type="button" aria-label="显示设置" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setSaveRequest(0); setOpen(value => !value) }}
+    <button ref={trigger} type="button" aria-label="显示设置" title="显示设置（甘特图标记与常用布局）" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setSaveRequest(0); setOpen(value => !value) }}
       className={`inline-flex h-8 items-center gap-2 whitespace-nowrap rounded border px-2.5 text-[13px] ${open ? 'border-blue-400 bg-blue-50 text-blue-600' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>
-      视图<WorkspaceIcon name="down" size={14} />
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden>
+        <path d="M1 4h3m4 0h7M1 12h7m4 0h3" /><circle cx="6" cy="4" r="2" /><circle cx="10" cy="12" r="2" />
+      </svg>
     </button>
     {open && <div role="dialog" aria-label="显示设置"
       style={position} className="fixed z-50 rounded-xl border border-gray-200 bg-white shadow-xl"

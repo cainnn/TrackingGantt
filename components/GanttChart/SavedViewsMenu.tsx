@@ -48,7 +48,7 @@ export default function SavedViewsMenu({ projectId, capture, apply, layouts, sav
     }
   }
   return <div className="space-y-3 text-sm">
-    <p className="text-xs leading-5 text-gray-500">布局按账号和项目保存，包含筛选、显示列、列宽、排序、折叠状态和时间轴位置。下次打开此项目会自动恢复。</p>
+    <p className="text-xs leading-5 text-gray-500">布局按账号和项目保存，包含视图选项、筛选、显示列、列宽、排序、折叠状态和时间轴位置。下次打开此项目会自动恢复。</p>
     <button type="button" disabled={disabled} className="h-9 w-full rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40" onClick={() => void save('current')}>{saving ? '保存中…' : '保存当前布局'}</button>
     {loading && <p role="status" className="text-xs text-gray-500">正在加载布局…</p>}
     {readOnly && <p className="text-xs text-gray-500">分享访客请使用账号登录后保存布局。</p>}

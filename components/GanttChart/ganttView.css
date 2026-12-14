@@ -1,0 +1,48 @@
+.gantt-tool-row > button.gantt-view-trigger {
+  width:auto; height:24px; padding-inline:8px; gap:5px; color:#1b1b1b;
+}
+.gantt-tool-row > button.gantt-view-trigger[aria-expanded=true],
+.gantt-tool-row > button.gantt-view-trigger:enabled:hover {
+  color:#165cb7; background:#d0dff2;
+}
+.gantt-view-trigger[aria-expanded=true] > svg { transform:rotate(180deg); }
+@container gantt-tools (max-width: 830px) {
+  .gantt-tool-row > button.gantt-view-trigger { padding-inline:4px; gap:2px; height:30px; }
+}
+.gv-menu {
+  position:fixed; z-index:80; width:min(230px, 100vw - 16px); padding-block:8px; background:#fff; color:#1b1b1b;
+  box-shadow:0 8px 24px #0002,0 2px 6px #00000008; border-radius:5px;
+  font-size:12px; font-weight:400; overflow:auto; overscroll-behavior:contain;
+}
+.gv-menu[aria-hidden=true] { visibility:hidden; }
+.gv-menu > [role=separator] { margin:4px 16px; height:1px; background:#e4e4e4; }
+.gv-menu button {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:32px; padding:0 16px;
+  font:inherit; color:inherit; cursor:pointer; text-align:left; white-space:nowrap;
+}
+.gv-menu button:disabled { cursor:default; color:#939393; }
+.gv-menu button[aria-expanded=true],.gv-menu button:enabled:hover { background:#f1f1f1; }
+.gv-menu button:focus-visible { outline:2px solid #1764bf; outline-offset:-2px; }
+.gv-check {
+  display:inline-grid; place-items:center; width:16px; height:16px; color:#fff;
+  border-radius:2px; border:1px solid #b2b2b2;
+}
+.gv-menu [aria-checked=true] .gv-check { background:#1764bf; border-color:#1764bf; }
+.gv-menu :disabled .gv-check { opacity:.5; }
+.gv-menu [aria-checked=false] .gv-check > svg { display:none; }
+.gv-sub:not([data-stack]) { width:168px; }
+.gv-sub [data-back] { color:#1764bf; border-bottom:1px solid #e4e4e4; margin-bottom:4px; }
+.gv-sub > [role=menuitemradio] { padding-left:22px; }
+.gv-sub [role=menuitemradio][aria-checked=true] { color:#fff; background:#1764bf; }
+.gv-sub [role=menuitemradio][aria-checked=true]:focus-visible { outline-color:white; outline-offset:-4px; }
+.gv-skins { display:flex; justify-content:space-evenly; padding-inline:6px; }
+.gv-skins button { width:34px; padding:0; justify-content:center; border-radius:4px; }
+@media (pointer:coarse) {
+  .gv-menu button { min-height:42px; font-size:14px; }
+  .gv-skins button { width:38px; }
+  .gv-menu:not(.gv-sub) { padding-block:6px; }
+}
+@media (forced-colors:active) {
+  .gv-menu { border:1px solid CanvasText; }
+  .gv-menu [aria-checked=true] { outline:1px solid Highlight; outline-offset:-3px; }
+}

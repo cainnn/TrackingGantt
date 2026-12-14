@@ -21,6 +21,8 @@ import {
 import { setStatusDate } from '@/store/slices/projectSlice'
 import { customFieldsEqual, CUSTOM_FIELD_TYPES, taskCustomFields } from '@/lib/taskCustomFields'
 import GanttDisplaySettings from './GanttDisplaySettings'
+import GanttViewMenu from './GanttViewMenu'
+import type { GanttViewOptions } from '@/lib/ganttView'
 import TaskDateFilterControls from './TaskDateFilterControls'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
 import ToolbarActionMenu from './ToolbarActionMenu'
@@ -28,6 +30,7 @@ import ToolbarMoreTools from './ToolbarMoreTools'
 import CriticalPathButton from './CriticalPathButton'
 import type { ScheduleAnalysis } from '@/lib/scheduleAnalysis'
 import './ganttToolbar.css'
+import './ganttView.css'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import { setVersions } from '@/store/slices/versionsSlice'
 import type { Task, TaskCustomField } from '@/types'
@@ -189,6 +192,8 @@ interface GanttToolbarProps {
   onDrivingPath?: () => void
   onAllPredecessors?: () => void
   indicators?: IndicatorsConfig
+  appearance: GanttViewOptions
+  onAppearanceChange: (next: GanttViewOptions) => void
   onIndicatorsChange?: (next: IndicatorsConfig) => void
   onDiscardChanges?: () => void
 }
@@ -214,6 +219,7 @@ export default function GanttToolbar({
   criticalAnalysis,
   onToggleCriticalPath,
   indicators,
+  appearance, onAppearanceChange,
   onIndicatorsChange,
   onDiscardChanges,
   onTimelineNavigate, viewControls, remotePlan, impactOpen, onToggleImpact, traceOpen, onToggleTrace, onDrivingPath, onAllPredecessors,
@@ -1460,7 +1466,6 @@ export default function GanttToolbar({
           </div>
           {!compact && fitAll}
           {sep}
-          {!compact && !shared && <>{exportButton}{sep}{linkButton}{sep}</>}
           <GanttDisplaySettings
             indicators={indicators} onIndicatorsChange={onIndicatorsChange}
             viewControls={viewControls} />
@@ -1511,6 +1516,9 @@ export default function GanttToolbar({
             </>}
             {history.uncertain && <span className="text-xs text-amber-700">上次保存结果待核对，请重试保存或放弃全部更改</span>}
           </ToolbarMoreTools>
+          {sep}
+          {!compact && !shared && <>{exportButton}{sep}{linkButton}{sep}</>}
+          <GanttViewMenu value={appearance} onChange={onAppearanceChange} canAdd={!readOnly && !viewSnapshot} />
         </div>}
         {!readOnly && !shared && <>
           <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={openFile} />

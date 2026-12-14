@@ -25,6 +25,7 @@ import GanttToolbar from '@/components/GanttChart/GanttToolbar'
 import AIChatPanel from '@/components/GanttChart/AIChatPanel'
 import SavedViewsMenu from '@/components/GanttChart/SavedViewsMenu'
 import type { ChartViewState, SavedGanttView } from '@/lib/clientViewState'
+import { DEFAULT_GANTT_VIEW, readQuickView, type GanttViewOptions } from '@/lib/ganttView'
 import { getTodayYmd } from '@/lib/statusDatePolicy'
 import { resolveTaskDateFilter, type TaskDateFilter } from '@/lib/taskDateFilter'
 import { useProjectViews } from '@/lib/client/useProjectViews'
@@ -222,6 +223,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis?.criticalTasks, activeSettings),
   [activeSettings, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis])
   const columnStorageKey = `gantt-cols-v4-${user?.id}-${projectId}`
+  const appearanceKey = `gantt-view-v1-${user?.id}-${projectId}`
+  const [appearance, setAppearance] = useState<GanttViewOptions>(DEFAULT_GANTT_VIEW)
 
   const [indicators, setIndicators] = useState<IndicatorsConfig>(() => {
     if (typeof window === 'undefined') return DEFAULT_INDICATORS
@@ -245,6 +248,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     setDateFilter(view.dateFilter ?? null)
     setVisibleCols(taskColumns(view.columns))
     setIndicators(view.indicators)
+    setAppearance(view.appearance ?? DEFAULT_GANTT_VIEW)
     setColW(clampTimelineZoom(view.colW))
     setShowCriticalPath(view.critical)
     const chart = view.chart
@@ -257,21 +261,33 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [])
   const restoreLayout = useCallback((view: SavedGanttView | null, revision: number, shared: boolean) => {
     let quick: string[] | null = null
+    let quickAppearance: GanttViewOptions | null = null
     if (!shared) {
-      try { quick = readQuickColumns(localStorage.getItem(columnStorageKey), revision) } catch { /* storage may be disabled */ }
+      try {
+        quick = readQuickColumns(localStorage.getItem(columnStorageKey), revision)
+        if (user?.id) quickAppearance = readQuickView(localStorage.getItem(appearanceKey), revision)
+      } catch { /* storage may be disabled */ }
     }
     const columns = quick ?? (view?.columnLayoutVersion === 1 ? view.columns : [])
     if (!view) {
       setVisibleCols(taskColumns(columns))
+      setAppearance(quickAppearance ?? DEFAULT_GANTT_VIEW)
       return
     }
     const sameColumns = columns.length === view.columns.length && columns.every((col, i) => col === view.columns[i])
     const chart = sameColumns && view.columnLayoutVersion === 1 ? view.chart : {
       ...view.chart, panelWidth: taskGridWidth(columns), nameWidth: DEFAULT_TASK_NAME_WIDTH, panelCollapsed: false, rightCollapsed: false,
     }
-    applyLayout({ ...view, columns, chart })
-  }, [applyLayout, columnStorageKey])
+    applyLayout({ ...view, columns, chart, appearance: quickAppearance ?? view.appearance })
+  }, [applyLayout, columnStorageKey, appearanceKey, user?.id])
   const layouts = useProjectViews(projectId, loadedBaseline?.projectId === projectId, restoreLayout)
+  const handleAppearanceChange = useCallback((next: GanttViewOptions) => {
+    setAppearance(next)
+    if (!user?.id || layouts.readOnly || !layouts.preferences || layouts.loading) return
+    try {
+      localStorage.setItem(appearanceKey, JSON.stringify({ revision: layouts.preferences.revision, appearance: next }))
+    } catch { /* storage may be disabled */ }
+  }, [appearanceKey, user?.id, layouts.preferences, layouts.readOnly, layouts.loading])
   const handleVisibleColsChange = useCallback((columns: OptionalCol[]) => {
     setVisibleCols(columns)
     if (layouts.readOnly || !layouts.preferences) return
@@ -591,7 +607,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onTimelineNavigate={kind => { setWorkspaceView('gantt'); setTimelineRequest(prev => ({ kind, id: (prev?.id ?? 0) + 1 })) }}
         viewControls={saveRequest => <SavedViewsMenu projectId={projectId} layouts={layouts} saveRequest={saveRequest} capture={() => {
           const chart = chartCapture.current?.()
-          return chart ? { search: searchQuery, dateFilter, workspaceFilters: filters, columnLayoutVersion: 1, columns: visibleCols, indicators, colW, critical: showCriticalPath, chart } : null
+          return chart ? { search: searchQuery, dateFilter, workspaceFilters: filters, columnLayoutVersion: 1, columns: visibleCols, indicators, appearance, colW, critical: showCriticalPath, chart } : null
         }} apply={applyLayout} />}
         dateFilter={dateFilter}
         today={today}
@@ -619,6 +635,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         criticalAnalysis={analysis}
         onToggleCriticalPath={() => { setWorkspaceView('gantt'); setShowCriticalPath(v => !v) }}
         indicators={indicators}
+        appearance={appearance}
+        onAppearanceChange={handleAppearanceChange}
         onIndicatorsChange={handleIndicatorsChange}
         onDiscardChanges={() => {
           setPreviewStatusDate(null)
@@ -653,6 +671,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             visibleCols={visibleCols}
             onVisibleColsChange={handleVisibleColsChange}
             indicators={indicators}
+            appearance={appearance}
+            today={today}
             readOnly={isViewOnly}
             showComparison={false}
             onStatusDatePreviewChange={setPreviewStatusDate}
