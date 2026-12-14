@@ -272,22 +272,26 @@ async function main() {
   const writesBeforeFiles = report.writes.length;
   await openValues(); await fill(`${modal} input[aria-label="支出金额"]`, '50.00'); await click('保存', modal);
   await page.waitForSelector(modal, { hidden: true });
-  // Exports are no longer toolbar actions. Generate both real files from this
-  // fixture using the production Excel writer and the licensed MPP endpoint.
-  assert.equal(await page.$('button[title="导出"]'),null);
-  const originalTasks=(await api('/tasks/'+project.id)).tasks;
-  const fileTasks=originalTasks.map(t=>t.id===task.id?{...t,custom_values:{...t.custom_values,[money.id]:'50.00'}}:t);
-  const {buildExcelFile}=require('../.test-dist/lib/client/excelExport.js');
-  const excel=await buildExcelFile(fileTasks,[],project.name,'2026-11-03');
-  const mpp=await fetch(base+'/api/mpp/build',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-    body:JSON.stringify({name:project.name,time_granularity:'day',start_date:'2026-11-01',status_date:'2026-11-03',
-      tasks:fileTasks.map(t=>({...t,parent_task_code:null})),dependencies:[]})});
-  assert.equal(mpp.status,200);
-  for(const [name,bytes] of [['属性.xlsx',excel],['属性.mpp',await mpp.arrayBuffer()]]) {
-    const file=path.join(output,name);
-    fs.writeFileSync(file,Buffer.from(bytes));
+  // Both downloaded files must contain the unsaved value from the editor.
+  const download = 'dialog[aria-label="导出甘特图"][open]';
+  for (const format of ['xlsx', 'mpp']) {
+    await click('导出', '[data-toolbar-row=tasks]');
+    await page.waitForSelector(download, { visible:true });
+    assert.match(await page.$eval(download,e=>e.innerText), /尚未保存/);
+    await page.select(download+' select',format);
+    assert.equal(await page.$eval(download+' select', e=>e.value),format);
+    const response = format === 'mpp' ? page.waitForResponse(r=>new URL(r.url()).pathname==='/api/mpp/build', {timeout:60000}) : null;
+    await click('下载文件', download);
+    if (response) assert.equal((await response).status(), 200);
+    await page.waitForFunction(selector => !document.querySelector(selector) || document.querySelector(selector+' [role=alert]'), { timeout:60000 }, download);
+    assert.equal(await page.evaluate(selector=>document.querySelector(selector+' [role=alert]')?.textContent,download),undefined,format+' must download without an error');
+    const matches = () => fs.readdirSync(output).filter(file=>file.startsWith(project.name)&&file.endsWith('.'+format));
+    for (let i=0;i<150&&!matches().length;i++) await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(matches().length,1,format+' download');
+    const file=path.join(output,matches()[0]);
     assert.ok(fs.statSync(file).size > 1000); report.files.push(file);
   }
+  assert.equal((await persisted()).task.custom_values[money.id], '', 'Downloading a draft must not persist changes');
   const XLSX = require('xlsx');
   const workbook = XLSX.readFile(report.files[0]);
   const row = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]])[0];

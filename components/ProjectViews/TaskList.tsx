@@ -30,11 +30,12 @@ function readLayout(key: string): Layout {
 const currency = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'})
 type AddTarget = { stage?:BoardStage; milestone?:boolean }
 type Props = {
+  initialFieldsOpen?: boolean
   projectId:string; tasks:Task[]; statusDate:string|null; progressMode:ProgressMode; workspace:WorkspaceData; historical:boolean; disabled:boolean
   shared:boolean; filter:ReactNode; onTask:(id:string, custom?:boolean)=>void; onLocate:(id:string)=>void
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave:(p:WorkspacePatch)=>Promise<boolean>
 }
-export default function TaskList({projectId,tasks,statusDate,progressMode,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
+export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,progressMode,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
   const createTask = useCreateProjectTask(projectId,statusDate)
   const dispatch = useAppDispatch()
   const userId = useAppSelector(s=>s.auth.user?.id)
@@ -155,7 +156,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
       <select aria-label="任务列表排序" value={layout.sort} onChange={e=>configure({sort:e.target.value as ListSort})}><option value="order">任务顺序</option><option value="name">名称</option><option value="end">完成日期</option><option value="progress">完成进度</option></select>
       <button aria-label="反转排序" aria-pressed={layout.reverse} onClick={()=>configure({reverse:!layout.reverse})}>{layout.reverse?'↓':'↑'}</button>
       <span className="list-toolbar-space"/>
-      <TaskColumnMenu triggerLabel="自定义字段" columns={attributeChoices} selected={selectedKeys}
+      <TaskColumnMenu initialOpen={initialFieldsOpen} triggerLabel="自定义字段" columns={attributeChoices} selected={selectedKeys}
         onChange={showColumns} fieldActions={close=><div className="list-field-actions">
           <select aria-label="选择要管理字段的任务" value={active?.id??''} disabled={!tasks.length}
             onChange={e=>dispatch(setSelectedIds([e.target.value]))}>

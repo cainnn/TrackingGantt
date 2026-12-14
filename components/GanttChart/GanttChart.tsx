@@ -243,6 +243,7 @@ interface Props {
   onColWChange?: (width: number) => void
   viewRestore?: { state: ChartViewState; id: number }
   onCaptureReady?: (capture: (() => ChartViewState) | null) => void
+  exportRowsRef?: React.RefObject<readonly string[]>
 }
 
 export default function GanttChart({
@@ -267,7 +268,7 @@ export default function GanttChart({
   showComparison = true,
   onStatusDatePreviewChange,
   discardSignal = 0,
-  timelineRequest, onColWChange, viewRestore, onCaptureReady,
+  timelineRequest, onColWChange, viewRestore, onCaptureReady, exportRowsRef,
 }: Props) {
   const assignedLabel=useCallback((task:Task)=>task.imported?.assignments ? task.assignee ?? '' : assignedNames(task, assignmentMeta?.[task.id]).join('、'),[assignmentMeta])
   const dispatch    = useAppDispatch()
@@ -2721,6 +2722,11 @@ export default function GanttChart({
 
   const gridColumns = useMemo(() => ['name', ...visibleCols] as (OptionalCol | 'name')[], [visibleCols])
   const gridRowIds = useMemo(() => displayRows.map(row => row.task.id), [displayRows])
+  useEffect(() => {
+    if (!exportRowsRef) return
+    exportRowsRef.current = gridRowIds
+    return () => { exportRowsRef.current = [] }
+  }, [exportRowsRef, gridRowIds])
   const selectedRect = selectedCell ? gridSelectionRect(gridRowIds, gridColumns, selectedCell, cellRangeEnd ?? selectedCell) : null
   const handleCellRangeStart = (e: React.MouseEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('input,textarea,select,button,[contenteditable=true]')) return

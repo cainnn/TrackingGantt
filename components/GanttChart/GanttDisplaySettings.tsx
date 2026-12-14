@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { INDICATOR_META, type IndicatorsConfig } from './GanttChart'
+import WorkspaceIcon from '../WorkspaceIcon'
 
 export default function GanttDisplaySettings({ indicators, onIndicatorsChange, viewControls }: {
   indicators?: IndicatorsConfig
@@ -38,7 +39,7 @@ export default function GanttDisplaySettings({ indicators, onIndicatorsChange, v
   return <div ref={root} className="relative">
     <button ref={trigger} type="button" aria-label="显示设置" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setSaveRequest(0); setOpen(value => !value) }}
       className={`inline-flex h-8 items-center gap-2 whitespace-nowrap rounded border px-2.5 text-[13px] ${open ? 'border-blue-400 bg-blue-50 text-blue-600' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}>
-      视图<span aria-hidden="true" className="text-gray-400">▾</span>
+      视图<WorkspaceIcon name="down" size={14} />
     </button>
     {open && <div role="dialog" aria-label="显示设置"
       style={position} className="fixed z-50 rounded-xl border border-gray-200 bg-white shadow-xl"

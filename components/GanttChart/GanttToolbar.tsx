@@ -2,7 +2,9 @@
 
 import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
-import { copyText } from '@/lib/client/projectLinks'
+import { copyProjectLink, copyText } from '@/lib/client/projectLinks'
+import type { GanttExportSource } from '@/lib/ganttExport'
+import GanttExportDialog from './GanttExportDialog'
 import { TIMELINE_ZOOM, timelineScale } from '@/lib/workspaceFilters'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react'
 import { createPortal } from 'react-dom'
@@ -135,13 +137,13 @@ const LabelIc = ({ icon, label, title, onClick, disabled, variant = 'default' }:
 // ── SVG icons ─────────────────────────────────────────────────────────────
 const IcoPlus    = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 3v10M3 8h10"/></svg>
 const IcoPencil  = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M11 2l3 3-8 8H3v-3L11 2z"/></svg>
-const IcoUndo    = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 7V3l-2 2 2 2z" fill="currentColor"/><path d="M3 5a7 7 0 1 1 0 6" strokeLinecap="round"/></svg>
-const IcoRedo    = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M13 7V3l2 2-2 2z" fill="currentColor"/><path d="M13 5a7 7 0 1 0 0 6" strokeLinecap="round"/></svg>
-const IcoZoomIn  = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="6.5" cy="6.5" r="4"/><path d="M10 10l3.5 3.5M5 6.5h3M6.5 5v3" strokeLinecap="round"/></svg>
-const IcoZoomOut = () => <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="6.5" cy="6.5" r="4"/><path d="M10 10l3.5 3.5M5 6.5h3" strokeLinecap="round"/></svg>
+const IcoUndo    = () => <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 2-3.5 3.5L5 9M2 5.5h8a4 4 0 0 1 0 8H7" /></svg>
+const IcoRedo    = () => <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><path d="m11 2 3.5 3.5L11 9m3-3.5H6a4 4 0 0 0 0 8h3" /></svg>
+const IcoZoomIn  = () => <WorkspaceIcon name="plus" size={14} />
+const IcoZoomOut = () => <svg viewBox="0 0 16 16" width="14" height="14" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"><path d="M3 8h10"/></svg>
 const IcoRefresh = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 8a6 6 0 0 0-10-4.5M2 8a6 6 0 0 1 10 4.5" strokeLinecap="round"/><path d="M14 2v4h-4M2 14v-4h4" strokeLinecap="round" strokeLinejoin="round"/></svg>
-const IcoCollapseAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 2 4 4 4-4M3 8h10m-9 6 4-4 4 4"/></svg>
-const IcoExpandAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4-4 4 4M3 8h10m-9 2 4 4 4-4"/></svg>
+const IcoCollapseAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="m4 2 4 4 4-4M4 14l4-4 4 4"/></svg>
+const IcoExpandAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4-4 4 4M4 10l4 4 4-4"/></svg>
 const IcoDelete = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4"/></svg>
 
 const StatusVersionDialog = dynamic(() => import('./StatusVersionDialog'), { ssr: false })
@@ -150,6 +152,8 @@ const StatusVersionDialog = dynamic(() => import('./StatusVersionDialog'), { ssr
 interface GanttToolbarProps {
   progressHost: HTMLDivElement | null
   historyHost: HTMLDivElement | null
+  getChartRows: () => readonly string[]
+  onListFields: () => void
   projectId: string
   initialBaseline: SaveBaseline
   secondaryView?: boolean
@@ -190,6 +194,8 @@ interface GanttToolbarProps {
 export default function GanttToolbar({
   progressHost,
   historyHost,
+  getChartRows,
+  onListFields,
   projectId,
   initialBaseline,
   readOnly,
@@ -238,6 +244,7 @@ export default function GanttToolbar({
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [taskRepairOpen, setTaskRepairOpen] = useState(false)
   const [scheduleIssuesOpen, setScheduleIssuesOpen] = useState(false)
+  const [exportSource, setExportSource] = useState<GanttExportSource | null>(null)
   const user = useAppSelector(s => s.auth.user)
   const [statusOpen, setStatusOpen] = useState(false)
   const returnToStatus = useRef(false)
@@ -1304,9 +1311,15 @@ export default function GanttToolbar({
         ...(!readOnly ? [{ label: '仅删除父任务（保留子任务）', disabled: !selectedParent, danger: true, divider: true, onSelect: handleDeleteParentOnly }] : []),
       ]} />
 
+      {!compact && <>
+        <Ic title="排程检查" onClick={() => setScheduleIssuesOpen(true)}>
+          <svg aria-hidden="true" viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+            <path d="M10 16H3a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 3 2.5h11A1.5 1.5 0 0 1 15.5 4v1M5 1v3m7-3v3M2 7h9m-9 4h6m7-3v5m0 2.5v.5"/>
+          </svg>
+        </Ic>
+        {criticalPathButton}
+      </>}
       {sep}
-
-      {!compact && criticalPathButton}
       <div role="group" aria-label="任务层级" className="inline-flex items-center gap-1.5">
         <LabelIc title="全部展开" label="展开全部" icon={<IcoExpandAll />} onClick={onExpandAll} />
         <LabelIc title="全部折叠" label="收起全部" icon={<IcoCollapseAll />} onClick={onCollapseAll} />
@@ -1327,13 +1340,34 @@ export default function GanttToolbar({
     </>
   )
   const fieldButton = (
-    <button type="button" data-guide-attributes className="chart-field-button" disabled={selectedIds.length!==1}
-      title={selectedIds.length===1?'查看所选任务的自定义字段':'选择一个任务后查看自定义字段'} onClick={()=>{
-        if(readOnly) setAttributeViewTask((viewSnapshot?.tasks??tasks).find(t=>t.id===selectedIds[0])??null)
+    <button type="button" data-guide-attributes className="chart-field-button"
+      title={selectedIds.length===1?'查看所选任务的自定义字段':'在列表中选择任务和管理自定义字段'} onClick={()=>{
+        if(selectedIds.length!==1) onListFields()
+        else if(readOnly) setAttributeViewTask((viewSnapshot?.tasks??tasks).find(t=>t.id===selectedIds[0])??null)
         else setOpenFieldEditor(true)
       }} aria-label="自定义字段">
       <WorkspaceIcon name="fields" size={16}/>
       <span>自定义字段</span>
+    </button>
+  )
+  const exportButton = !shared && currentProject && (
+    <button type="button" className="chart-export-button" title="导出" aria-label="导出" aria-haspopup="dialog"
+      onClick={() => setExportSource({
+        name: currentProject.name, tasks: viewSnapshot?.tasks ?? tasks, dependencies: viewSnapshot?.dependencies ?? dependencies,
+        chartRows: getChartRows(), date: displayStatusDate === undefined ? currentProject.status_date : displayStatusDate,
+        lines: viewSnapshot ? viewSnapshot.lines ?? [] : projectLines,
+        fields: viewSnapshot ? viewSnapshot.customFields ?? [] : currentProject.custom_fields,
+        baseline: viewSnapshot ? viewSnapshot.planBaseline : currentProject.plan_baseline,
+        start: viewSnapshot ? null : currentProject.start_date, end: viewSnapshot ? null : currentProject.end_date,
+        mode: progressMode, hourly: isMinute, frozenProgress: viewSnapshot?.statusReview?.records,
+      })}>
+      <WorkspaceIcon name="export" size={16} /><span>导出</span>
+    </button>
+  )
+  const linkButton = !shared && (
+    <button type="button" className="chart-project-link" title="复制项目链接（仅有权限的成员可打开）"
+      aria-label="复制项目链接" onClick={() => void copyProjectLink(projectId)}>
+      <WorkspaceIcon name="link" size={16} /><span>复制项目链接</span>
     </button>
   )
   const fitAll = (
@@ -1360,6 +1394,8 @@ export default function GanttToolbar({
 
   return (
     <>
+      {exportSource && <GanttExportDialog source={exportSource} dirty={hasChanges} historical={!!viewSnapshot}
+        allowProjectFiles={!readOnly && !shared} close={() => setExportSource(null)} />}
       {statusOpen && statusAllowed && <StatusVersionDialog projectId={projectId} projectName={currentProject.name}
         initialDate={toDateTimeStr(displayStatusDate ?? currentProject.status_date) ?? (isMinute ? getNowYmdHm() : getTodayYmd())}
         mode={progressMode} canSave={canSaveStatus} saveIncomplete={saveIncomplete}
@@ -1376,7 +1412,7 @@ export default function GanttToolbar({
         }}>核对后台更新</button>}
       </div>}
       <div ref={toolbar} data-secondary-toolbar={secondaryView || undefined}
-        data-plan-busy={statusOpen || importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
+        data-plan-busy={statusOpen || exportSource || importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
         className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
         {!secondaryView && <div data-toolbar-row="tasks" role="group" aria-label="甘特图工具" className="gantt-tool-row" data-compact={compact || undefined}>
 
@@ -1396,6 +1432,7 @@ export default function GanttToolbar({
           )}
           {compact ? criticalPathButton : taskCommands}
           <span className="gantt-toolbar-spacer" />
+          {!compact && aiButton}
           {!compact && <>{fieldButton}{sep}</>}
           {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
 
@@ -1403,24 +1440,29 @@ export default function GanttToolbar({
           <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
             <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
               onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
-            <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
-              value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
-              onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
+            <span className="timeline-slider">
+              <span className="timeline-stops" aria-hidden="true">{TIMELINE_ZOOM.map(width => <i key={width} />)}</span>
+              <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
+                value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
+                onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
+            </span>
             <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={colW >= TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1]}
               onClick={() => onZoomChange(TIMELINE_ZOOM.find(width => width > colW) ?? TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1])}><IcoZoomIn /></button>
             <span className="timeline-scale">{timelineScale(colW)}</span>
           </div>
           {!compact && fitAll}
           {sep}
+          {!compact && !shared && <>{exportButton}{sep}{linkButton}{sep}</>}
           <GanttDisplaySettings
             indicators={indicators} onIndicatorsChange={onIndicatorsChange}
             viewControls={viewControls} />
-          {!compact && aiButton}
           <ToolbarMoreTools>
             {compact && <div className="compact-task-commands">
               {taskCommands}
               {fieldButton}
               {fitAll}
+              {exportButton}
+              {linkButton}
               {aiButton}
             </div>}
             {selectedIds.length > 0 && <div className="flex items-center gap-2 rounded bg-blue-50 px-2 py-1.5 text-xs">

@@ -1,10 +1,11 @@
 'use client'
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import WorkspaceIcon from '../WorkspaceIcon'
 
 type Props<K extends string> = {
+  initialOpen?: boolean
   triggerLabel?: string
   fieldActions?: (close: () => void) => ReactNode
   columns: { key: K; label: string; group?: string }[]
@@ -12,14 +13,26 @@ type Props<K extends string> = {
   onChange: (columns: K[]) => void
   shortcut?: { label: string; keys: K[] }
 }
-export default function TaskColumnMenu<K extends string>({ columns, selected, onChange, triggerLabel, fieldActions, shortcut }: Props<K>) {
+export default function TaskColumnMenu<K extends string>({ initialOpen, columns, selected, onChange, triggerLabel, fieldActions, shortcut }: Props<K>) {
   const heading = fieldActions ? '自定义字段' : '任务显示列'
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
   const shortcutActive = shortcut?.keys.every(key => selected.includes(key))
+  const width = fieldActions ? 306 : 240
+  const open = useCallback(() => {
+    const rect = button.current!.getBoundingClientRect()
+    const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220))
+    setPosition({ top, left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) })
+  }, [width])
+  useLayoutEffect(() => {
+    if (!initialOpen) return
+    button.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    open()
+  }, [initialOpen, open])
   useEffect(() => {
     if (!position) return
+    if (fieldActions) menu.current?.querySelector('select')?.focus({ preventScroll: true })
     const close = (event: MouseEvent) => { if (!menu.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setPosition(null) }
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { setPosition(null); button.current?.focus() } }
     const resize = () => setPosition(null)
@@ -29,10 +42,7 @@ export default function TaskColumnMenu<K extends string>({ columns, selected, on
   return <>
     <button ref={button} type="button" className={triggerLabel ? "list-view-options" : "task-column-add"} title={triggerLabel ?? "添加或隐藏任务列"} aria-label={triggerLabel ?? "添加或隐藏任务列"} aria-expanded={!!position} aria-haspopup="dialog" onClick={() => {
       if (position) return setPosition(null)
-      const rect = button.current!.getBoundingClientRect()
-      const width = fieldActions ? 306 : 240
-      const top = Math.max(8,Math.min(rect.bottom + 4, window.innerHeight - 220))
-      setPosition({ top, left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) })
+      open()
     }}>{fieldActions && <WorkspaceIcon name="fields" size={16}/>}{triggerLabel ?? '＋'}</button>
     {position && createPortal(<div ref={menu} role="dialog" aria-label={heading} className={'task-column-menu'+(fieldActions?' list-field-menu':'')} style={{ ...position, maxHeight: Math.max(120, window.innerHeight - position.top - 12) }}>
       <header><strong>{heading}</strong><button type="button" aria-label={'关闭'+heading} onClick={() => { setPosition(null); button.current?.focus() }}>×</button></header>

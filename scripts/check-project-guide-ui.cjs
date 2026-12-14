@@ -125,8 +125,16 @@ module.exports = async function checkProjectGuide(browser, url) {
     await page.waitForSelector('[data-toolbar-row=extra]')
     assert.equal(await page.$('[data-toolbar-row=extra] [aria-label="关键路径"]'), null)
     const toolbar = await page.$eval('.gantt-workspace-toolbar', el => el.textContent)
-    assert.doesNotMatch(toolbar, /浮动|导出/)
+    assert.doesNotMatch(toolbar, /浮动/)
+    assert.equal(await page.$$eval('.gantt-tool-row [aria-label="导出"]', buttons => buttons.length), 1)
+    assert.equal(await page.$('[data-toolbar-row=extra] [aria-label="导出"]'), null, 'Desktop export stays on the main row')
     await click('[data-toolbar-row=tasks]', '更多工具')
+    await click('[data-toolbar-row=tasks]', '导出')
+    const download = 'dialog[aria-label="导出甘特图"][open]'
+    await page.waitForSelector(download)
+    assert.deepEqual(await page.$$eval(download + ' select option', els => els.map(el => el.value)), ['xlsx','pdf','png','jpeg','mpp','xml'])
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(download, {hidden:true})
 
     // Each slack column is still independently available from the task grid.
     await page.click('[aria-label="添加或隐藏任务列"]')

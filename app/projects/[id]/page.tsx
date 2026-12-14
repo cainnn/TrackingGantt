@@ -106,6 +106,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
+  const [openListFields, setOpenListFields] = useState(false)
+  useEffect(() => {
+    if (workspaceView !== 'list') setOpenListFields(false)
+  }, [workspaceView])
   const { stars, toggleStar } = useProjectStars()
   const starred = stars.has(projectId)
   const reviewId = viewSnapshot?.statusReview ? viewSnapshot.versionId : undefined
@@ -181,6 +185,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [expandAllSignal,   setExpandAllSignal]   = useState(0)
   const [collapseAllSignal, setCollapseAllSignal] = useState(0)
   const chartCapture = useRef<(() => ChartViewState) | null>(null)
+  const chartRows = useRef<readonly string[]>([])
   const [viewRestore, setViewRestore] = useState<{ state: ChartViewState; id: number } | undefined>()
   const [timelineRequest, setTimelineRequest] = useState<{ kind: 'all' | 'selection' | 'status' | 'tasks'; taskIds?: string[]; id: number } | undefined>()
   const [focusSignal,       setFocusSignal]       = useState(0)
@@ -551,6 +556,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         key={`${projectId}-${baselineRevision}`}
         progressHost={progressHost}
         historyHost={modeInMenu ? null : historyHost}
+        getChartRows={() => chartRows.current}
+        onListFields={() => { setOpenListFields(true); setWorkspaceView('list') }}
         initialBaseline={loadedBaseline}
         displayStatusDate={previewStatusDate ?? effectiveStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
@@ -632,6 +639,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             onColWChange={width => setColW(clampTimelineZoom(width))}
             viewRestore={viewRestore}
             onCaptureReady={handleCaptureReady}
+            exportRowsRef={chartRows}
             showCriticalPath={showCriticalPath}
             planAnalysis={analysis}
             visibleCols={visibleCols}
@@ -656,7 +664,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </div>
       {workspaceView==='gantt'&&loadedBaseline?.projectId===projectId&&<div className="gantt-load-switch"><button aria-expanded={loadDrawer} onClick={()=>setLoadDrawer(v=>!v)}>{loadDrawer?'收起工作负载':'展开工作负载'} {loadDrawer?'⌄':'⌃'}</button></div>}
       {(workspaceView!=='gantt'||loadDrawer) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
-      <ProjectViews progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+      <ProjectViews initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
