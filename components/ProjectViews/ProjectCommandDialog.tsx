@@ -13,19 +13,18 @@ import WorkspaceIcon from '../WorkspaceIcon'
 const titles = { template: '另存为模板', help: '另存为模板帮助', archive: '归档项目', delete: '删除项目' }
 export type ProjectCommand = keyof typeof titles
 
-interface Props {
+type Props = {
   projectId: string
   projectName: string
-  command: ProjectCommand
-  workspaceReady: boolean
   onClose: () => void
-}
+} & ({ command: ProjectCommand; workspaceReady: boolean; directory?: false }
+  | { command: 'delete'; directory: true; workspaceReady?: never })
 
-export default function ProjectCommandDialog({ projectId, projectName, command, workspaceReady, onClose }: Props) {
+export default function ProjectCommandDialog({ projectId, projectName, command, workspaceReady, directory, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const dispatch = useAppDispatch()
   const router = useRouter()
-  const changed = useAppSelector(hasDraftChanges)
+  const changed = useAppSelector(state => !directory && hasDraftChanges(state))
   const draft = useAppSelector(s => s.draft)
   const [action, setAction] = useState(command)
   const [name, setName] = useState(projectName.slice(0, 116) + '模板')
@@ -34,12 +33,13 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
   const [values, setValues] = useState(false)
   const [confirmation, setConfirmation] = useState('')
   const [revision, setRevision] = useState('')
+  const [checkedCount, setCheckedCount] = useState<number | null>(null)
   const [saved, setSaved] = useState<{ id: string; name: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
-  const baseline = draft.baseline
-  const blocked = changed || draft.pendingScheduleEdit ? '有未保存的更改，请先保存或放弃草稿，再执行此操作。'
+  const baseline = directory ? null : draft.baseline
+  const blocked = directory ? '' : changed || draft.pendingScheduleEdit ? '有未保存的更改，请先保存或放弃草稿，再执行此操作。'
     : draft.uncertain ? '上次保存的结果还未确认，请先核对计划。'
     : draft.saving || !workspaceReady || draft.projectId !== projectId || !baseline ? '请等待项目加载和保存完成。' : ''
   const template = action === 'template'
@@ -57,20 +57,21 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
   }, [action, saved])
 
   useEffect(() => {
-    if (action === 'help' || blocked || !baseline || saved) return
+    if (action === 'help' || blocked || (!baseline && !directory) || saved) return
     const controller = new AbortController()
     setRevision(''); setError('')
     teamRequest<SaveBaseline>(`/api/tasks/${projectId}?save_state=1`, { cache: 'no-store', signal: controller.signal })
       .then(plan => {
         if (controller.signal.aborted) return
-        if (!plan.revision || !draftsEqual(baseline, { ...plan, lines: plan.lines ?? [], descriptions: {} })) {
+        if (!plan.revision || (baseline && !draftsEqual(baseline, { ...plan, lines: plan.lines ?? [], descriptions: {} }))) {
           throw new Error('后台计划有更新，请关闭对话框，核对最新计划后再试。')
         }
+        setCheckedCount(plan.tasks.filter(t => !t.is_deleted).length)
         setRevision(plan.revision)
       })
       .catch(e => { if (!controller.signal.aborted) setError(e.message === 'Project not found' ? '项目已归档、删除或不再可访问。' : e.message) })
     return () => controller.abort()
-  }, [action, projectId, baseline, blocked, retry, saved])
+  }, [action, projectId, directory, baseline, blocked, retry, saved])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -93,14 +94,14 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
         toast.success(`「${projectName}」已${removing ? '删除' : '归档'}`)
         dialog.current?.close()
         dispatch(deleteProject(projectId))
-        router.replace(removing ? '/dashboard' : '/dashboard?archived=1')
+        if (!directory) router.replace(removing ? '/dashboard' : '/dashboard?archived=1')
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作未完成，请重试。')
     } finally { setBusy(false) }
   }
 
-  const count = baseline?.tasks.filter(t => !t.is_deleted).length ?? 0
+  const count = checkedCount ?? baseline?.tasks.filter(t => !t.is_deleted).length
   return <dialog ref={dialog} className="project-command" role="dialog" aria-modal="true" aria-labelledby="project-command-title"
     data-plan-busy="true" data-command={action} onCancel={e => { e.preventDefault(); close() }} onClose={onClose}
     onKeyDown={event => event.stopPropagation()} onClick={event => {
@@ -127,7 +128,7 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
           <h3>使用模板</h3>
           <p>在「所有项目 → 创建新项目」中选择团队模板，填写项目名称。可沿用原计划日期，或按新的开始日整体平移。</p>
         </> : <>
-          <div className="command-source"><WorkspaceIcon name="project" size={17}/><b>{projectName}</b><span>{count} 项任务</span></div>
+          <div className="command-source"><WorkspaceIcon name="project" size={17}/><b>{projectName}</b>{count != null && <span>{count} 项任务</span>}</div>
           {blocked ? <p role="status" className="command-warning">{blocked}</p> : <>
             {template ? <>
               <label className="command-field">模板名称

@@ -3,12 +3,14 @@
 import { isHourlyProject } from '../lib/projectPrecision'
 import { progressBasis } from '../lib/projectProgress'
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useAppDispatch } from '@/store/hooks'
 import WorkspaceIcon from './WorkspaceIcon'
 import ProjectCardHealth from './ProjectCardHealth'
 import type { ProjectHealth } from '@/lib/projectWorkspace'
-import { deleteProject, updateProject, setProjectHealth } from '@/store/slices/projectSlice'
+import { updateProject, setProjectHealth } from '@/store/slices/projectSlice'
+import ProjectCommandDialog from './ProjectViews/ProjectCommandDialog'
 import { authFetch } from '@/lib/client/authFetch'
 import type { Project } from '@/types'
 
@@ -26,6 +28,7 @@ export default function ProjectCard({ project, starred, readOnly, canManage, sel
   const [healthError, setHealthError] = useState('')
   const [healthSaving, setHealthSaving] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [editName, setEditName] = useState(project.name)
   const [loading, setLoading] = useState(false)
 
@@ -49,17 +52,6 @@ export default function ProjectCard({ project, starred, readOnly, canManage, sel
       setHealthError(error instanceof Error ? error.message : '保存状态失败')
     } finally {
       setHealthSaving(false)
-    }
-  }
-
-  const handleDelete = async (e: React.MouseEvent) => {
-    e.preventDefault()
-    if (!confirm(`确定删除项目「${project.name}」？`)) return
-
-    const res = await authFetch(`/api/projects/${project.id}`, { method: 'DELETE' })
-    const data = await res.json()
-    if (data.ok) {
-      dispatch(deleteProject(project.id))
     }
   }
 
@@ -117,7 +109,9 @@ export default function ProjectCard({ project, starred, readOnly, canManage, sel
             </Link>
             {canManage && <div className="project-card-actions">
               <button aria-label="重命名" title="重命名" onClick={handleEdit}><WorkspaceIcon name="edit" size={15} /></button>
-              <button aria-label="删除项目" title="删除项目" onClick={handleDelete}><WorkspaceIcon name="delete" size={15} /></button>
+              <button type="button" aria-label="删除项目" title="删除项目" onClick={() => setDeleting(true)}><WorkspaceIcon name="delete" size={15} /></button>
+              {deleting && createPortal(<ProjectCommandDialog command="delete" directory projectId={project.id}
+                projectName={project.name} onClose={() => setDeleting(false)}/>, document.body)}
               {onToggleSelect && <label title="选择项目">
                 <input type="checkbox" checked={!!selected} onChange={onToggleSelect}
                   aria-label={`选择「${project.name}」用于批量删除`} />

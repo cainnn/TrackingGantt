@@ -67,6 +67,7 @@ export default function DashboardPage() {
   const [source, setSource] = useState('')
   const [templates, setTemplates] = useState<TemplateSummary[]>([])
   const [templateStart, setTemplateStart] = useState('')
+  const [templateDateValid, setTemplateDateValid] = useState(true)
   const [templateError, setTemplateError] = useState('')
   const [templateLoading, setTemplateLoading] = useState(false)
   const [templateRefresh, setTemplateRefresh] = useState(0)
@@ -90,6 +91,8 @@ export default function DashboardPage() {
   }, [creating, isAdministrator, token, templateRefresh])
   useEffect(() => {
     if (template) setNewProgressMode(template.progressMode)
+    setTemplateStart(template?.startDate ?? '')
+    setTemplateDateValid(true)
   }, [template])
 
   function resetSource() {
@@ -119,7 +122,7 @@ export default function DashboardPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     setCreateError(null)
-    if (!newProjectName.trim() || createLoading || (templateId && !template)) return
+    if (!newProjectName.trim() || createLoading || (templateId && (!template || !templateDateValid))) return
 
     setCreateLoading(true)
     try {
@@ -245,6 +248,7 @@ export default function DashboardPage() {
                 : '手工填报实际进度，任务状态与完成比例同步。日期到期不会自动完成。'}</p>
             </div>
             {templateId ? template && <ProjectTemplateDetails key={template.id} template={template} start={templateStart}
+              valid={templateDateValid} onValidityChange={setTemplateDateValid}
               disabled={createLoading} onStart={setTemplateStart} onDelete={() => {
                 setTemplates(rows => rows.filter(t => t.id !== template.id))
                 resetSource()
@@ -271,7 +275,7 @@ export default function DashboardPage() {
             {createError && <p role="alert">{createError}</p>}
             <div className="project-create-submit">
               <button type="button" disabled={createLoading} onClick={() => { setCreating(false); resetSource() }}>取消</button>
-              <button type="submit" disabled={createLoading || !newProjectName.trim() || (!!templateId && !template)}>
+              <button type="submit" disabled={createLoading || !newProjectName.trim() || (!!templateId && (!template || !templateDateValid))}>
                 {createLoading ? '创建中…' : template ? '从模板创建' : '创建'}
               </button>
             </div>

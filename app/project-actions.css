@@ -1,6 +1,10 @@
 /* Project menu. Keep the menu aligned with the last button, above the view and chart bars. */
-.project-heading-actions button[aria-label="更多项目操作"][aria-expanded=true] {
-  color:#155a9a; background:#a5c6e9; box-shadow:inset 0 0 0 2px white; border-radius:6px;
+.project-workspace-header .project-heading-actions button[aria-label="更多项目操作"][aria-expanded=true] {
+  color:#155a9a; background:#a0c2e7; border:solid white; border-width:3px 2px; border-radius:6px;
+}
+@media (min-width:1051px) {
+  .project-workspace-header { padding-right:8px; }
+  .project-workspace-header .project-role { font-size:14px; padding-block:1px; line-height:18px; }
 }
 .project-heading-actions [role=menu] {
   width:212px; right:2px; margin-top:1px; padding:8px 0; border:0; border-radius:6px;
@@ -17,6 +21,7 @@
   min-width:0; min-height:32px; color:#1b1c1e; background:transparent; font-size:12px; font-weight:400; line-height:18px; cursor:pointer;
 }
 .project-heading-actions [role=menuitem][data-danger] { color:#ef2b29; }
+.project-heading-actions [role=menuitem]:focus-visible { outline-offset:-2px; outline-width:1px; }
 .project-heading-actions [role=menuitem]:is(:hover,:focus-visible) { background:#edf5ff; }
 .project-heading-actions [role=menuitem][data-danger]:is(:hover,:focus-visible) { background:#fff2f1; color:#cf1d1b; }
 .project-heading-actions .toolbar-action-help { flex:none; justify-content:center; width:44px; padding:0 8px 0 4px; color:#f54a12; }
@@ -85,12 +90,14 @@
 .project-template-detail h3 svg, .project-archive h2 svg { flex:none; color:var(--workspace-accent); }
 .project-template-detail p, .project-archive p { margin:6px 0; line-height:1.7; }
 .project-template-detail .template-description { white-space:pre-wrap; color:#3f5876; }
-.project-template-detail button { font-size:12px; color:var(--workspace-danger); margin-top:3px; }
-.project-template-detail label { display:grid; gap:6px; }
-.project-template-detail input {
-  min-width:0; max-width:100%; background:white; padding:7px 10px; border:1px solid #c9d5e2;
+.project-template-detail .remove-template { font-size:12px; color:var(--workspace-danger); margin-top:3px; }
+.project-template-detail fieldset { display:grid; min-width:0; gap:6px; }
+.project-template-detail fieldset input[type=text] {
+  min-width:0; width:100%; background:white; padding:7px 34px 7px 10px; border:1px solid #c9d5e2;
   border-radius:6px; height:36px; font-size:14px;
 }
+.project-template-detail fieldset input[type=text]:focus { border-color:var(--workspace-accent); box-shadow:var(--workspace-focus); }
+.project-template-detail fieldset input[type=text][aria-invalid=true] { border-color:var(--workspace-danger); }
 .project-archive h2 span { font-size:13px; color:var(--workspace-muted); }
 .project-archive > p { margin-bottom:16px; }
 .project-archive li { justify-content:space-between; margin-bottom:10px; }
@@ -108,7 +115,7 @@
   .project-command footer { padding:12px 16px; }
   .project-command footer button { min-height:40px; }
   .project-template-detail, .project-archive li { padding:12px; }
-  .project-template-detail input { font-size:16px; }
+  .project-template-detail fieldset input[type=text] { font-size:16px; }
   .project-list-controls .project-archive-link { flex-basis:calc(50% - 6px); }
   .project-list-controls:has(.project-archive-link) :is(.project-batch-toggle,.project-mobile-create,.project-import-action) { flex-basis:calc(50% - 6px); }
   .project-archive .project-list-controls .project-search { flex-basis:100%; }

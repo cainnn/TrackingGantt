@@ -49,6 +49,12 @@ export function useLivePlan(projectId: string, enabled: boolean, blocked: boolea
           headers: cached?.plan.revision ? { 'If-None-Match': `"${cached.plan.revision}"` } : {},
         })
         if (closed) return
+        if (response.status === 404 || response.status === 403) {
+          cached = null
+          setPending(null)
+          setError('项目已归档、已删除或访问权限已变化。当前页面内容已保留，请返回所有项目核对。')
+          return
+        }
         if (response.status !== 304) {
           const data = await response.json()
           if (!response.ok || !data.ok || !Array.isArray(data.value?.tasks) || !Array.isArray(data.value?.dependencies)
