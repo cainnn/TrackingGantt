@@ -1,0 +1,152 @@
+'use client'
+
+import { useState } from 'react'
+import { authFetch } from '@/lib/client/authFetch'
+import { PROJECT_HEALTH, type ProjectHealth } from '@/lib/projectWorkspace'
+import { useAppDispatch } from '@/store/hooks'
+import { deleteProject } from '@/store/slices/projectSlice'
+import type { Project } from '@/types'
+import WorkspaceIcon from './WorkspaceIcon'
+import ProjectCard from './ProjectCard'
+
+const healthFilters: ProjectHealth[] = ['on_track', 'at_risk', 'off_track', 'none']
+
+type GalleryProps = {
+  projects: Project[]
+  canManage: boolean
+  readOnly: boolean
+  loading: boolean
+  error: string
+  onImport: () => void
+  onCreate: () => void
+}
+
+export default function ProjectGallery({ projects, canManage, readOnly, loading, error, onImport, onCreate }: GalleryProps) {
+  const dispatch = useAppDispatch()
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState('recent')
+  const [health, setHealth] = useState<ProjectHealth | 'all'>('all')
+  const [selecting, setSelecting] = useState(false)
+  const query = search.trim().toLocaleLowerCase()
+  const matches = projects.filter(p => p.name.toLocaleLowerCase().includes(query))
+  const visibleProjects = matches
+    .filter(p => health === 'all' || (p.health_status ?? 'none') === health)
+    .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN')
+      : sort === 'progress' ? (b.progress ?? 0) - (a.progress ?? 0)
+      : b.created_at.localeCompare(a.created_at))
+
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }
+  const selectAll = () => setSelectedIds(new Set(visibleProjects.map(p => p.id)))
+  const invertSelect = () => setSelectedIds(prev => {
+    const next = new Set<string>()
+    for (const p of visibleProjects) if (!prev.has(p.id)) next.add(p.id)
+    return next
+  })
+  const clearSelect = () => setSelectedIds(new Set())
+  const handleBulkDelete = async () => {
+    const ids = visibleProjects.filter(p => selectedIds.has(p.id)).map(p => p.id)
+    if (ids.length === 0) return
+    if (!confirm(`确定删除选中的 ${ids.length} 个项目？此操作不可撤销。`)) return
+    setBulkDeleting(true)
+    try {
+      const results = await Promise.allSettled(ids.map(id =>
+        authFetch(`/api/projects/${id}`, { method: 'DELETE' }).then(r => r.json()).then(d => ({ id, ok: d.ok }))
+      ))
+      const okIds: string[] = []
+      const failed: string[] = []
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value.ok) okIds.push(r.value.id)
+        else failed.push(r.status === 'fulfilled' ? r.value.id : '?')
+      }
+      okIds.forEach(id => dispatch(deleteProject(id)))
+      clearSelect()
+      setSelecting(false)
+      if (failed.length > 0) alert(`${failed.length} 个项目删除失败`)
+    } finally {
+      setBulkDeleting(false)
+    }
+  }
+
+  const count = visibleProjects.filter(p => selectedIds.has(p.id)).length
+  const batch = selecting || count > 0
+
+  function filterBy(value: ProjectHealth | 'all') {
+    setHealth(value)
+    setSelecting(false)
+    clearSelect()
+  }
+
+  return <section className="project-gallery" aria-label="项目列表">
+    <div className="project-health-tabs" role="group" aria-label="筛选项目状态">
+      <button aria-pressed={health === 'all'} onClick={() => filterBy('all')}>
+        全部<span>{matches.length}</span>
+      </button>
+      {healthFilters.map(key => (
+        <button key={key} data-health={key} aria-pressed={health === key} onClick={() => filterBy(key)}>
+          <i className="health-dot" data-health={key} aria-hidden="true" />
+          {PROJECT_HEALTH[key].label}
+          <span>{matches.filter(p => (p.health_status ?? 'none') === key).length}</span>
+        </button>
+      ))}
+    </div>
+    <div className="project-list-controls">
+      <label className="project-search">
+        <WorkspaceIcon name="search" />
+        <input aria-label="搜索项目" type="search" placeholder="搜索项目名称" value={search}
+          onChange={e => { setSearch(e.target.value); clearSelect() }} />
+      </label>
+      <label className="project-sort">
+        <select aria-label="项目排序" value={sort} onChange={e => setSort(e.target.value)}>
+          <option value="recent">最近创建</option>
+          <option value="name">项目名称</option>
+          <option value="progress">进度从高到低</option>
+        </select>
+        <WorkspaceIcon name="down" size={14} />
+      </label>
+      {canManage && <>
+        <button type="button" className="project-batch-toggle" aria-pressed={batch}
+          disabled={!batch && !visibleProjects.length} onClick={() => { clearSelect(); setSelecting(!batch) }}>
+          <WorkspaceIcon name="select" size={16} />{batch ? '退出选择' : '批量选择'}
+        </button>
+        <button type="button" className="project-import-action" onClick={onImport}>
+          <WorkspaceIcon name="upload" size={16} />导入项目
+        </button>
+        <button type="button" className="project-mobile-create" onClick={onCreate}>
+          <WorkspaceIcon name="plus" size={16} />新建项目
+        </button>
+      </>}
+    </div>
+    {canManage && batch && <div className="project-selection">
+      <span aria-live="polite">已选 {count} / {visibleProjects.length}</span>
+      <button onClick={selectAll}>全选</button>
+      <button onClick={invertSelect}>反选</button>
+      <button onClick={clearSelect} disabled={!count}>清空</button>
+      {count > 0 && <button onClick={handleBulkDelete} className="selection-delete" disabled={bulkDeleting}>
+        <WorkspaceIcon name="delete" size={15} />{bulkDeleting ? '删除中…' : `批量删除 (${count})`}
+      </button>}
+    </div>}
+    {error && <p role="alert" className="mb-4 text-sm text-red-600">{error}</p>}
+    {loading ? <div className="workspace-empty" role="status">加载中…</div>
+      : !visibleProjects.length ? <div className="project-gallery-empty">
+        <WorkspaceIcon name={query || health !== 'all' ? 'search' : 'folder'} size={34} />
+        {query || health !== 'all'
+          ? <><p>没有匹配的项目</p><button onClick={() => { setSearch(''); filterBy('all') }}>清除筛选</button></>
+          : <p>{!canManage ? '暂无可访问的项目，请联系管理员关联。' : '暂无项目，可以创建或导入项目。'}</p>}
+      </div>
+      : <div className="project-gallery-grid" data-selecting={batch}>
+        {visibleProjects.map(p => (
+          <ProjectCard key={p.id} project={p} readOnly={readOnly} canManage={canManage}
+            selected={selectedIds.has(p.id)} onToggleSelect={() => toggleSelect(p.id)} />
+        ))}
+      </div>}
+  </section>
+}

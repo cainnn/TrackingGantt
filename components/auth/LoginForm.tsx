@@ -1,5 +1,7 @@
 'use client'
 
+import AuthField from './AuthField'
+
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAppDispatch } from '@/store/hooks'
@@ -61,46 +63,14 @@ export default function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {localError && (
-        <div className="bg-red-50 text-red-700 p-3 rounded text-sm">{localError}</div>
-      )}
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">用户名或邮箱</label>
-        <input
-          type="text"
-          required
-          value={login}
-          onChange={e => setLogin(e.target.value)}
-          className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">密码</label>
-        <input
-          type="password"
-          required
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-          className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 disabled:opacity-50 text-sm font-medium"
-      >
-        {loading ? '登录中...' : '登录'}
+    <form onSubmit={handleSubmit} className="auth-form">
+      {localError && <div role="alert" className="auth-error">{localError}</div>}
+      <AuthField name="username" label="用户名或邮箱" value={login} onChange={setLogin} />
+      <AuthField name="password" label="密码" value={password} onChange={setPassword} />
+      <button type="submit" disabled={loading} className="auth-submit">
+        {loading ? '登录中…' : '登录'}
       </button>
-      <div className="mt-3 pt-3 border-t border-gray-100 text-center">
-        <button
-          type="button"
-          onClick={() => { setLogin('view'); setPassword('view123') }}
-          className="text-xs text-gray-400 hover:text-blue-500 transition-colors"
-        >
-          试用账号：view / view123（只读，可体验AI功能）
-        </button>
-      </div>
+      <button type="button" className="auth-demo" onClick={() => { setLogin('view'); setPassword('view123') }}>填入只读体验账号</button>
     </form>
   )
 }

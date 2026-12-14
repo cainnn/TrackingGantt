@@ -32,6 +32,7 @@ import { useProjectFullscreen } from '@/lib/client/useProjectFullscreen'
 import { useLivePlan } from '@/lib/client/useLivePlan'
 import Link from 'next/link'
 import WorkspaceShell from '@/components/WorkspaceShell'
+import WorkspaceIcon, { type WorkspaceIconName } from '@/components/WorkspaceIcon'
 import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttChart/PeopleAllocationPicker'
 import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/ProjectViews/ProjectViews'
 import ProjectHealthSelect from '@/components/ProjectHealthSelect'
@@ -57,6 +58,10 @@ const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
 
 function taskColumns(keys: readonly string[]): OptionalCol[] {
   return allocationColumns(keys).filter((key): key is OptionalCol => OPTIONAL_COL_META.some(col => col.key === key))
+}
+
+const viewIcons: Record<ProjectView, WorkspaceIconName> = {
+  gantt:'gantt', board:'board', list:'list', calendar:'calendar', workload:'load', people:'people', dashboard:'chart',
 }
 
 export default function ProjectPage() {
@@ -103,6 +108,15 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
   const { fullscreen, toggleFullscreen } = useProjectFullscreen()
+  const [smallScreen, setSmallScreen] = useState(false)
+  useEffect(() => {
+    const screen = window.matchMedia('(max-width: 540px)')
+    const sync = () => setSmallScreen(screen.matches)
+    sync()
+    screen.addEventListener('change', sync)
+    return () => screen.removeEventListener('change', sync)
+  }, [])
+  const modeInMenu = fullscreen || smallScreen
   const [progressHost, setProgressHost] = useState<HTMLDivElement | null>(null)
   const viewNav = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -406,7 +420,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <div className="project-heading-main">
           <div className="project-title-row">
             <Link className="project-folder-link" href="/dashboard" aria-label="返回所有项目" title="返回所有项目" onClick={e => { if (!confirmLeave()) e.preventDefault() }}>
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+              <WorkspaceIcon name="folder" size={20} />
             </Link>
             <h1 title={currentProject?.name}>{currentProject?.name ?? '加载中…'}</h1>
             {!viewSnapshot && <ProjectHealthSelect value={workspace.ready ? workspace.health : currentProject?.health_status} disabled={isViewOnly || workspace.loading || workspace.saving || !workspace.ready} onChange={async health => {
@@ -416,24 +430,33 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </div>
         </div>
         {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : currentProject.is_project_manager ? '项目经理' : '项目成员'}</span>}
-        {!fullscreen && modeSwitch}
+        {!modeInMenu && modeSwitch}
         <div className="project-heading-progress" title="叶子任务按工期加权汇总">
           <span>项目进度 <strong data-project-progress>{projectProgressPct}%</strong></span>
           <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
         </div>
         {loadedBaseline && <button type="button" aria-label="检查后台更新" disabled={livePlan.checking || draftHistory.saving}
           title="每 10 秒检查后台更新；切回页面时立即检查。编辑中的内容会保留。" onClick={livePlan.check}
+          data-state={livePlan.error ? "error" : livePlan.pending || draftChanged ? "pending" : livePlan.checking ? "checking" : "synced"}
           className={`project-sync ${livePlan.error ? 'text-red-600' : livePlan.pending ? 'text-amber-700' : 'text-gray-500'}`}>
           {livePlan.checking ? '检查更新中…' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'}
         </button>}
       </header>
       <div className="project-view-bar">
         <nav ref={viewNav} className="project-view-nav scrollbar-hide" aria-label="项目视图">
-          {Object.entries(PROJECT_VIEWS).map(([key, label]) => <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined} onClick={() => setWorkspaceView(key as ProjectView)}>{label}</button>)}
+          {Object.entries(PROJECT_VIEWS).map(([key, label]) => (
+            <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined}
+              onClick={() => setWorkspaceView(key as ProjectView)}>
+              <WorkspaceIcon name={viewIcons[key as ProjectView]} size={16} />
+              {label}
+            </button>
+          ))}
         </nav>
-        {fullscreen && modeSwitch}
-        {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title={ordinary ? '定位到今天' : '定位到状态日期'} disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />{ordinary ? '今天' : '状态日期'} <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute && !ordinary ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{!ordinary && previewStatusDate && <em>预览</em>}</button></span>}
-        <div className="project-progress-slot" ref={setProgressHost} />
+        <div className="project-menu-tools">
+          {modeInMenu && modeSwitch}
+          {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title={ordinary ? '定位到今天' : '定位到状态日期'} disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />{ordinary ? '今天' : '状态日期'} <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute && !ordinary ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{!ordinary && previewStatusDate && <em>预览</em>}</button></span>}
+          <div className="project-progress-slot" ref={setProgressHost} />
+        </div>
         <ProjectGuide key={workspaceView} view={workspaceView} />
         <button type="button" className="project-fullscreen-toggle" data-action="toggle-fullscreen"
           aria-label={fullscreen ? '退出全屏' : '全屏'} aria-pressed={fullscreen}

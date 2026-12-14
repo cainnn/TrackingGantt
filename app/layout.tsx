@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
 import './globals.css'
+import './workspace.css'
+import './projects.css'
 import { StoreProvider } from '@/store/provider'
 
 export const metadata: Metadata = {

@@ -28,7 +28,18 @@ module.exports = async function checkList(browser, projectUrl, task) {
     assert.ok((await page.$eval(row+' [data-column=assigned]',e=>e.textContent)).includes('周末设备'))
     const shot=process.env.LIST_TEST_SCREENSHOT
     if (shot) await page.screenshot({path:shot})
-    await page.select(row+' [data-column=stage] select','closed')
+    // The fixture ends after the status date. Closing it is a manual report.
+    const stage = row+' [data-column=stage] select'
+    const mode = '[data-mode-switch=project] input'
+    await page.waitForSelector(mode+'[value=auto]:checked')
+    assert.equal(await page.$(stage+' option[value=closed]:enabled'),null)
+    await page.click(mode+'[value=manual]')
+    await page.waitForSelector(stage+':disabled')
+    await page.click('[data-action=save-plan]')
+    await visibleButton('确认并保存')
+    await page.waitForSelector(stage+':enabled')
+    await page.waitForSelector(stage+' option[value=closed]:enabled')
+    await page.select(stage,'closed')
     await page.waitForSelector('[aria-label="收起已关闭"]')
     await page.click('[aria-label="收起已关闭"]')
     assert.equal(await page.$(row),null)
@@ -84,7 +95,7 @@ module.exports = async function checkList(browser, projectUrl, task) {
     await page.waitForSelector(row+' [data-column=end]')
     assert.equal(await page.$eval(attribute,b=>b.textContent),'12 台')
     assert.equal(await page.$eval('[aria-label="列表格式"]',e=>e.value),'flat')
-    await visibleButton('☰ 筛选器',list)
+    await visibleButton('筛选器',list)
     await page.type('[aria-label="筛选任务名称"]','小时拖动')
     await visibleButton('完成','.workspace-filter-panel')
     assert.equal((await page.$$('[data-list-task]')).length,1)
@@ -107,6 +118,13 @@ module.exports = async function checkList(browser, projectUrl, task) {
     await page.$eval(row+' .list-actions select',el=>el.scrollIntoView({block:'nearest',inline:'nearest'}))
     await page.select(row+' .list-actions select','locate')
     await page.waitForFunction(()=>document.querySelector('.project-view-nav > [aria-current=page]')?.textContent==='甘特图')
+    await page.waitForSelector(mode+'[value=manual]:checked')
+    await page.click(mode+'[value=auto]')
+    await page.waitForSelector('[data-action=save-plan]:enabled')
+    await page.click('[data-action=save-plan]')
+    await visibleButton('确认并保存')
+    await page.waitForSelector('[data-action=save-plan]:disabled')
+    await page.waitForSelector('[data-status-date-handle=body]')
     console.log('列表验收通过：预算、分配、看板同步、分组新增并保存、列偏好、筛选导出及窄屏定位')
   } finally {
     await page.close()

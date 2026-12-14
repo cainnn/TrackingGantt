@@ -1,5 +1,6 @@
 'use client'
 
+import { layoutTaskLabel, customBarInk } from '@/lib/ganttLabels'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { planScheduleCollapse } from '@/lib/scheduleCollapse'
@@ -618,6 +619,7 @@ export default function GanttChart({
     return () => window.removeEventListener('keydown', onKey)
   }, [succPopup])
 
+  const inkId = React.useId()
   const svgRef         = useRef<SVGSVGElement>(null)
   const leftRef        = useRef<HTMLDivElement>(null)
   const rightRef       = useRef<HTMLDivElement>(null)
@@ -2962,9 +2964,9 @@ export default function GanttChart({
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full overflow-hidden select-none"
+    <div className="gantt-schedule flex flex-col h-full overflow-hidden select-none"
          data-gantt-gesture={!!(drag || connect || depDrag || rowDrag || statusDateDrag || splitterDrag || nameDrag || colResizeDrag) || undefined}
-         style={{ fontFamily:'system-ui,sans-serif', fontSize:13,
+         style={{ fontSize:13,
                   cursor: (splitterDrag || nameDrag) ? 'col-resize' : undefined }}>
       {connect?.target && connect.target.taskId !== connect.fromTaskId && svgRef.current && ReactDOM.createPortal(
         <div className="task-link-preview" role="status" style={{
@@ -3017,25 +3019,25 @@ export default function GanttChart({
            style={{ width: rightCollapsed ? undefined : effectivePanelW,
                     maxWidth: rightCollapsed ? undefined : 'max(60%, calc(100% - 184px))',
                     minWidth: 0, overflowX: 'scroll', overflowY: 'hidden', transition: splitterDrag || restoringView ? undefined : 'width 0.15s ease' }}>
-       <div className="flex flex-col h-full" style={{ width: leftInnerW }}>
+       <div className="gantt-task-grid flex flex-col h-full" data-fit-grid={(nameW === COL_NAME && !autoFitColWidths) || undefined}
+            style={{ '--grid-width': leftInnerW + 'px', '--extra-fields': RIGHT_COLS_TOTAL + 'px' } as React.CSSProperties}>
         {/* Column headers */}
-        <div className="flex-none flex items-end border-b border-gray-300 bg-gray-50
-                        font-semibold text-gray-500 text-[11px]"
-             style={{ height: HDR_H + MARKER_H, minWidth: leftInnerW }}>
+        <div className="gantt-grid-head flex-none flex items-end border-b font-semibold text-[12px]"
+             style={{ height: HDR_H + MARKER_H }}>
           {/* 任务编号 header */}
-          <div style={{ width: COL_NUM }}
+          <div data-grid-part="sequence" style={{ width: COL_NUM }}
                className="h-full flex items-center justify-center border-r border-gray-200 flex-none text-gray-400">
             编号
           </div>
           {/* Checkbox header */}
-          <div style={{ width: COL_CHECK }}
+          <div data-grid-part="selection" style={{ width: COL_CHECK }}
                className="h-full flex items-center justify-center border-r border-gray-200 flex-none">
             <input type="checkbox"
                    className="w-3.5 h-3.5 accent-blue-500 cursor-pointer"
                    checked={displayRows.length > 0 && displayRows.every(r => selectedIds.includes(r.task.id))}
                    onChange={e => dispatch(setSelectedIds(e.target.checked ? displayRows.map(r => r.task.id) : []))} />
           </div>
-          <div style={{ width: nameColW - actionWidth, paddingLeft: 4, minWidth: MIN_NAME_W - actionWidth, position: 'relative' }}
+          <div data-grid-part="name" style={{ width: nameColW - actionWidth, paddingLeft: 4, minWidth: MIN_NAME_W - actionWidth, position: 'relative' }}
                className="h-full flex items-center border-r border-gray-200 flex-none">
             <span className="flex-1 text-center self-center max-sm:pl-6 max-sm:text-left">任务名称</span>
 
@@ -3109,6 +3111,8 @@ export default function GanttChart({
                     ${traceHighlight?.taskIds.has(t.id) ? t.id === traceHighlight.focusId ? 'bg-violet-100' : 'bg-violet-50' : sel ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
                   style={{ position: 'absolute', top: i * ROW_H, left: 0, right: 0, height: ROW_H, opacity: isDraggingThis ? 0.35 : 1 }}
                   data-task-row={t.id}
+                  data-group-row={row.hasChildren || undefined}
+                  aria-selected={sel}
                   data-critical={critical?.criticalTasks.has(t.id) || undefined}
                   data-critical-summary={critical?.criticalSummaries.has(t.id) || undefined}
                   data-trace-task={traceHighlight?.taskIds.has(t.id) ? t.id === traceHighlight.focusId ? 'focus' : 'path' : undefined}
@@ -3133,7 +3137,7 @@ export default function GanttChart({
                   onContextMenu={e=>openTaskMenu(e,t.id)}
                 >
                   {/* ── WBS number cell with drag handle ── */}
-                  <div style={{ width: COL_NUM }}
+                  <div data-grid-part="sequence" style={{ width: COL_NUM }}
                        className="flex items-center border-r border-gray-100 h-full flex-none flex-shrink-0 relative group/wbs">
                     {/* Drag handle */}
                     <div
@@ -3148,13 +3152,13 @@ export default function GanttChart({
                         <circle cx="1.5" cy="8.5" r="1" /><circle cx="4.5" cy="8.5" r="1" />
                       </svg>
                     </div>
-                    <span className="text-[10px] font-mono text-gray-400 truncate flex-1 text-center">
+                    <span className="text-[11px] tabular-nums text-slate-500 truncate flex-1 text-center">
                       {seqMap.get(t.id) ?? (i + 1)}
                     </span>
                   </div>
 
                   {/* ── Checkbox cell ─────────────────────────────── */}
-                  <div style={{ width: COL_CHECK }}
+                  <div data-grid-part="selection" style={{ width: COL_CHECK }}
                        className="flex items-center justify-center border-r border-gray-100 h-full flex-none flex-shrink-0">
                     <input type="checkbox"
                            className="w-3.5 h-3.5 accent-blue-500 cursor-pointer"
@@ -3164,7 +3168,7 @@ export default function GanttChart({
                   </div>
 
                   {/* ── Name cell ─────────────────────────────────── */}
-                  <div style={{ width: nameColW - actionWidth, minWidth: MIN_NAME_W - actionWidth, paddingLeft: 4 + row.level * 16,
+                  <div data-grid-part="name" style={{ width: nameColW - actionWidth, minWidth: MIN_NAME_W - actionWidth, paddingLeft: 'calc(4px + ' + row.level + ' * var(--task-indent, 16px))',
                          cursor: !readOnly && !isEditing && !(sortCol && sortDir) ? 'grab' : undefined }}
                        className={`flex items-center border-r border-gray-100 h-full flex-none overflow-hidden ${isEditing ? '' : cellRing('name')}`}
                        data-task-cell={t.id}
@@ -3185,7 +3189,7 @@ export default function GanttChart({
                         </button>
                       : critical?.criticalTasks.has(t.id)
                         ? <span title="关键任务" aria-label="关键任务" role="img" className="w-5 mr-1 flex-none flex justify-center text-[#ba3e2b]"><CriticalPathIcon size={14} /></span>
-                        : <span className="w-5 mr-1 flex-none" aria-hidden="true" />
+                        : <span className="task-leaf-spacer w-5 mr-1 flex-none" aria-hidden="true" />
                     }
                     {isEditing
                       ? <input ref={nameInputRef}
@@ -3198,7 +3202,7 @@ export default function GanttChart({
                                  if (e.key === 'Escape') { nameCommittedRef.current = true; setEditId(null) }
                                }}
                                onClick={e => e.stopPropagation()} />
-                      : <span className={`truncate text-[12px] flex-1 min-w-0 ${row.hasChildren
+                      : <span title={t.name} className={`truncate text-[13px] flex-1 min-w-0 ${row.hasChildren
                           ? 'font-bold text-gray-800' : 'text-gray-700'}`}>
                           {t.name}
                         </span>
@@ -3614,7 +3618,7 @@ export default function GanttChart({
         className="flex-none relative flex flex-col items-center justify-center select-none"
         style={{
           width: 6,
-          background: splitterDrag ? '#dbeafe' : '#e5e7eb',
+          background: splitterDrag ? '#c8defd' : '#e4eaf2',
           cursor: 'col-resize',
           zIndex: 10,
         }}
@@ -3683,8 +3687,8 @@ export default function GanttChart({
             style={{ display: 'block', fontFamily: 'system-ui, sans-serif' }}
             overflow="visible"
           >
-            <rect x={0} y={0} width={Math.max(totalW, 800)} height={HDR_H} fill="#f9fafb" />
-            <line x1={0} y1={HDR_H} x2={Math.max(totalW, 800)} y2={HDR_H} stroke="#d1d5db" />
+            <rect x={0} y={0} width={Math.max(totalW, 800)} height={HDR_H} fill="#f6f8fc" />
+            <line x1={0} y1={HDR_H} x2={Math.max(totalW, 800)} y2={HDR_H} stroke="#dae3ee" />
             {colW < 240 ? (
               <>
                 {/* ── 天级项目：月头 + 周/日（保持稳定版样式） ─── */}
@@ -3695,8 +3699,8 @@ export default function GanttChart({
                     const w = (m.endD - m.startD) * colW
                     return (
                       <g key={`hm${i}`}>
-                        <line x1={x} y1={0} x2={x} y2={HDR_H1} stroke="#d1d5db" />
-                        <text x={x + w/2} y={HDR_H1-8} fontSize={11} textAnchor="middle"
+                        <line x1={x} y1={0} x2={x} y2={HDR_H1} stroke="#dae3ee" />
+                        <text x={x + w/2} y={HDR_H1-8} fontSize={12} textAnchor="middle"
                               fill="#374151" fontWeight="600">
                           {m.label}
                         </text>
@@ -3716,7 +3720,7 @@ export default function GanttChart({
                         const w7 = Math.min(7, totalDays - d) * colW
                         nodes.push(
                           <g key={`hw${d}`}>
-                            <line x1={x} y1={HDR_H1} x2={x} y2={HDR_H} stroke="#d1d5db" />
+                            <line x1={x} y1={HDR_H1} x2={x} y2={HDR_H} stroke="#dae3ee" />
                             <text x={x + w7 / 2} y={HDR_H - 6} fontSize={10} textAnchor="middle"
                                   fill="#374151" fontWeight={600}>
                               {`${date.getMonth()+1}/${date.getDate()}`}
@@ -3734,11 +3738,11 @@ export default function GanttChart({
                       return (
                         <g key={`hd${d}`}>
                           {wknd && (
-                            <rect x={x} y={HDR_H1} width={colW} height={HDR_H - HDR_H1} fill="#f3f4f6" opacity={0.45} />
+                            <rect x={x} y={HDR_H1} width={colW} height={HDR_H - HDR_H1} fill="#eaf0f7" />
                           )}
-                          <line x1={x} y1={HDR_H1} x2={x} y2={HDR_H} stroke="#e5e7eb" />
-                          <text x={x+colW/2} y={HDR_H - 6} fontSize={11} textAnchor="middle"
-                                fill={wknd ? '#9ca3af' : '#374151'} fontWeight={600}>
+                          <line x1={x} y1={HDR_H1} x2={x} y2={HDR_H} stroke="#e8edf4" />
+                          <text x={x+colW/2} y={HDR_H - 6} fontSize={colW >= 24 ? 12 : 10} textAnchor="middle"
+                                fill={wknd ? '#7589a4' : '#344a65'} fontWeight={600}>
                             {date.getDate()}
                           </text>
                         </g>
@@ -3775,7 +3779,7 @@ export default function GanttChart({
                             stroke={monthBoundary ? '#9ca3af' : '#e5e7eb'} />
                       {colW >= 7 && (
                         <text x={x + colW / 2} y={HDR_H1 - 8} fontSize={11} textAnchor="middle"
-                              fill={wknd ? '#9ca3af' : '#374151'} fontWeight={600}>
+                              fill={wknd ? '#7589a4' : '#344a65'} fontWeight={600}>
                           {label}
                         </text>
                       )}
@@ -3847,20 +3851,20 @@ export default function GanttChart({
                 const start = dateToX(toMarkerDate(psRaw))
                 const end = dateToX(toMarkerDate(peRaw))
                 const y = HDR_H + MARKER_H/2
-                nodes.push(<path key="project-span" d={`M${start},${y-4}v8m0,-4H${end}m0,-4v8`} fill="none" stroke="#9aa1a4" strokeWidth={3} />)
+                nodes.push(<path key="project-span" d={`M${start},${y-4}v8m0,-4H${end}m0,-4v8`} fill="none" stroke="#a8b9ce" strokeWidth={2.5} />)
               }
               if (psRaw) {
                 const x = dateToX(toMarkerDate(psRaw))
                 nodes.push(
                   <text key="lbl-ps" x={x-3} y={LBL_Y} fontSize={10} textAnchor="end"
-                        fill="#58656c" fontWeight={500}>{isMinute ? '开始时间' : '开始日期'}</text>
+                        fill="#63758c" fontWeight={500}>{isMinute ? '开始时间' : '开始日期'}</text>
                 )
               }
               if (peRaw) {
                 const x = dateToX(toMarkerDate(peRaw))
                 nodes.push(
                   <text key="lbl-pe" x={x+3} y={LBL_Y} fontSize={10} textAnchor="start"
-                        fill="#58656c" fontWeight={500}>{isMinute ? '结束时间' : '结束日期'}</text>
+                        fill="#63758c" fontWeight={500}>{isMinute ? '结束时间' : '结束日期'}</text>
                 )
               }
               for (const pl of projectLines) {
@@ -3884,7 +3888,7 @@ export default function GanttChart({
                   transform={`translate(${x} ${HDR_H})`} style={{cursor:fixedMarker ? 'default' : 'col-resize'}}
                   onMouseDown={fixedMarker ? undefined : startStatusDateDrag}>
                   <title>{`${caption} · ${statusMarker.label}`}</title>
-                  <rect x={badgeX-x} width={badgeWidth} height={MARKER_H} rx={2} fill="#ce4b55" />
+                  <rect x={badgeX-x} width={badgeWidth} height={MARKER_H} rx={4} fill="#d83d53" />
                   <text x={badgeX-x+badgeWidth/2} y={14} textAnchor="middle" fontSize={12} fill="white">{caption}</text>
                 </g>)
               }
@@ -3930,7 +3934,7 @@ export default function GanttChart({
                 const nodes: React.ReactNode[] = []
                 for (const month of visibleMonths) {
                   const x = month.startD * colW
-                  nodes.push(<line key={`bm${month.startD}`} x1={x} y1={0} x2={x} y2={plotHeight} stroke="#d1d5db" />)
+                  nodes.push(<line key={`bm${month.startD}`} x1={x} y1={0} x2={x} y2={plotHeight} stroke="#dae3ee" />)
                 }
                 return nodes
               })()
@@ -3942,7 +3946,7 @@ export default function GanttChart({
                       const d = week * 7
                   const x = d * colW
                   nodes.push(
-                    <line key={`bw${d}`} x1={x} y1={0} x2={x} y2={plotHeight} stroke="#e5e7eb" />
+                    <line key={`bw${d}`} x1={x} y1={0} x2={x} y2={plotHeight} stroke="#e8edf4" />
                   )
                 }
                 return nodes
@@ -3955,8 +3959,8 @@ export default function GanttChart({
                 const x    = d*colW
                 return (
                   <g key={`bd${d}`}>
-                    {wknd && <rect x={x} y={0} width={colW} height={plotHeight} fill="#f3f4f6" opacity={0.5}/>}
-                    <line x1={x} y1={0} x2={x} y2={plotHeight} stroke="#e5e7eb" />
+                    {wknd && <rect x={x} y={0} width={colW} height={plotHeight} fill="#f5f8fc"/>}
+                    <line x1={x} y1={0} x2={x} y2={plotHeight} stroke="#e8edf4" />
                   </g>
                 )
               })
@@ -3971,16 +3975,18 @@ export default function GanttChart({
           {/* Row lines */}
           {viewportRows.map(({ index: i })=>(
             <line key={`rl${i}`} x1={0} y1={(i+1)*ROW_H}
-                  x2={totalW} y2={(i+1)*ROW_H} stroke="#e5e7eb" />
+                  x2={totalW} y2={(i+1)*ROW_H} stroke="#e8edf4" />
           ))}
 
-          {/* Row highlights */}
-          {viewportRows.map(({ row, index: i })=>
-            selectedIds.includes(row.task.id)
-              ? <rect key={`sh${i}`} x={0} y={i*ROW_H} width={totalW} height={ROW_H}
-                      fill="#dbeafe" opacity={0.35} />
+          {/* Match the group, selected and hover bands in the task table. */}
+          {viewportRows.map(({ row, index: i }) => {
+            const selected = selectedIds.includes(row.task.id)
+            const hover = hoveredBar === row.task.id
+            return selected || row.hasChildren || hover
+              ? <rect key={`sh${i}`} x={0} y={i*ROW_H} width={totalW} height={ROW_H-1} pointerEvents="none"
+                  fill={selected ? '#cfe5ff' : hover ? '#e9f4ff' : '#eaf0f9'} opacity={selected ? 0.6 : 0.48} />
               : null
-          )}
+          })}
 
           {/* Comparison baseline bars (版本对比 / 差异基线) */}
           {(showComparison || diffFilter) && comparisonMap.size > 0 && viewportRows.map(({ row, index: i }) => {
@@ -4189,6 +4195,7 @@ export default function GanttChart({
 
             if (t.is_milestone) {
               const r=BAR_H/2, cx=x, cy=y+r
+              const label = layoutTaskLabel(t.name, x - r, r * 2, viewport, { milestone: true })
               return (
                 <g key={t.id}
                    style={{ cursor:'pointer', opacity: (isDragging?0.7:1) * inactiveDim }}
@@ -4200,7 +4207,7 @@ export default function GanttChart({
                  onClick={e => handleBarClick(e, t.id)}
                    onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e => onBarMouseDown(e, t)}>
-                  <text x={cx-r-4} y={cy+4} fontSize={11} textAnchor="end" fill="#6b7280" style={{ pointerEvents:'none' }}>{t.name}</text>
+                  {label && <text x={label.x} y={cy+4} fontSize={12} textAnchor={label.anchor} className="timeline-label" fill="#435d7c" pointerEvents="none">{label.text}</text>}
                   <polygon data-link-body="" points={`${cx},${cy-r} ${cx+r},${cy} ${cx},${cy+r} ${cx-r},${cy}`}
                            fill={traced ? '#a78bfa' : isCritical ? '#e74a32' : customColor??'#fbbf24'}
                            stroke={traced ? '#6d28d9' : isCritical ? '#ac3323' : '#f59e0b'} strokeWidth={1} />
@@ -4214,6 +4221,7 @@ export default function GanttChart({
             if (row.hasChildren) {
               const onPath = critical?.criticalSummaries.has(t.id)
               const sPct = summaryProgressMap.get(t.id) ?? 0
+              const label = layoutTaskLabel(t.name, x, w, viewport, { summary: true, progress: sPct })
               const sDoneW = w * Math.max(0, Math.min(1, sPct / 100))
               return (
                 <g key={t.id}
@@ -4227,9 +4235,11 @@ export default function GanttChart({
                    onMouseDown={e=>{ if(e.button!==0)return; onBarMouseDown(e,t) }}
                    style={{ cursor:'grab', opacity: (isDragging?0.7:1) * inactiveDim }}>
                   <rect x={x} y={y} width={w} height={BAR_H} fill="transparent" />
-                  <text x={x+3} y={y+12} fontSize={11} fill={traced ? '#4c1d95' : onPath ? '#982819' : '#2a683c'} fontWeight={600} pointerEvents="none">{t.name} · {sPct}%</text>
-                  <rect x={x} y={y+BAR_H-4} width={w} height={4} fill={traced ? '#c4b5fd' : onPath ? '#ffb9ae' : customColor??'#90c990'} />
-                  {sDoneW>0 && <rect x={x} y={y+BAR_H-4} width={sDoneW} height={4} fill={traced ? '#8b5cf6' : onPath ? '#e74a32' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#509361'} />}
+                  {label && <text x={label.x} y={y+12} fontSize={12} fill={traced ? '#4c1d95' : onPath ? '#982819' : '#256447'}
+                    fontWeight={600} pointerEvents="none">{label.text}</text>}
+                  <rect x={x} y={y+BAR_H-4} width={w} height={4} rx={2} fill={traced ? '#c4b5fd' : onPath ? '#ffb9ae' : customColor ?? '#9dd7ba'} />
+                  {sDoneW > 0 && <rect x={x} y={y+BAR_H-4} width={sDoneW} height={4} rx={2}
+                    fill={traced ? '#8b5cf6' : onPath ? '#e74a32' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#36996e'} />}
                 </g>
               )
             }
@@ -4239,10 +4249,14 @@ export default function GanttChart({
             const timing = scheduleAnalysis?.tasks.get(t.id)
             const shadow = Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0) * pxPerMin
             const hovered = hoveredBar === t.id
-            // 关键路径：红色调；普通：青色调
-            const barBg   = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#ffcbc1' : customColor??'#52becb'
-            const barDone = traced ? '#8b5cf6' : isCritical ? '#f55d46' : customColor?`color-mix(in srgb, ${customColor} 72%, black)`:'#268a98'
-            const barText = traced ? '#4c1d95' : isCritical ? '#35120d' : '#fff'
+            const label = layoutTaskLabel(t.name, x, w, viewport, { progress: pct > 0 ? Math.round(pct * 100) : undefined, slack: shadow })
+            const barBg = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#ffcbc1' : customColor ?? '#a4e4e3'
+            const barDone = traced ? '#7547d4' : isCritical ? '#f55d46' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#087b83'
+            const ink = traced ? '#301865' : isCritical ? '#35120d' : customColor ? customBarInk(customColor) : '#084951'
+            const doneInk = traced ? '#fff' : isCritical ? ink : customColor ? customBarInk(customColor, true) : '#fff'
+            const split = label?.inside && doneW > 0.5 && doneW < w && ink !== doneInk
+            const gradient = `${inkId}-ink-${i}`
+            const outline = isCritical && !traced ? '#bd4835' : !traced && !customColor ? '#55bbb9' : undefined
 
             return (
               <g key={t.id} style={{ opacity: (isDragging?0.65:1) * inactiveDim }}
@@ -4266,18 +4280,21 @@ export default function GanttChart({
                    e.currentTarget.style.cursor = cursor
                  }}>
                 {/* 任务条背景（整个区域，无交互） */}
-                <rect data-bar-background="" x={x} y={y} width={w} height={BAR_H} fill={barBg} rx={3}
-                      stroke={isCritical && !traced ? '#bd4835' : undefined}
-                      style={{ pointerEvents:'none' }} />
+                <rect data-bar-background="" x={x} y={y} width={w} height={BAR_H} fill={barBg} rx={4}
+                      stroke={outline} strokeWidth={0.8} pointerEvents="none" />
                 {doneW>0.5 && (
-                  <rect data-bar-progress="" x={x} y={y} width={doneW} height={BAR_H} fill={barDone} rx={3}
-                        style={{ pointerEvents:'none' }} />
+                  <rect data-bar-progress="" x={x} y={y} width={doneW} height={BAR_H} fill={barDone} rx={4} pointerEvents="none" />
                 )}
-                {w >= 46 ? <svg x={x+3} y={y} width={w-6} height={BAR_H} overflow="hidden" pointerEvents="none">
-                  <text x={(w-6)/2} y={BAR_H/2+4} fontSize={12} textAnchor="middle" fill={barText}>
-                    {t.name}{w>=180 && pct>0 ? ` · ${Math.round(pct*100)}%` : ''}
-                  </text>
-                </svg> : <text x={x+w+shadow+5} y={y+BAR_H/2+4} fontSize={11} fill={isCritical && !traced ? '#982819' : '#3c5158'} pointerEvents="none">{t.name}</text>}
+                {/* Switch the text color exactly where the progress fill ends. */}
+                {split && <linearGradient id={gradient} gradientUnits="userSpaceOnUse" x1={x} x2={x + w} y1={0} y2={0}>
+                  <stop offset={pct} stopColor={doneInk} /><stop offset={pct} stopColor={ink} />
+                </linearGradient>}
+                {label && <text x={label.x} y={y+BAR_H/2+4} fontSize={12} textAnchor={label.anchor} pointerEvents="none"
+                  className={label.inside ? undefined : 'timeline-label'}
+                  fill={!label.inside ? isCritical && !traced ? '#982819' : '#435d7c'
+                    : split ? `url(#${gradient})` : pct === 1 ? doneInk : ink}>
+                  {label.text}
+                </text>}
                 {/* 边缘高亮提示：hover时显示左右边缘的resize区域 */}
                 {hovered && w > 30 && (
                   <>
@@ -4350,7 +4367,7 @@ export default function GanttChart({
               nodes.push(
                 <g key="proj-start">
                   <line x1={px} y1={0} x2={px} y2={plotHeight}
-                        stroke="#dc2626" strokeWidth={2} strokeDasharray="4 4" />
+                        stroke="#97acc6" strokeWidth={1.25} strokeDasharray="4 4" pointerEvents="none" />
                 </g>
               )
             }
@@ -4359,7 +4376,7 @@ export default function GanttChart({
               nodes.push(
                 <g key="proj-end">
                   <line x1={px} y1={0} x2={px} y2={plotHeight}
-                        stroke="#dc2626" strokeWidth={2} strokeDasharray="4 4" />
+                        stroke="#97acc6" strokeWidth={1.25} strokeDasharray="4 4" pointerEvents="none" />
                 </g>
               )
             }
@@ -4385,7 +4402,7 @@ export default function GanttChart({
             return (
               <g>
                 <line x1={sx} y1={0} x2={sx} y2={plotHeight} data-today-marker={todayMarker ? 'body' : undefined}
-                      stroke="#e65460" strokeWidth={statusDateDrag ? 2.5 : 1.5}
+                      stroke="#e4485c" strokeWidth={statusDateDrag ? 2.5 : 1.5}
                       pointerEvents="none" />
                 {statusDateDrag && (
                   <g pointerEvents="none">

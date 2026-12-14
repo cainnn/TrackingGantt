@@ -17,13 +17,20 @@ async function checkGanttRows(page) {
       const tabs = rect(menu)
       const fullscreen = rect(menu + ' [data-action="toggle-fullscreen"]')
       const commands = rect(tools)
+      const nav = document.querySelector(menu + ' .project-view-nav')
+      const mobile = window.matchMedia('(max-width: 540px)').matches
       const sameLine = (selector, row) => [...document.querySelectorAll(selector)].every(el => {
         const box = el.getBoundingClientRect()
         return !box.width || Math.abs(box.top + box.height / 2 - row.top - row.height / 2) < 2
       })
       return {
         adjacent: Math.abs(tabs.bottom - commands.top) <= 1,
-        oneMenu: sameLine(menu + ' button', tabs),
+        oneMenu: mobile
+          ? nav.children.length === 7 && nav.scrollWidth <= nav.clientWidth + 1
+            && sameLine('.project-view-nav button,.project-guide-entry button,.project-fullscreen-toggle', nav.getBoundingClientRect())
+            && sameLine('.project-menu-tools button,.project-menu-tools input', rect('.project-menu-tools'))
+            && rect('.project-menu-tools').bottom <= nav.getBoundingClientRect().top + 1
+          : sameLine(menu + ' button', tabs),
         oneToolbar: sameLine(tools + ' button', commands),
         fits: document.querySelector(tools).scrollWidth <= commands.width + 1,
         fullscreenVisible: fullscreen.width >= 28 && fullscreen.left >= tabs.left && fullscreen.right <= tabs.right + 1,

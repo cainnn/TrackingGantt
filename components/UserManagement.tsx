@@ -1,5 +1,6 @@
 'use client'
 
+import WorkspaceIcon from './WorkspaceIcon'
 import { useState, useEffect, useCallback } from 'react'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
 import {useAppDispatch} from '@/store/hooks'
@@ -142,15 +143,15 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
         <label>管理团队<select value={teamId} disabled={switching} onChange={e=>void selectTeam(e.target.value)}>
           {teams.length?teams.map(t=><option key={t.id} value={t.id}>{t.name}</option>):<option value={teamId}>{teamName}</option>}
         </select></label>
-        <div><span>当前团队项目</span><strong>{projects}</strong></div>
-        <div><span>全站账号</span><strong>{users.length}</strong></div>
+        <div><WorkspaceIcon name="folder" size={21} /><span>当前团队项目</span><strong>{projects}</strong></div>
+        <div><WorkspaceIcon name="people" size={21} /><span>全站账号</span><strong>{users.length}</strong></div>
       </div>
       <div className="system-console-toolbar">
         <div role="tablist" aria-label="管理内容">
           {([{id:'projects',label:'项目管理'},{id:'users',label:'人员管理'}] as const).map(t=><button key={t.id} role="tab" aria-selected={activeTab===t.id} onClick={()=>{setActiveTab(t.id);setShowCreate(false)}}>{t.label}</button>)}
         </div>
-        {activeTab==='projects'?<button className="console-action" onClick={onProjects}>管理团队项目 →</button>:
-        <button className="console-action" onClick={()=>setShowCreate(true)}>＋ 新建用户</button>}
+        {activeTab==='projects'?<button className="console-action" onClick={onProjects}>管理团队项目 <WorkspaceIcon name="right" size={15} /></button>:
+        <button className="console-action" onClick={()=>setShowCreate(true)}><WorkspaceIcon name="plus" size={16} />新建用户</button>}
       </div>
       {error && (
         <div className="mb-4 bg-red-50 text-red-700 p-3 rounded text-sm">{error}</div>

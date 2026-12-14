@@ -45,8 +45,8 @@ export default function CalendarView({meta,tasks,statusDate,disabled,onTask,crea
               aria-label={dateText+' 当日任务'} aria-pressed={day===n} style={{gridColumn:i+1,gridRow:'1'}} onClick={()=>{setDay(n);setAdding(false)}}>
               {Number(dateText.slice(8))}{dateText===reference&&statusDate&&<small>{todayMarker?'今天':'状态日期'}</small>}{more>0&&<small>＋{more}</small>}</button>
           })}
-          {bars.filter(b=>b.lane<limit).map(({task,left,right,lane})=><button key={task.id} className="calendar-span" title={task.name}
-            style={{gridColumn:(left+1)+' / '+(right+2),gridRow:lane+2,borderColor:meta[task.id]?.color||'#39aebb'}} onClick={()=>onTask(task.id)}>
+          {bars.filter(b=>b.lane<limit).map(({task,left,right,lane})=><button key={task.id} className="calendar-span" data-milestone={task.is_milestone || undefined} title={task.name}
+            style={{gridColumn:(left+1)+' / '+(right+2),gridRow:lane+2,borderColor:meta[task.id]?.color ?? undefined}} onClick={()=>onTask(task.id)}>
             {task.is_milestone?'◆ ':''}{task.name}</button>)}
         </div>
       })}

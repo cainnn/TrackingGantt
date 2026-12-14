@@ -1,5 +1,7 @@
 'use client'
 
+import AuthField from './AuthField'
+
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAppDispatch } from '@/store/hooks'
@@ -21,7 +23,6 @@ export default function RegisterForm() {
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [role, setRole] = useState<'admin' | 'view'>('admin')
   const [localError, setLocalError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -33,7 +34,7 @@ export default function RegisterForm() {
     const res = await fetch('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, email, password, role }),
+      body: JSON.stringify({ username, email, password }),
     })
     const data = (await res.json()) as ApiResult
     setLoading(false)
@@ -51,57 +52,13 @@ export default function RegisterForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {localError && (
-        <div className="bg-red-50 text-red-700 p-3 rounded text-sm">{localError}</div>
-      )}
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">用户名</label>
-        <input
-          type="text"
-          required
-          value={username}
-          onChange={e => setUsername(e.target.value)}
-          className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">邮箱</label>
-        <input
-          type="email"
-          required
-          value={email}
-          onChange={e => setEmail(e.target.value)}
-          className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">角色</label>
-        <select
-          value={role}
-          onChange={e => setRole(e.target.value as 'admin' | 'view')}
-          className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        >
-          <option value="admin">管理员（可编辑）</option>
-          <option value="view">只读用户（仅查看）</option>
-        </select>
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">密码</label>
-        <input
-          type="password"
-          required
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-          className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 disabled:opacity-50 text-sm font-medium"
-      >
-        {loading ? '注册中...' : '注册'}
+    <form onSubmit={handleSubmit} className="auth-form">
+      {localError && <div role="alert" className="auth-error">{localError}</div>}
+      <AuthField name="username" label="用户名" value={username} onChange={setUsername} />
+      <AuthField name="email" label="邮箱" value={email} onChange={setEmail} />
+      <AuthField name="password" label="密码" value={password} onChange={setPassword} register />
+      <button type="submit" disabled={loading} className="auth-submit">
+        {loading ? '注册中…' : '注册'}
       </button>
     </form>
   )

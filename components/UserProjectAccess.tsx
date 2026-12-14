@@ -122,24 +122,24 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
   }
 
   return (
-    <section aria-label="用户与项目关联" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section aria-label="用户与项目关联" className="access-panel space-y-4">
+      <div className="access-panel-title">
         <div>
-          <h3 className="text-base font-semibold text-gray-900">分配项目访问权限</h3>
-          <p className="mt-1 text-sm text-gray-500">将项目拖到用户上，或将用户拖到项目上，即可关联。也可点击按钮操作。</p>
-          <p className="mt-1 text-xs text-gray-500">新项目自动关联创建人；同一项目可关联多个用户。移除关联会撤销访问权限，项目内容与创建人记录保留。</p>
+          <h3>分配项目访问权限</h3>
+          <p className="mt-1 text-sm text-gray-500">选择用户后点击「关联」，或在项目和用户之间拖放。</p>
+          <p className="mt-1 text-xs text-gray-500">新项目自动关联创建人，也可关联多名用户。移除关联只撤销访问权限，保留项目内容与创建人记录。</p>
         </div>
         <button onClick={() => void loadProjects()} disabled={saving || loading}
           className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-40">刷新关联</button>
       </div>
       {error && <div role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</div>}
       <p role="status" aria-live="polite" className={`min-h-5 text-sm ${saving ? 'text-gray-500' : 'text-green-700'}`}>{saving ? '正在保存关联…' : notice}</p>
-      <div className="grid items-start gap-4 lg:grid-cols-[240px_1fr]">
+      <div className="access-columns">
         <aside className="rounded-xl border border-gray-200 bg-white p-3">
           <label htmlFor="association-user-search" className="mb-2 block text-sm font-medium text-gray-700">用户 · {users.length}</label>
           <input id="association-user-search" value={userSearch} onChange={e => setUserSearch(e.target.value)} placeholder="搜索用户"
             className="mb-3 w-full rounded border border-gray-300 px-3 py-2 text-sm" />
-          <div className="max-h-[560px] space-y-1 overflow-y-auto">
+          <div className="access-members space-y-1 overflow-y-auto">
             {users.filter(u => u.username.toLowerCase().includes(userSearch.trim().toLowerCase())).map(user => {
               const admin = user.role === 'administrator'
               const count = admin ? projects.length : projects.filter(p => p.member_ids.includes(user.id)).length

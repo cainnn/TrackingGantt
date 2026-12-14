@@ -1,4 +1,5 @@
 'use client'
+import WorkspaceIcon from '../WorkspaceIcon'
 import { isHourlyProject } from '../../lib/projectPrecision'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import type { ProgressMode, Task } from '@/types'
@@ -106,7 +107,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
     if (key==='stage') {
       const stage=boardStage(t,workspace.taskMeta,statusDate,progressMode)
       const waiting = workspace.taskMeta[t.id]?.waitingFor
-      return <label className={'list-stage stage-'+(waiting ? 'waiting' : stage)} title={waiting ? '等待前置「'+waiting.join('、')+'」' : progressMode==='auto' && statusDate && t.end_date ? '完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。' : undefined}><span aria-hidden="true">●</span>{waiting ? '等待前置' : LIST_STAGES[stage]}
+      return <label data-stage={waiting ? 'blocked' : stage} className={'list-stage stage-'+(waiting ? 'waiting' : stage)} title={waiting ? '等待前置「'+waiting.join('、')+'」' : progressMode==='auto' && statusDate && t.end_date ? '完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。' : undefined}><span aria-hidden="true">●</span>{waiting ? '等待前置' : LIST_STAGES[stage]}
         <select aria-label={t.name+'的流程状态'} disabled={!canChange||previewMode||!!waiting} value={stage}
           onChange={e=>void onSave({action:'task',taskId:t.id,patch:{stage:e.target.value as BoardStage}})}>
           {Object.entries(LIST_STAGES).map(([id,label])=><option key={id} value={id} disabled={!acceptsStage(t,id as BoardStage,statusDate,progressMode)}>{label}</option>)}</select></label>
@@ -124,11 +125,11 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
   return <section className="project-task-list" aria-label="任务列表">
     {previewMode && <div className="view-note" role="status">正在预览进度模式。点击顶部「保存」后即可修改流程状态。</div>}
     <div className="task-list-toolbar">
-      {!historical && <><button title="撤销计划更改" aria-label="撤销计划更改" disabled={disabled||!history.past.length} onClick={()=>dispatch(undoDraft())}>↶</button>
-        <button title="重做计划更改" aria-label="重做计划更改" disabled={disabled||!history.future.length} onClick={()=>dispatch(redoDraft())}>↷</button></>}
-      {!disabled && <button onClick={()=>beginAdd({})}>＋ 添加任务</button>}
-      <label>列表格式 <select aria-label="列表格式" value={layout.grouped?'grouped':'flat'} onChange={e=>configure({grouped:e.target.value==='grouped'})}><option value="grouped">分组列表</option><option value="flat">平铺列表</option></select></label>
-      {layout.grouped && <label>分组依据 <select aria-label="分组依据" value={layout.group} onChange={e=>configure({group:e.target.value as ListGroup})}><option value="stage">状态</option><option value="assigned">已分配</option><option value="type">任务类型</option></select></label>}
+      {!historical && <><button title="撤销计划更改" aria-label="撤销计划更改" disabled={disabled||!history.past.length} onClick={()=>dispatch(undoDraft())}><WorkspaceIcon name="undo" size={16} /></button>
+        <button title="重做计划更改" aria-label="重做计划更改" disabled={disabled||!history.future.length} onClick={()=>dispatch(redoDraft())}><WorkspaceIcon name="redo" size={16} /></button></>}
+      {!disabled && <button className="list-add-action" onClick={()=>beginAdd({})}>＋ 添加任务</button>}
+      <label><span>列表格式</span> <select aria-label="列表格式" value={layout.grouped?'grouped':'flat'} onChange={e=>configure({grouped:e.target.value==='grouped'})}><option value="grouped">分组列表</option><option value="flat">平铺列表</option></select></label>
+      {layout.grouped && <label><span>分组依据</span> <select aria-label="分组依据" value={layout.group} onChange={e=>configure({group:e.target.value as ListGroup})}><option value="stage">状态</option><option value="assigned">已分配</option><option value="type">任务类型</option></select></label>}
       <select aria-label="任务列表排序" value={layout.sort} onChange={e=>configure({sort:e.target.value as ListSort})}><option value="order">任务顺序</option><option value="name">名称</option><option value="end">完成日期</option><option value="progress">完成进度</option></select>
       <button aria-label="反转排序" aria-pressed={layout.reverse} onClick={()=>configure({reverse:!layout.reverse})}>{layout.reverse?'↓':'↑'}</button>
       <span className="list-toolbar-space"/>
@@ -156,7 +157,7 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
         slots-=shown.length
         return <Fragment key={g.key}>{layout.grouped && <tr className="list-group"><th scope="row">
           <button aria-expanded={!hidden} aria-label={(hidden?'展开':'收起')+g.label} onClick={()=>setCollapsed(prev=>{const next=new Set(prev);if(hidden)next.delete(g.key);else next.add(g.key);return next})}>{hidden?'▸':'▾'}</button>
-          <span className={layout.group==='stage'?'list-stage stage-'+g.key:'list-group-name'}>{layout.group==='stage'?'● ':''}{g.label}</span> <small>{g.tasks.length}</small>
+          <span data-stage={layout.group==='stage'?g.key:undefined} className={layout.group==='stage'?'list-stage stage-'+g.key:'list-group-name'}>{layout.group==='stage'?'● ':''}{g.label}</span> <small>{g.tasks.length}</small>
           {!disabled && layout.group!=='assigned' && (layout.group!=='stage' || (!shared && !(progressMode==='auto' && statusDate && finishedStage(g.key as BoardStage)))) && <button aria-label={'在'+g.label+'中添加任务'} onClick={()=>beginAdd(layout.group==='stage'?{stage:g.key as BoardStage}:{milestone:g.key==='milestone'})}>＋</button>}
         </th>{columns.map(c=><td key={c.key} data-column={c.key}>{c.key==='budget'&&amount(g.tasks)}</td>)}<td/></tr>}
           {shown.map(t=><tr key={t.id} data-list-task={t.id} className={selected.includes(t.id)?'list-selected':''} onClick={()=>dispatch(setSelectedIds([t.id]))}>

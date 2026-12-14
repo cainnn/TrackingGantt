@@ -1,4 +1,5 @@
 'use client'
+import WorkspaceIcon from '../WorkspaceIcon'
 import {useEffect,useState} from 'react'
 import type {ProgressMode, Task,PlanBaseline} from '@/types'
 import {teamRequest} from '@/lib/client/teamRequest'
@@ -43,18 +44,38 @@ export default function Dashboard({meta,tasks,statusDate,progressMode,baseline,o
   function bars(kind:keyof typeof groups,labels:Record<string,string>){
     return Object.entries(labels).map(([key,label])=>{
       const count=groups[kind].get(key)?.length??0
-      return <button className="dashboard-bar" key={key} disabled={!count} onClick={()=>setDrill({kind,key})}>
+      return <button className="dashboard-bar" data-stage={kind === "owner" ? undefined : key} key={key} title={label} disabled={!count} onClick={()=>setDrill({kind,key})}>
         <span>{label}</span><div><i style={{width:count/Math.max(1,tasks.length)*100+'%'}}/></div><strong>{count}</strong></button>
     })
   }
   const details=drill?groups[drill.kind].get(drill.key)??[]:[]
   const title=drill?.kind==='stage'?LIST_STAGES[drill.key as keyof typeof LIST_STAGES]:drill?.kind==='progress'?progress[drill.key as keyof typeof progress]:drill?.key
   const hours=(value:number)=>Number(value.toFixed(2))+' 小时'
-  return <section className="view-panel" aria-label="项目仪表盘"><div className="view-heading"><h2>项目仪表盘</h2></div>
-    <div className="overview-metrics"><div><span>项目进度</span><strong>{projectProgress}%</strong></div><div><span>进行中 / 总任务</span><strong>{groups.progress.get('active')?.length??0} / {tasks.length}</strong></div>
-      <div><span>已完成</span><strong>{groups.progress.get('done')?.length??0}</strong></div><div><span>完成日期偏离基线</span><strong>{baseline?delayed.length:'—'}</strong></div></div>
+  return <section className="view-panel metrics-view" aria-label="项目仪表盘"><div className="view-heading"><h2>项目仪表盘</h2></div>
+    <div className="overview-metrics metrics-summary">
+      <div>
+        <span>项目进度</span><strong>{projectProgress}%</strong>
+        <svg width="54" height="54" viewBox="0 0 44 44" className="metric-ring" aria-hidden="true">
+          <circle cx="22" cy="22" r="18" stroke="#dce9ff" />
+          <circle cx="22" cy="22" r="18" stroke="currentColor" strokeDasharray={projectProgress + ' 100'}
+            pathLength={100} transform="rotate(-90 22 22)" />
+        </svg>
+      </div>
+      <div data-stage="active">
+        <span>进行中 / 总任务</span><strong>{groups.progress.get('active')?.length??0} / {tasks.length}</strong>
+        <WorkspaceIcon name="time" size={22} />
+      </div>
+      <div data-stage="done">
+        <span>已完成</span><strong>{groups.progress.get('done')?.length??0}</strong>
+        <WorkspaceIcon name="select" size={22} />
+      </div>
+      <div>
+        <span>完成日期偏离基线</span><strong>{baseline?delayed.length:'—'}</strong>
+        <WorkspaceIcon name="calendar" size={22} />
+      </div>
+    </div>
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>重新加载统计</button></p>}
-    {live&&<div className="overview-metrics"><div><span>资源预算</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>
+    {live&&<div className="overview-metrics metrics-resources"><div><span>资源预算</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>
       <div><span>已估算工时</span><strong>{metrics?hours(estimated):'—'}</strong>{metrics&&unknown>0&&<small>{unknown} 项任务待估算</small>}</div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}{date?'截至状态日期的任务工时':'已记录任务工时'}</span><strong>{metrics?hours(actual/60):'—'}</strong></div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}未关联任务的项目工时</span><strong>{metrics?hours(metrics.projectMinutes/60):'—'}</strong></div></div>}

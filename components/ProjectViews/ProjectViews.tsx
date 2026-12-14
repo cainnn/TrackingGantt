@@ -16,6 +16,7 @@ import { taskCustomFields, formatCustomValue } from '@/lib/taskCustomFields'
 import { useAppSelector } from '@/store/hooks'
 import TeamDirectory from '../TeamWorkspace/TeamDirectory'
 import WorkloadView from './WorkloadView'
+import './views.css'
 export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
 export type ProjectView = keyof typeof PROJECT_VIEWS
 export default function ProjectViews({ resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate,progressMode, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
@@ -41,7 +42,7 @@ export default function ProjectViews({ resourceTab,setResourceTab,onMembershipCh
   const resources = names.map(name => workspace.resources.find(r => r.name === name) ?? { name, hoursPerDay: 8 })
   const pct = (t: Task) => workspaceProgress(t, workspace.taskMeta, statusDate,progressMode)
   return <div className={'project-multi-view'+(view==='people'?' people-surface':view==='list'?' list-surface':'')}>
-    {view!=='people'&&view!=='list'&&<div className="view-filterbar"><span>{filtered.length} 项任务 · {progressMode === 'manual' ? '按实际填报进度' : '状态日期 ' + (statusDate?.slice(0,16).replace('T',' ') || '未设置')}</span>{filter}</div>}
+    {view!=='people'&&view!=='list'&&<div className="view-filterbar"><span><strong>{filtered.length}</strong> 项任务<span> · {progressMode === 'manual' ? '按实际填报进度' : '状态日期 ' + (statusDate?.slice(0,16).replace('T',' ') || '未设置')}</span></span>{filter}</div>}
     {historical && <div className="view-note">历史视图使用快照任务及状态日期；未记录的看板流程、人员容量和工时不套用当前值。</div>}
     {view === 'board' && <Board progressMode={progressMode} create={create} tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled||shared} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
     {view === 'list' && <TaskList progressMode={progressMode} projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}

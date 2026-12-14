@@ -1,4 +1,5 @@
 'use client'
+import WorkspaceIcon from '../WorkspaceIcon'
 import { useMemo, useState } from 'react'
 import type { ProgressMode, Task } from '@/types'
 import { acceptsStage, assignedNames, boardStage, finishedStage, workspaceProgress, TASK_PRIORITIES, type TaskPriority, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
@@ -44,7 +45,7 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
     }
     void onSave({ action: 'people', taskId: task.id, people: next })
   }
-  return <section className="view-panel" aria-label="任务看板"><div className="view-heading"><h2>任务看板</h2>
+  return <section className="view-panel task-board" aria-label="任务看板"><div className="view-heading"><h2>任务看板</h2>
     <select aria-label="看板分组" value={group} onChange={e => { setGroup(e.target.value); setAdding(null); setLimit(50) }}>
       <option value="stage">按流程状态</option><option value="priority">按优先级</option><option value="assignee">按分配人员</option>
     </select>{previewMode ? <small role="status">正在预览进度模式。点击顶部「保存」后即可修改流程状态。</small> : dated && !disabled && <small>完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。</small>}</div><div className="board-columns">{groups.map(([key, label]) => {
@@ -54,25 +55,51 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
       const available = !disabled && (group !== 'assignee' || !key || members.some(m => m.username === key))
       const canDrop = available && (!dated || !dragged || acceptsStage(dragged, key as BoardStage, statusDate, progressMode))
       const canAdd = available && (!dated || !finishedStage(key as BoardStage))
-      return <section key={key} className="board-column" onDragOver={e => { if (canDrop) e.preventDefault() }}
+      return <section key={key} className="board-column" data-stage={group === 'stage' ? key : undefined}
+        data-priority={group === 'priority' ? key : undefined} data-droppable={dragged && canDrop || undefined} onDragOver={e => { if (canDrop) e.preventDefault() }}
         onDrop={e => {
           if (!canDrop) return
           e.preventDefault()
           const task = tasks.find(t => t.id === e.dataTransfer.getData('text/task-id'))
           if (task) move(task, e.dataTransfer.getData('text/source-group'), key)
         }}>
-        <h3>{label}<span>{rows.length}</span>{canAdd&&<button aria-label={'在'+label+'中添加任务'} onClick={()=>setAdding(key)}>＋</button>}</h3>
+        <h3>
+          <i aria-hidden="true" /><b title={label}>{label}</b><span>{rows.length}</span>
+          {canAdd && <button aria-label={'在'+label+'中添加任务'} onClick={()=>setAdding(key)}><WorkspaceIcon name="plus" /></button>}
+        </h3>
         {adding===key&&<CreateViewTask label={label+' · 任务名称'} disabled={disabled} onCancel={()=>setAdding(null)}
-          onCreate={name=>create(name,group==='stage'?{stage:key as BoardStage}:group==='priority'?{priority:key as TaskPriority}:{assignee:key})}/>}{rows.slice(0,limit).map(t => <article className="board-task" style={{borderInlineStart:'4px solid '+(workspace.taskMeta[t.id]?.color || '#52bfca')}} draggable={!disabled && saved.has(t.id) && !blocked(t)}
-          onDragEnd={() => setDragged(null)} onDragStart={e => { setDragged(t); e.dataTransfer.setData('text/task-id', t.id); e.dataTransfer.setData('text/source-group', key) }} key={t.id}>
-          <button className="board-task-title" onClick={() => onTask(t.id)}>{t.name}</button>
-          <small>{t.start_date?.slice(0,10) || '待排期'} → {t.end_date?.slice(0,10) || '待排期'}</small>
-          {workspace.taskMeta[t.id]?.waitingFor && <small className="board-waiting">等待前置「{workspace.taskMeta[t.id].waitingFor!.join('、')}」</small>}
-          <div className="board-task-progress"><i style={{width:workspaceProgress(t,workspace.taskMeta,statusDate,progressMode)+'%'}} /></div>
-          <div className="board-task-footer"><button disabled={disabled||!saved.has(t.id)} title={'分配人员 · '+t.name} onClick={e => onAllocate(t,e.currentTarget)}>分配 · {people(t).join('、') || '未分配'}</button>
-            <select aria-label={t.name+'看板分组'} disabled={disabled||!saved.has(t.id)||blocked(t)} value={key} onChange={e => move(t,key,e.target.value)}>
-              {groups.map(([k,l]) => <option value={k} key={k} disabled={dated ? !acceptsStage(t,k as BoardStage,statusDate,progressMode) : group==='assignee'&&!!k&&!members.some(m=>m.username===k)}>{l}</option>)}</select>
-          </div></article>)}
+          onCreate={name=>create(name,group==='stage'?{stage:key as BoardStage}:group==='priority'?{priority:key as TaskPriority}:{assignee:key})}/>}
+        {rows.slice(0,limit).map(t => {
+          const progress = workspaceProgress(t, workspace.taskMeta, statusDate, progressMode)
+          const assigned = people(t)
+          const color = workspace.taskMeta[t.id]?.color
+          return <article key={t.id} className="board-task" style={color ? { borderInlineStart:'4px solid ' + color } : undefined}
+            draggable={!disabled && saved.has(t.id) && !blocked(t)}
+            onDragEnd={() => setDragged(null)} onDragStart={e => {
+              setDragged(t)
+              e.dataTransfer.setData('text/task-id', t.id)
+              e.dataTransfer.setData('text/source-group', key)
+            }}>
+            <button className="board-task-title" onClick={() => onTask(t.id)}>{t.name}</button>
+            <small className="board-task-period"><WorkspaceIcon name="calendar" size={14} />
+              {t.start_date?.slice(0,10) || '待排期'} → {t.end_date?.slice(0,10) || '待排期'}
+            </small>
+            {workspace.taskMeta[t.id]?.waitingFor && <small className="board-waiting">等待前置「{workspace.taskMeta[t.id].waitingFor!.join('、')}」</small>}
+            <div className="board-progress-row">
+              <div className="board-task-progress"><i style={{width:progress+'%'}} /></div>
+              <span>{progress}%</span>
+            </div>
+            <div className="board-task-footer">
+              <button disabled={disabled||!saved.has(t.id)} title={'分配人员 · '+t.name} onClick={e => onAllocate(t,e.currentTarget)}>
+                <WorkspaceIcon name="user" size={15} /><span>{assigned.join('、') || '未分配'}</span>
+              </button>
+              <select aria-label={t.name+'看板分组'} disabled={disabled||!saved.has(t.id)||blocked(t)} value={key} onChange={e => move(t,key,e.target.value)}>
+                {groups.map(([k,l]) => <option value={k} key={k} disabled={dated ? !acceptsStage(t,k as BoardStage,statusDate,progressMode) : group==='assignee'&&!!k&&!members.some(m=>m.username===k)}>{l}</option>)}
+              </select>
+            </div>
+          </article>
+        })}
+        {!rows.length && adding !== key && <p className="board-empty">暂无任务</p>}
         {rows.length > limit && <button onClick={() => setLimit(n=>n+50)}>再显示 50 项</button>}
       </section>
     })}</div></section>

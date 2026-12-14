@@ -26,7 +26,7 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
   const calendars=Object.fromEntries((data?.projects??[]).map(p=>[p.id,p.resources??[]]))
   const meta=Object.assign({},...(data?.projects??[]).map(p=>p.task_meta??{}))
   const taskUrl=(t:Task)=>'/projects/'+t.project_id+'?task='+t.id
-  return <section><div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+  return <section className="team-overview"><div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     {view==='mine'&&<select aria-label="任务范围" value={scope} onChange={e=>setScope(e.target.value)}><option value="mine">分配给我</option><option value="all">全部可访问任务</option></select>}<button onClick={()=>setRefresh(n=>n+1)}>刷新</button></div>
     {error&&<p role="alert">{error}</p>}{!error&&!data&&<p>正在读取…</p>}
     {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope} tasks={data.tasks} projects={data.projects} meta={meta}/>}

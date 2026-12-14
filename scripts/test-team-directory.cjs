@@ -4,7 +4,9 @@ const {randomUUID}=require('node:crypto')
 const {Pool}=require('pg')
 const url=new URL(process.env.TEAM_TEST_URL||'http://127.0.0.1:3179')
 assert.equal(url.hostname,'127.0.0.1')
-const db=new Pool({host:'127.0.0.1',port:55441,user:'workspace_test',database:'gantt_workspace_test'})
+const host=process.env.TEAM_TEST_SOCKET||'127.0.0.1'
+assert.ok(host==='127.0.0.1'||host.startsWith('/'),'loopback or local PostgreSQL socket required')
+const db=new Pool({host,port:55441,user:'workspace_test',database:'gantt_workspace_test'})
 const key=randomUUID().slice(0,8),password=randomUUID(),name='invite_'+key,email=name+'@example.invalid'
 const colleagueName='colleague_'+key, colleagueEmail=colleagueName+'@example.invalid'
 let checked=0,team,original,rootId,browser
@@ -121,6 +123,11 @@ async function run(){
       await page.keyboard.press('Escape')
       await page.waitForSelector(options,{hidden:true})
     }
+    await page.click('.mobile-workspace-toggle')
+    await page.waitForSelector('.workspace-shell.nav-open')
+    await page.click('.directory-control button[aria-current=page]')
+    await page.waitForSelector('.workspace-shell.nav-open',{hidden:true})
+    assert.ok(await page.$(card),'returning to the current section keeps the project list visible')
     await page.setViewport({width:1550,height:940})
     await page.click(trigger)
     const labels=await page.$$eval(options+' button',buttons=>buttons.map(b=>b.textContent.replace('✓','')))
@@ -134,6 +141,18 @@ async function run(){
     await page.click(card+' input[type=checkbox]')
     assert.ok(await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('批量删除 (1)')&&!b.disabled)))
     await page.click(card+' input[type=checkbox]')
+    await page.waitForSelector('.selection-delete',{hidden:true})
+    const byHealth=status=>'.project-health-tabs button[data-health="'+status+'"]'
+    await page.click(byHealth('off_track'))
+    await page.waitForSelector(byHealth('off_track')+'[aria-pressed=true]')
+    await page.click(card+' input[type=checkbox]')
+    await page.waitForSelector('.selection-delete')
+    await page.click(byHealth('on_track'))
+    await page.waitForSelector(card,{hidden:true})
+    assert.equal(await page.$('.selection-delete'),null,'hidden projects cannot be bulk deleted')
+    await page.click('.project-health-tabs button:first-child')
+    await page.waitForSelector(card)
+    assert.equal(await page.$eval(card+' input[type=checkbox]',el=>el.checked),false,'filters clear the previous selection')
     await page.click('button[aria-label="展开项目目录"]')
     await page.waitForSelector('.project-directory a[href="/projects/'+project+'"]')
     await page.click('.project-directory a[href="/projects/'+project+'"]')
@@ -183,11 +202,17 @@ async function run(){
     const bar='[data-task-bar="'+task+'"]'
     await page.waitForSelector(bar)
     assert.ok(await page.$('[data-hour-grid] line'))
-    assert.ok((await page.$eval(bar+' svg text',el=>el.textContent)).includes('小时拖动'))
     await page.evaluate(sel=>{
       const viewport=document.querySelector('[data-timeline-scroll]'),rect=document.querySelector(sel).getBoundingClientRect()
       viewport.scrollLeft+=rect.left-viewport.getBoundingClientRect().left-25
-    },bar)
+    },bar+' rect[fill=transparent]')
+    await page.waitForFunction(selector=>{
+      const plot=document.querySelector('[data-timeline-scroll]').getBoundingClientRect()
+      const label=document.querySelector(selector)
+      const bounds=label?.getBoundingClientRect()
+      return label?.textContent.includes('小时拖动') && bounds.width>0
+        && bounds.left>=plot.left && bounds.right<=plot.right
+    },{timeout:10000},bar+' > text')
     await page.waitForFunction(selector=>{
       const plot=document.querySelector('[data-timeline-scroll]').getBoundingClientRect()
       const badge=document.querySelector(selector).getBoundingClientRect()

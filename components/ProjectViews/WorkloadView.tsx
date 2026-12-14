@@ -34,7 +34,7 @@ export default function WorkloadView({ tasks, meta, calendars, resources=[], sta
   const selectedRow=selection&&allRows.find(r=>r.id===selection.id&&r.virtual===selection.virtual)
   const selected=selection&&selectedRow?selectedRow.cells[selection.day-start]?.taskIds??[]:[]
   const selectedName=selectedRow?.name,virtualSelection=selection?.virtual
-  return <section className="view-panel"  aria-label="工作负载">
+  return <section className="view-panel workload-view" aria-label="工作负载">
     <div className="view-heading"><div><h2>工作负载</h2><p>工时按人员或虚拟资源的工作日分摊。</p></div><select aria-label="负载统计方式" value={mode} onChange={e => setMode(e.target.value)}><option value="tasks">任务数</option><option value="hours">预计工时</option><option value="percent">容量占比</option></select></div>
     <div className="view-controls"><button onClick={() => setAnchor(dayString(start - days))}>上一周期</button><input aria-label="工作负载起始日期" type="date" value={dayString(start)} onChange={e => e.target.value && setAnchor(e.target.value)} /><button onClick={() => setAnchor(dayString(start + days))}>下一周期</button><button onClick={() => setAnchor(null)}>回到参考日期</button>
       <select aria-label="工作负载周期" value={days} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30].map(n=><option key={n} value={n}>{n} 天</option>)}</select>

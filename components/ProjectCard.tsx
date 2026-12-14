@@ -5,6 +5,7 @@ import { progressBasis } from '../lib/projectProgress'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useAppDispatch } from '@/store/hooks'
+import WorkspaceIcon from './WorkspaceIcon'
 import ProjectCardHealth from './ProjectCardHealth'
 import type { ProjectHealth } from '@/lib/projectWorkspace'
 import { deleteProject, updateProject, setProjectHealth } from '@/store/slices/projectSlice'
@@ -93,106 +94,49 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
   }
 
   const progress = project.progress ?? 0
-  const progressColor = progress >= 80 ? 'text-green-600' : progress >= 50 ? 'text-blue-600' : progress >= 20 ? 'text-yellow-600' : 'text-gray-600'
+  const hourly = isHourlyProject(project.time_granularity)
+  const displayDate = (date?: string | null) => date?.slice(0, hourly ? 16 : 10).replace('T', ' ') || '—'
 
   return (
-    <div className={`project-card border rounded-lg p-4 hover:shadow-md transition-shadow bg-white ${selected ? 'border-blue-400 ring-1 ring-blue-200' : 'border-gray-200'}`}>
-      <div className="flex items-start justify-between">
-        <div className="flex-1 min-w-0">
-          {editing ? (
-            <form onSubmit={handleSave} className="flex items-center gap-2 mb-2">
-              <input
-                autoFocus
-                type="text"
-                value={editName}
-                onChange={e => setEditName(e.target.value)}
-                className="flex-1 border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                disabled={loading}
-              />
-              <button
-                type="submit"
-                className="px-2 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700 disabled:opacity-50"
-                disabled={loading || !editName.trim()}
-              >
-                保存
-              </button>
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="px-2 py-1 bg-gray-200 text-gray-700 text-xs rounded hover:bg-gray-300"
-                disabled={loading}
-              >
-                取消
-              </button>
-            </form>
-          ) : (
-            <div className="flex items-center gap-2 mb-2">
-              <Link href={`/projects/${project.id}`} className="flex-1 min-w-0 flex items-center gap-1.5">
-                <h3 className="font-semibold text-gray-900 hover:text-blue-600">
-                  {project.name}
-                </h3>
-                {isHourlyProject(project.time_granularity) && (
-                  <span className="flex-none text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-200">
-                    小时级
-                  </span>
-                )}
-              </Link>
-              {canManage && (
-              <button
-                onClick={handleEdit}
-                className="text-gray-400 hover:text-blue-600 text-xs"
-                title="重命名"
-              >
-                ✎
-              </button>
-              )}
-            </div>
-          )}
-          <div className="text-sm text-gray-500 space-y-2">
-            <div className="flex items-center gap-1">
-              <span className="text-gray-500">开始：</span>
-              {(() => {
-                const isMinute = isHourlyProject(project.time_granularity)
-                const sliceLen = isMinute ? 16 : 10
-                const ctlVal = (project.start_date ?? '').slice(0, sliceLen)
-                const dispVal = isMinute ? ctlVal.replace('T', ' ') : ctlVal
-                return <span data-project-start={project.id} title="自动取未删除任务的最早开始时间" className="text-gray-700 text-xs">{dispVal || '—'}</span>
-              })()}
-            </div>
-            {project.estimated_end_date && (
-              <div className="flex items-center gap-1">
-                <span className="text-gray-500">预计完成：</span>
-                <span className="text-gray-700 text-xs font-medium">
-                  {isHourlyProject(project.time_granularity)
-                    ? project.estimated_end_date.slice(0, 16).replace('T', ' ')
-                    : project.estimated_end_date.slice(0, 10)}
-                </span>
-              </div>
-            )}
-            <p className="text-blue-600">{progressBasis(project)}</p>
-            <p className={`font-semibold ${progressColor}`}>
-              进度：{progress}%
-            </p>
-            <div className="workspace-progress-track" role="progressbar" aria-label="项目进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} /></div>
-          </div>
-        </div>
-        {canManage && (
-        <button
-          onClick={handleDelete}
-          className="ml-2 text-gray-400 hover:text-red-600 text-sm"
-          title="删除项目"
-        >
-          ✕
-        </button>
+    <article className="project-card" data-selected={!!selected}>
+      <div className="project-card-head">
+        {editing ? (
+          <form onSubmit={handleSave} className="project-rename">
+            <input autoFocus aria-label="项目名称" value={editName} onChange={e => setEditName(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') handleCancel() }} disabled={loading} />
+            <button type="submit" disabled={loading || !editName.trim()}>保存</button>
+            <button type="button" onClick={handleCancel} disabled={loading}>取消</button>
+          </form>
+        ) : (
+          <>
+            <Link href={`/projects/${project.id}`} title={project.name}>
+              <span className="project-folder"><WorkspaceIcon name="folder" size={20} /></span>
+              <h3>{project.name}</h3>
+            </Link>
+            {canManage && <div className="project-card-actions">
+              <button aria-label="重命名" title="重命名" onClick={handleEdit}><WorkspaceIcon name="edit" size={15} /></button>
+              <button aria-label="删除项目" title="删除项目" onClick={handleDelete}><WorkspaceIcon name="delete" size={15} /></button>
+              {onToggleSelect && <label title="选择项目">
+                <input type="checkbox" checked={!!selected} onChange={onToggleSelect}
+                  aria-label={`选择「${project.name}」用于批量删除`} />
+              </label>}
+            </div>}
+          </>
         )}
       </div>
-      <ProjectCardHealth value={project.health_status} disabled={!!readOnly || project.project_access === 'view' || healthSaving} onChange={changeHealth} />
+      <dl className="project-period">
+        <div><dt>开始{hourly && <span>小时级</span>}</dt>
+          <dd data-project-start={project.id} title="自动取未删除任务的最早开始时间">{displayDate(project.start_date)}</dd>
+        </div>
+        <div><dt>预计完成</dt><dd>{displayDate(project.estimated_end_date)}</dd></div>
+      </dl>
+      <div className="card-progress-label">项目进度<strong>{progress}%</strong></div>
+      <div className="workspace-progress-track" role="progressbar" aria-label="项目进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+        <i style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} />
+      </div>
+      <ProjectCardHealth value={project.health_status} disabled={!!readOnly || project.project_access === 'view' || healthSaving}
+        onChange={changeHealth} basis={progressBasis(project)} manual={project.progress_mode === 'manual'} />
       {healthError && <p role="alert" className="mt-1 text-xs text-red-600">{healthError}</p>}
-      {canManage && onToggleSelect && <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs text-gray-500">
-        <input type="checkbox" checked={!!selected} onChange={onToggleSelect}
-          aria-label={`选择「${project.name}」用于批量删除`} className="accent-blue-500" />
-        勾选以批量删除
-      </label>}
-    </div>
+    </article>
   )
 }
