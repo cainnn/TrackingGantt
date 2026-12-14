@@ -55,7 +55,7 @@ async function openEditor() {
   await page.waitForSelector(modal, { visible: true });
   assert.equal((await page.$$(modal)).length, 1);
 }
-async function openValues() { await openEditor(); await click('编辑属性', modal); }
+async function openValues() { await openEditor(); await page.waitForSelector(modal+' section[aria-label="自定义字段"]'); }
 async function closeEditor() { await click('取消', modal); await page.waitForSelector(modal, { hidden: true }); }
 const waitFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function barPoint() {
@@ -156,19 +156,19 @@ async function main() {
   await loginAndOpen();
   console.log('Opened isolated test project through login and dashboard clicks');
   assert.equal(report.writes.length, 0, 'Entering project must not write');
-  await openEditor(); await button('编辑属性', modal); await screenshot('01-general-entry');
-  await click('编辑属性', modal); await click('新增任务属性', modal);
+  await openValues(); await button('＋ 新增字段', modal); await screenshot('01-general-entry');
+  assert.equal(await page.$eval(modal, el=>el.textContent.includes('自定义属性')),false,'No legacy attribute tab');
   assert.equal(await page.$eval(modal, e => e.textContent.includes('＋ 支出金额')), false, 'No preset common property');
-  await click('＋ 新增属性', modal); await fill(`${modal} input[aria-label="属性名称"]`, '支出金额');
+  await click('＋ 新增字段', modal); await fill(`${modal} input[aria-label="字段名称"]`, '支出金额');
   await page.select(`${modal} select[aria-label="支出金额类型"]`, 'money');
   await fill(`${modal} input[aria-label="支出金额单位"]`, '元'); await click('完成设置', modal);
   await page.waitForSelector(`${modal} input[aria-label="支出金额"]`);
   assert.deepEqual((await persisted()).p.custom_fields, []);
-  pass('通用页有编辑属性入口；同一任务窗口可新增金额属性，尚未写入后台');
+  pass('详情内直接新增金额字段，尚未写入后台');
 
   await fill(`${modal} input[aria-label="支出金额"]`, '123.45');
-  await click('管理属性', modal); await click('＋ 新增属性', modal);
-  const names = await page.$$(`${modal} input[aria-label="属性名称"]`);
+  await click('管理字段', modal); await click('＋ 新增字段', modal);
+  const names = await page.$$(`${modal} input[aria-label="字段名称"]`);
   await names.at(-1).type('合同编号', { delay: 30 });
   await click('完成设置', modal);
   assert.equal(await page.$eval(`${modal} input[aria-label="支出金额"]`, e => e.value), '123.45', 'Managing definitions preserves current form values');
@@ -196,8 +196,8 @@ async function main() {
   const secondTask = (await api(`/tasks/${project.id}`)).tasks.find(t => t.id !== primaryTask.id);
   task = secondTask; await openValues();
   assert.equal(await page.$(`${modal} input[aria-label="支出金额"]`), null, 'Another task has no inherited attributes');
-  await click('新增任务属性', modal); await click('＋ 新增属性', modal);
-  await fill(`${modal} input[aria-label="属性名称"]`, '支出金额'); await click('完成设置', modal);
+  await click('＋ 新增字段', modal);
+  await fill(`${modal} input[aria-label="字段名称"]`, '支出金额'); await click('完成设置', modal);
   await fill(`${modal} input[aria-label="支出金额"]`, '暂未报支'); await click('保存', modal);
   await page.waitForSelector(modal, { hidden: true }); task = primaryTask;
   await openValues(); assert.equal(await page.$eval(`${modal} input[aria-label="支出金额"]`, e => e.value), exact); await closeEditor();
@@ -352,7 +352,7 @@ async function main() {
     await page.mouse.click(point.x, point.y, { count: 2, delay: 60 });
     await page.waitForSelector(modal, { visible: true });
     assert.equal((await page.$$(modal)).length, 1);
-    await button('编辑属性', modal); await closeEditor(); await expectStart('26-11-01');
+    await page.waitForSelector(modal+' section[aria-label="自定义字段"]'); await closeEditor(); await expectStart('26-11-01');
   }
   assert.equal(report.writes.length, writesBeforeBar);
   assert.equal((await persisted()).task.start_date.slice(0, 10), '2026-11-01');
@@ -428,8 +428,8 @@ async function main() {
   await page.keyboard.press('Escape');
   task = secondTask; await openValues();
   assert.equal(await page.$eval(`${modal} input[aria-label="支出金额"]`, e => e.value), '暂未报支');
-  await click('管理属性', modal); await click('＋ 新增属性', modal);
-  const canceledNames = await page.$$(`${modal} input[aria-label="属性名称"]`);
+  await click('管理字段', modal); await click('＋ 新增字段', modal);
+  const canceledNames = await page.$$(`${modal} input[aria-label="字段名称"]`);
   await canceledNames.at(-1).type('取消的属性'); await closeEditor(); await openValues();
   assert.equal(await page.$(`${modal} input[aria-label="取消的属性"]`), null);
   await closeEditor(); task = primaryTask;
@@ -523,15 +523,30 @@ async function main() {
     const menu=await guest.waitForSelector('[data-task-row="'+task.id+'"] .task-row-menu-trigger',{visible:true});
     await menu.click();
     const view=await guest.waitForSelector('[role="menuitem"]',{visible:true,timeout:8000});
-    assert.equal(await view.evaluate(item=>item.textContent.trim()),'查看任务属性');
+    assert.equal(await view.evaluate(item=>item.textContent.trim()),'查看自定义字段');
     await view.click();
-    const readOnlyAttributes='[role="dialog"][aria-label="任务属性"]';
+    const readOnlyAttributes='[role="dialog"][aria-label="自定义字段"]';
     await guest.waitForSelector(readOnlyAttributes);
     assert.ok(await guest.$eval(readOnlyAttributes,e=>e.textContent.includes('HT-000123') && e.textContent.includes('只读')));
     assert.equal((await guest.$$(readOnlyAttributes+' input, '+readOnlyAttributes+' select')).length,0);
     assert.equal(await guest.$('.pi-modal, [aria-label="导入"]'),null);
     await guest.screenshot({path:path.join(output,'12-guest-attributes.png')});
     await guest.keyboard.press('Escape');
+    await guest.waitForSelector(readOnlyAttributes,{hidden:true});
+    const listTab=await guest.waitForFunction(()=>[...document.querySelectorAll('.project-view-nav button')].find(b=>b.textContent.trim()==='列表'));
+    await listTab.asElement().click();
+    const fieldsButton=await guest.waitForSelector('.task-list-toolbar button[aria-label="自定义字段"]');
+    await fieldsButton.click();
+    const fieldsMenu='.list-field-menu[aria-label="自定义字段"]';
+    await guest.waitForSelector(fieldsMenu);
+    await guest.select(fieldsMenu+' select',task.id);
+    assert.equal(await guest.$eval(fieldsMenu,e=>/新增字段|填写与管理/.test(e.textContent)),false);
+    const inspect=await guest.waitForFunction(sel=>[...document.querySelectorAll(sel+' button')].find(b=>b.textContent.trim()==='查看字段' && !b.disabled),{},fieldsMenu);
+    await inspect.asElement().click();
+    await guest.waitForSelector('section'+readOnlyAttributes);
+    assert.ok(await guest.$eval('section'+readOnlyAttributes,e=>e.textContent.includes('HT-000123') && e.textContent.includes('只读')));
+    assert.equal(await guest.$('section'+readOnlyAttributes+' :is(input,select,textarea)'),null);
+    assert.equal(await guest.$('.task-editor'),null);
     assert.deepEqual(guestWrites,[]);
   }catch(error){
     for (const tab of await context.pages()) await tab.screenshot({path:path.join(output,'guest-failure.png')}).catch(()=>{});
@@ -539,7 +554,7 @@ async function main() {
   }finally{await context.close()}
   assert.equal(report.writes.length,writesBeforeHistory);
   assert.deepEqual(report.pageErrors,[]);
-  pass('快照保留任务属性，只读成员只能查看任务属性，分享访客和只读成员都不能导入');
+  pass('快照保留任务字段，只读成员在甘特图和列表中都只能查看字段，分享访客和只读成员都不能导入');
   const beforeDraft=await persisted();
   await api('/projects/'+project.id,'PUT',{planning_status:'draft'});
   await page.reload({waitUntil:'networkidle2'});

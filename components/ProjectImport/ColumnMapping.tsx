@@ -12,7 +12,7 @@ function hint(c:ImportColumn) {
   if (dateColumn(c)) return ({auto:'自动日期',mdy:'月/日/年',ymd:'年/月/日',dmy:'日/月/年'})[c.dateFormat]
   if (c.key==='duration' || c.key==='lag') return ({hour:'小时',day:'天',minute:'分钟'})[c.unit]
   if (c.key==='skip') return '忽略'
-  if (c.field) return '任务属性'
+  if (c.field) return '自定义字段'
   if (c.key==='name') return '必填'
   return ''
 }
@@ -94,9 +94,9 @@ export default function ColumnMapping({mapping,fields,plan,date,onChange}:Props)
                 <optgroup label="常用字段">
                   {Object.entries(FIELD_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}
                 </optgroup>
-                <optgroup label="自定义属性">
+                <optgroup label="自定义字段">
                   {[...available].map(([id,f])=><option key={id} value={id}>{f.name}</option>)}
-                  <option value="add">＋ 添加自定义属性</option>
+                  <option value="add">＋ 添加自定义字段</option>
                 </optgroup>
               </select>
             </div>

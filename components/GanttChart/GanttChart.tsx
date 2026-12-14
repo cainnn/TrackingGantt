@@ -4426,7 +4426,7 @@ export default function GanttChart({
         if(!task)return null
         const tid=task.id
         const close=()=>setCtxMenu(null)
-        const settings:TaskCommand={label:readOnly?'查看任务属性':'任务设置',icon:'settings',run:()=>{
+        const settings:TaskCommand={label:readOnly?'查看自定义字段':'任务设置',icon:'settings',run:()=>{
           if(readOnly){close();setDetailTask(task)}else handleCtxEdit(tid)
         }}
         const groups:TaskCommand[][]=[[settings]]

@@ -70,14 +70,14 @@ module.exports = async function checkList(browser, projectUrl, task) {
     const endColumn=await page.waitForFunction(sel=>[...document.querySelectorAll(sel+' label')].find(l=>l.textContent==='完成日期'),{},columns)
     await endColumn.asElement().click()
     await page.click('[aria-label="关闭任务显示列"]')
-    await page.click(list+' [aria-label="自定义属性"]')
-    const picker='[role=dialog][aria-label="自定义属性"]'
+    await page.click(list+' [aria-label="自定义字段"]')
+    const picker='[role=dialog][aria-label="自定义字段"]'
     await page.click(picker+' input[type=checkbox]')
-    await page.click('[aria-label="关闭自定义属性"]')
+    await page.click('[aria-label="关闭自定义字段"]')
     const attribute=row+' [aria-label="小时拖动的验收台数"]'
     assert.equal(await page.$eval(attribute,b=>b.textContent),'0 台')
     await page.click(attribute)
-    const editor='[role=dialog][aria-label="编辑自定义属性"]'
+    const editor='[role=dialog][aria-label="编辑自定义字段"]'
     const input=editor+' input[aria-label="验收台数"]'
     await page.waitForSelector(input)
     await page.click(input,{clickCount:3});await page.type(input,'12')

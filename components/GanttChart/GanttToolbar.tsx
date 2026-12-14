@@ -28,6 +28,7 @@ import { normalizePlanningStatus } from '@/lib/planningStatus'
 import { setVersions } from '@/store/slices/versionsSlice'
 import type { Task, TaskCustomField } from '@/types'
 import EditTaskModal from './EditTaskModal'
+import WorkspaceIcon from '../WorkspaceIcon'
 import TaskCustomFieldsPanel from './TaskCustomFieldsPanel'
 import BulkEditPanel from './BulkEditPanel'
 import TaskRepairPanel from './TaskRepairPanel'
@@ -1342,9 +1343,7 @@ export default function GanttToolbar({
         if(readOnly) setAttributeViewTask((viewSnapshot?.tasks??tasks).find(t=>t.id===selectedIds[0])??null)
         else setOpenFieldEditor(true)
       }} aria-label="自定义字段">
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-        <path d="M1.5 5V3a1.5 1.5 0 0 1 1.5-1.5h10A1.5 1.5 0 0 1 14.5 3v2m0 6v2a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 13v-2M5 5v4m3-4v6m3-6v4"/>
-      </svg>
+      <WorkspaceIcon name="fields" size={16}/>
       <span>自定义字段</span>
     </button>
   )
@@ -1566,7 +1565,8 @@ export default function GanttToolbar({
         <EditTaskModal
           taskId={selectedIds[0]}
           projectId={projectId}
-          initialTab={openFieldEditor ? 'custom' : 'general'}
+          key={selectedIds[0]}
+          focusFields={openFieldEditor}
           onClose={() => { setEditModalOpen(false); setOpenFieldEditor(false) }}
         />
       )}

@@ -6,7 +6,9 @@ const url=new URL(process.env.TEAM_TEST_URL||'http://127.0.0.1:3179')
 assert.equal(url.hostname,'127.0.0.1')
 const host=process.env.TEAM_TEST_SOCKET||'127.0.0.1'
 assert.ok(host==='127.0.0.1'||host.startsWith('/'),'loopback or local PostgreSQL socket required')
-const db=new Pool({host,port:55441,user:'workspace_test',database:'gantt_workspace_test'})
+const database=process.env.TEAM_TEST_DATABASE||'gantt_workspace_test'
+assert.match(database,/^[a-z0-9_]+_test$/,'a dedicated test database is required')
+const db=new Pool({host,port:Number(process.env.TEAM_TEST_PORT||55441),user:process.env.TEAM_TEST_USER||'workspace_test',database})
 const key=randomUUID().slice(0,8),password=randomUUID(),name='invite_'+key,email=name+'@example.invalid'
 const colleagueName='colleague_'+key, colleagueEmail=colleagueName+'@example.invalid'
 let checked=0,team,original,rootId,browser
@@ -192,7 +194,9 @@ async function run(){
     await page.waitForFunction(()=>document.querySelectorAll('[data-task-row]').length===1)
     await page.click(taskRow+' [data-col=name]')
     await page.click('.chart-field-button')
-    await page.waitForFunction(()=>document.querySelector('[role=dialog][aria-label="编辑任务"]')?.textContent.includes('属性仅属于当前任务'))
+    await page.waitForSelector('[role=dialog][aria-label="编辑任务"] section[aria-label="自定义字段"] input')
+    await page.waitForFunction(()=>document.querySelector('.detail-recorded')?.textContent.includes('2 小时 15 分钟'))
+    assert.ok(await page.$eval('.detail-fields',section=>section.contains(document.activeElement)||section.getBoundingClientRect().bottom<=innerHeight))
     await page.$eval('[role=dialog][aria-label="编辑任务"]',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='取消').click())
     await page.click('button[aria-label="级联排序"]')
     await page.$eval('[role=menu][aria-label="级联排序"]',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.includes('按开始时间')).click())
@@ -270,10 +274,10 @@ async function run(){
     await viewer.goto(new URL('/projects/'+project,url))
     await viewer.waitForSelector(row+' .task-row-menu-trigger')
     await viewer.click(row+' .task-row-menu-trigger')
-    assert.deepEqual(await viewer.$$eval(menu+' [role=menuitem] span',els=>els.map(e=>e.textContent)),['查看任务属性'])
-    await command(viewer,'查看任务属性')
-    assert.ok(await viewer.waitForSelector('[role=dialog][aria-label="任务属性"]'))
-    await viewer.click('[aria-label="关闭任务属性"]')
+    assert.deepEqual(await viewer.$$eval(menu+' [role=menuitem] span',els=>els.map(e=>e.textContent)),['查看自定义字段'])
+    await command(viewer,'查看自定义字段')
+    assert.ok(await viewer.waitForSelector('[role=dialog][aria-label="自定义字段"]'))
+    await viewer.click('[aria-label="关闭自定义字段"]')
     const savedDate=(await api(token,'/projects/'+project)).status_date
     await viewer.$eval(line,el=>el.focus())
     await viewer.keyboard.press('ArrowRight')
@@ -284,7 +288,7 @@ async function run(){
     assert.equal(await viewer.$('[aria-label="在打开中添加任务"]'),null)
     assert.ok(await viewer.$('[data-list-task] .list-assigned:disabled'))
     await viewer.select('[data-list-task="'+task+'"] .list-actions select','custom')
-    const panel='[role=dialog][aria-label="任务属性"]'
+    const panel='[role=dialog][aria-label="自定义字段"]'
     await viewer.waitForSelector(panel)
     assert.ok((await viewer.$eval(panel,e=>e.textContent)).includes('0 台'))
     assert.equal(await viewer.$(panel+' input'),null)

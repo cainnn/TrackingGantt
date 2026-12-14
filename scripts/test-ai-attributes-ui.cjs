@@ -92,6 +92,8 @@ async function main() {
   await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => { const form = document.querySelector('form'); return form && Object.keys(form).some(key => key.startsWith('__reactProps$')); });
   await page.type('input[type=text]', 'admin'); await page.type('input[type=password]', 'admin123'); await click('登录');
+  await page.waitForSelector('.workspace-sidebar')
+  await click('所有项目','.workspace-sidebar')
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await page.click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
   const statusLine = await page.$eval('[data-status-date-handle="body"]', element => element.getAttribute('aria-valuetext'));
   await click('AI'); await page.waitForSelector('[data-ai-chat]');
@@ -117,7 +119,7 @@ async function main() {
   pass('大额金额以精确小数汇总，不丢失分位');
 
   await page.click(`[data-task-cell="${tasks[0].id}"][data-col="name"]`); await page.click('button[title="编辑任务"]'); await page.waitForSelector(modal);
-  await click('编辑属性', modal); await fill(`${modal} input[aria-label="搬迁服务器台数"]`, '5'); await click('保存', modal); await page.waitForSelector(modal, { hidden: true });
+  await page.waitForSelector(modal+' section[aria-label="自定义字段"]'); await fill(`${modal} input[aria-label="搬迁服务器台数"]`, '5'); await click('保存', modal); await page.waitForSelector(modal, { hidden: true });
   result = await ask('按结束日期统计每月搬迁服务器台数，覆盖全部计划', '1481');
   assert.ok(await result.evaluate(element => element.textContent.includes('包含尚未保存的修改')));
   assert.equal(await page.$eval('[data-action="save-plan"]', button => button.disabled), false);

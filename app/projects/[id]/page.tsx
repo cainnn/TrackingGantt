@@ -34,6 +34,7 @@ import Link from 'next/link'
 import WorkspaceShell from '@/components/WorkspaceShell'
 import WorkspaceIcon, { type WorkspaceIconName } from '@/components/WorkspaceIcon'
 import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttChart/PeopleAllocationPicker'
+import { TaskDetailWorkspace } from '@/components/GanttChart/TaskDetailWorkspace'
 import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/ProjectViews/ProjectViews'
 import ProjectHealthSelect from '@/components/ProjectHealthSelect'
 import ProjectGuide from '@/components/ProjectViews/ProjectGuide'
@@ -519,6 +520,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {layouts.error && <div role="alert" className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
         <span>{layouts.error}</span><button type="button" disabled={layouts.loading || layouts.saving} className="text-blue-600" onClick={layouts.reload}>重新加载布局</button>
       </div>}
+      <TaskDetailWorkspace.Provider value={{
+        meta: viewWorkspace.taskMeta, busy: workspace.saving || workspace.loading, error: workspace.error,
+        save: !isViewOnly && !layouts.readOnly && !layouts.loading && workspace.ready ? workspace.save : undefined,
+        allocate: setAllocation,
+      }}>
       <div hidden={workspaceView==='people'&&!draftChanged}>
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
@@ -635,6 +641,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
         onLocate={locateTask} /></div>}
       </div>
+      </TaskDetailWorkspace.Provider>
       <PlanningWizard />
       {traceOpen && traceGraph && <DependencyTracePanel key={viewSnapshot?.versionId ?? 'current'} graph={traceGraph}
         focusId={traceFocus} mode={traceMode} path={tracePath} targetId={traceTarget} tolerance={traceTolerance}
@@ -644,7 +651,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onClear={() => { setTraceMode('direct'); setTraceOnly(false) }}
         onFit={() => setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...(tracePath?.taskIds ?? [])], id: (prev?.id ?? 0) + 1 }))}
         onLocate={locateTask} />}
-      {allocation&&!isViewOnly&&['gantt','board','list','workload'].includes(workspaceView)&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
+      {allocation&&!isViewOnly&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
         members={workspace.members} meta={workspace.data.taskMeta[allocation.task.id]} busy={workspace.saving||workspace.loading} error={workspace.error}
         canAdd={user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'} onReload={workspace.reload} onClose={()=>setAllocation(null)}
         onSave={(people,virtual,resourceRevision)=>workspace.save({action:'people',taskId:allocation.task.id,people,virtual,resourceRevision})}/>}

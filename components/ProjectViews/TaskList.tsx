@@ -2,10 +2,11 @@
 import WorkspaceIcon from '../WorkspaceIcon'
 import { isHourlyProject } from '../../lib/projectPrecision'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import type { ProgressMode, Task } from '@/types'
+import type { ProgressMode, Task, TaskCustomField } from '@/types'
 import { acceptsStage, boardStage, finishedStage, workspaceProgress, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
-import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, groupListTasks, listAttributeColumns, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
-import { formatCustomValue } from '@/lib/taskCustomFields'
+import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, canAddListField, groupListTasks, listAttributeColumns, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
+import { formatCustomValue, taskCustomFields } from '@/lib/taskCustomFields'
+import EditTaskModal, { type FieldRequest } from '../GanttChart/EditTaskModal'
 import { useCreateProjectTask } from '@/lib/client/useCreateProjectTask'
 import { exportWorkspaceTable } from '@/lib/client/exportWorkspaceTable'
 import { useResourceDirectory } from '@/lib/client/useResourceDirectory'
@@ -58,11 +59,28 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
   const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse,progressMode),
     [tasks,workspace.taskMeta,statusDate,progressMode,layout])
   const attributes = useMemo(()=>listAttributeColumns(allTasks,legacyFields),[allTasks,legacyFields])
+  const taskNames = useMemo(()=>new Map(allTasks.map(t=>[t.id,t.name])),[allTasks])
   const attributeChoices = Array.from(attributes.byKey.values(),({key,label})=>({key,label}))
-  const available = [...LIST_COLUMNS,...attributeChoices.map(c=>({...c,group:'自定义属性'}))]
+  const available = [...LIST_COLUMNS,...attributeChoices.map(c=>({...c,group:'自定义字段'}))]
   const selectedKeys = attributes.resolve(layout.columns)
   const columns = selectedKeys.flatMap(key=>available.find(c=>c.key===key)??[])
   const active = selected.length===1 ? tasks.find(t=>t.id===selected[0]) : undefined
+  const [fieldTarget,setFieldTarget] = useState<{id:string;request:FieldRequest}|null>(null)
+  const targetTask = allTasks.find(t=>t.id===fieldTarget?.id && !t.is_deleted)
+  function openFields(task:Task,request:FieldRequest={mode:'values'}) {
+    dispatch(setSelectedIds([task.id]))
+    if(disabled) onTask(task.id,true)
+    else setFieldTarget({id:task.id,request})
+  }
+  function showNewFields(fields:TaskCustomField[]) {
+    if(!targetTask) return
+    const previous=taskCustomFields(targetTask,legacyFields)
+    const added=fields.filter(f=>!f.archived && !previous.some(p=>!p.archived && p.id===f.id))
+    if(!added.length) return
+    const updated=listAttributeColumns(allTasks.map(t=>t.id===targetTask.id?{...t,custom_fields:fields}:t),legacyFields)
+    const newKeys=[...updated.byKey.values()].filter(c=>added.some(f=>f.id===c.byTask.get(targetTask.id)?.id)).map(c=>c.key)
+    configure({columns:[...new Set([...updated.resolve(layout.columns),...newKeys].flatMap(updated.persist))]})
+  }
   const day = (s:string|null)=>s ? s.slice(0,isHourlyProject(project?.time_granularity)?16:10).replace('T',' ').replaceAll('-','/') : ''
   function configure(changes:Partial<Layout>) {
     const next = {...layout,...changes}
@@ -115,9 +133,13 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
     if (key==='assigned') return <button className="list-assigned" title={'分配人员 · '+t.name} disabled={!canChange}
       onClick={e=>onAllocate(t,e.currentTarget)}>{value(t,key)}</button>
     if (key==='budget') return amount([t])
-    const field=attributes.byKey.get(key)?.byTask.get(t.id)
-    if (field) return <button className="list-attribute-value" aria-label={t.name+'的'+field.name} onClick={()=>onTask(t.id,true)}>
+    const column=attributes.byKey.get(key)
+    const field=column?.byTask.get(t.id)
+    if (field) return <button className="list-attribute-value" aria-label={t.name+'的'+field.name} onClick={()=>openFields(t,{mode:'values',field})}>
       {formatCustomValue(t.custom_values?.[field.id],field)||'未填写'}</button>
+    if(column && !disabled && canAddListField(taskCustomFields(t,legacyFields),column.definition))
+      return <button className="list-attribute-value list-field-missing" aria-label={'为'+t.name+'添加'+column.label}
+        onClick={()=>openFields(t,{mode:'reuse',field:column.definition})}>＋ 填写</button>
     return value(t,key) || '—'
   }
   const remaining = groups.reduce((n,g)=>n+(layout.grouped && collapsed.has(g.key)?0:g.tasks.length),0)
@@ -133,8 +155,19 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
       <select aria-label="任务列表排序" value={layout.sort} onChange={e=>configure({sort:e.target.value as ListSort})}><option value="order">任务顺序</option><option value="name">名称</option><option value="end">完成日期</option><option value="progress">完成进度</option></select>
       <button aria-label="反转排序" aria-pressed={layout.reverse} onClick={()=>configure({reverse:!layout.reverse})}>{layout.reverse?'↓':'↑'}</button>
       <span className="list-toolbar-space"/>
-      <TaskColumnMenu triggerLabel="自定义属性" attributesOnly columns={attributeChoices} selected={selectedKeys}
-        onChange={showColumns} onOpenTask={active?()=>onTask(active.id,true):undefined}/>
+      <TaskColumnMenu triggerLabel="自定义字段" columns={attributeChoices} selected={selectedKeys}
+        onChange={showColumns} fieldActions={close=><div className="list-field-actions">
+          <select aria-label="选择要管理字段的任务" value={active?.id??''} disabled={!tasks.length}
+            onChange={e=>dispatch(setSelectedIds([e.target.value]))}>
+            <option value="" disabled>{tasks.length?'选择任务…':'没有可选任务'}</option>
+            {tasks.map(t=><option key={t.id} value={t.id}>
+              {[t.task_code,t.parent_id && taskNames.get(t.parent_id),t.name].filter(Boolean).join(' / ')}
+            </option>)}
+          </select>
+          <button type="button" disabled={!active} onClick={()=>{if(active){close();openFields(active)}}}>
+            {disabled?'查看字段':'填写与管理'}</button>
+          {!disabled && <button type="button" disabled={!active} onClick={()=>{if(active){close();openFields(active,{mode:'add'})}}}>＋ 新增字段</button>}
+        </div>}/>
       {filter}
       <button disabled={!tasks.length||exporting||(showLiveBudget&&!budgets&&!resource.error)} onClick={()=>void download()}>导出</button>
       <TaskColumnMenu triggerLabel="视图" columns={available} selected={selectedKeys} onChange={showColumns}/>
@@ -165,11 +198,14 @@ export default function TaskList({projectId,tasks,statusDate,progressMode,worksp
             {columns.map(c=><td key={c.key} data-column={c.key}>{cell(t,c.key)}</td>)}
             <td><label className="list-actions">⋯<select aria-label={t.name+'的操作'} value="" onChange={e=>{
               if(e.target.value==='locate')onLocate(t.id)
-              else if(e.target.value==='edit'||e.target.value==='custom')onTask(t.id,e.target.value==='custom')
-            }}><option value="" disabled>任务操作</option><option value="edit">任务详情</option><option value="custom">自定义属性</option><option value="locate">在甘特图中定位</option></select></label></td>
+              else if(e.target.value==='edit')onTask(t.id)
+              else if(e.target.value==='custom')openFields(t)
+            }}><option value="" disabled>任务操作</option><option value="edit">任务详情</option><option value="custom">自定义字段</option><option value="locate">在甘特图中定位</option></select></label></td>
           </tr>)}</Fragment>
       })}</tbody></table></div>
     {!tasks.length&&<p className="workspace-empty">没有匹配的任务</p>}
     {remaining>limit&&<button className="list-load-more" onClick={()=>setLimit(n=>n+100)}>再显示 {Math.min(remaining-limit,100)} 项任务</button>}
+    {targetTask && fieldTarget && !historical && <EditTaskModal key={targetTask.id} taskId={targetTask.id} projectId={projectId}
+      fieldRequest={fieldTarget.request} onFieldsSaved={showNewFields} onClose={()=>setFieldTarget(null)}/>}
   </section>
 }

@@ -749,7 +749,7 @@ export default function AIChatPanel({ projectId, onClose, autoMessage, onAutoMes
         {messages.length === 0 && (
           <div className="space-y-2">
             <p className="text-sm text-gray-500 mb-2">
-              你好！我是 AI 助手，可以管理任务，也可以查询、汇总任务自定义属性，例如每月的搬迁台数或支出金额。点击示例即可填入提问：
+              你好！我是 AI 助手，可以管理任务，也可以查询、汇总任务自定义字段，例如每月的搬迁台数或支出金额。点击示例即可填入提问：
             </p>
             <div className="space-y-2">
               {examples.map((ex, i) => (

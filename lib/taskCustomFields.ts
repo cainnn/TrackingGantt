@@ -10,20 +10,20 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const validId = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
 
 export function normalizeCustomFields(input: unknown, previous: TaskCustomField[] = []): TaskCustomField[] {
-  if (!Array.isArray(input) || input.length > 100) return fail('任务属性必须是列表，最多 100 个（含停用属性）')
+  if (!Array.isArray(input) || input.length > 100) return fail('自定义字段必须是列表，最多 100 个（含停用字段）')
   const ids = new Set<string>(), names = new Set<string>()
   const result = input.map((raw): TaskCustomField => {
-    if (!isRecord(raw) || !validId(raw.id)) return fail('任务属性 ID 无效')
-    if (ids.has(raw.id)) return fail('任务属性 ID 不能重复')
+    if (!isRecord(raw) || !validId(raw.id)) return fail('自定义字段 ID 无效')
+    if (ids.has(raw.id)) return fail('自定义字段 ID 不能重复')
     ids.add(raw.id)
     const name = typeof raw.name === 'string' ? raw.name.trim() : ''
-    if (!name || name.length > 60) return fail('属性名称须为 1 至 60 个字符')
-    if (typeof raw.type !== 'string' || !Object.hasOwn(CUSTOM_FIELD_TYPES, raw.type)) return fail(`「${name}」的属性类型无效`)
+    if (!name || name.length > 60) return fail('字段名称须为 1 至 60 个字符')
+    if (typeof raw.type !== 'string' || !Object.hasOwn(CUSTOM_FIELD_TYPES, raw.type)) return fail(`「${name}」的字段类型无效`)
     const type = raw.type as TaskCustomFieldType
     const old = previous.find(f => f.id === raw.id)
-    if (old && old.type !== type) return fail(`「${name}」已创建，不能更改类型；请新增属性`)
+    if (old && old.type !== type) return fail(`「${name}」已创建，不能更改类型，请新增字段`)
     const archived = raw.archived === true
-    if (!archived && names.has(name.toLocaleLowerCase())) return fail(`属性名称「${name}」重复`)
+    if (!archived && names.has(name.toLocaleLowerCase())) return fail(`字段名称「${name}」重复`)
     if (!archived) names.add(name.toLocaleLowerCase())
     const unit = typeof raw.unit === 'string' ? raw.unit.trim() : ''
     if (unit.length > 12) return fail(`「${name}」的单位不能超过 12 个字符`)
@@ -38,9 +38,9 @@ export function normalizeCustomFields(input: unknown, previous: TaskCustomField[
   })
   // A stale client must not erase definitions added by another editor.
   for (const old of previous) if (!ids.has(old.id)) result.push(old)
-  if (result.length > 100) return fail('任务属性最多 100 个（含停用属性）')
+  if (result.length > 100) return fail('自定义字段最多 100 个（含停用字段）')
   const activeNames = result.filter(f => !f.archived).map(f => f.name.toLocaleLowerCase())
-  if (new Set(activeNames).size !== activeNames.length) return fail('属性名称不能重复')
+  if (new Set(activeNames).size !== activeNames.length) return fail('字段名称不能重复')
   return result
 }
 
@@ -70,13 +70,13 @@ export function normalizeCustomValue(value: unknown, field: TaskCustomField): st
 
 /** Omitted keys are preserved; an explicit empty string clears a value. */
 export function normalizeCustomValues(input: unknown, fields: TaskCustomField[], previous: TaskCustomValues = {}): TaskCustomValues {
-  if (!isRecord(input) || Object.keys(input).length > 100) return fail('任务属性值须为键值对象，最多 100 项')
+  if (!isRecord(input) || Object.keys(input).length > 100) return fail('自定义字段值须为键值对象，最多 100 项')
   const result = { ...previous }
   for (const [id, value] of Object.entries(input)) {
     const field = fields.find(f => f.id === id)
     if (!field) {
       if ((value ?? '') === (previous[id] ?? '')) continue
-      return fail('任务含未定义的属性，请先配置属性')
+      return fail('任务含未定义的字段，请先配置字段')
     }
     // Archiving hides editing controls but is not deletion. Copies, imports and
     // version rollback may still carry valid values for an archived definition.

@@ -62,13 +62,13 @@ export default function ColumnOptions({rows,column,index,newField,defaultDate,cl
       save(edited,data)
     } catch(e) { setError((e as Error).message) }
   }
-  return <dialog className="pi-column-dialog" ref={ref} onCancel={e=>{e.preventDefault();close()}} aria-label={newField?'添加自定义属性':'列设置'}>
+  return <dialog className="pi-column-dialog" ref={ref} onCancel={e=>{e.preventDefault();close()}} aria-label={newField?'添加自定义字段':'列设置'}>
     <form onSubmit={e=>{e.preventDefault();submit()}}>
-      <div className="pi-modal-title"><h3>{newField?'添加自定义属性':'列设置'}</h3><button type="button" className="pi-icon" aria-label="关闭列设置" onClick={close}><Icon name="close"/></button></div>
+      <div className="pi-modal-title"><h3>{newField?'添加自定义字段':'列设置'}</h3><button type="button" className="pi-icon" aria-label="关闭列设置" onClick={close}><Icon name="close"/></button></div>
       <p className="pi-muted">文件列 · {column.title}</p>
       {newField ? <>
-        <label className="pi-stack">属性名称<input autoFocus value={name} onChange={e=>setName(e.target.value)} required maxLength={60}/></label>
-        <label className="pi-stack">属性类型<select value={type} onChange={e=>setType(e.target.value as TaskCustomFieldType)}>
+        <label className="pi-stack">字段名称<input autoFocus value={name} onChange={e=>setName(e.target.value)} required maxLength={60}/></label>
+        <label className="pi-stack">字段类型<select value={type} onChange={e=>setType(e.target.value as TaskCustomFieldType)}>
           {Object.entries(CUSTOM_FIELD_TYPES).map(([key,text])=><option key={key} value={key}>{text}</option>)}
         </select></label>
         {(type==='money' || type==='number') && <label className="pi-stack">单位（可选）<input placeholder={type==='money'?'元':'台'} value={unit} onChange={e=>setUnit(e.target.value)}/></label>}

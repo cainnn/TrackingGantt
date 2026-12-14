@@ -2,13 +2,20 @@
 
 import { computeTaskProgress, computeSummaryProgressMap, progressDate, validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject } from '../../lib/projectPrecision'
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useContext, useLayoutEffect, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
+import { assignedNames } from '@/lib/projectWorkspace'
+import { canAddListField, listAttributeColumns, newListField } from '@/lib/projectTaskList'
+import { TaskDetailWorkspace, TaskEstimate, TaskProgressRow } from './TaskDetailWorkspace'
+import TaskDetailActivity, { type ActivityKind, activityTitles } from './TaskDetailActivity'
+import WorkspaceIcon from '../WorkspaceIcon'
+import './task-detail.css'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { updateTasks, addDependency, updateDependency, removeDependency } from '@/store/slices/tasksSlice'
 import type { Task, Dependency, TaskLifecycleEvent, TaskCustomValues, TaskCustomField } from '@/types'
-import { normalizeCustomFields, normalizeCustomValues, taskCustomFields } from '@/lib/taskCustomFields'
+import { customFieldsEqual, customValuesEqual, normalizeCustomFields, normalizeCustomValues, taskCustomFields } from '@/lib/taskCustomFields'
 import TaskCustomValueInput from './TaskCustomValueInput'
-import TaskCustomFieldsEditor from './TaskCustomFieldsEditor'
+import TaskCustomFieldsEditor, { emptyTaskField } from './TaskCustomFieldsEditor'
 import DependencyTaskPicker from './DependencyTaskPicker'
 import { labelDraftStep } from '@/store/draftHistory'
 import { authFetch } from '@/lib/client/authFetch'
@@ -22,9 +29,11 @@ import { addMinutesStr, parseLocal } from '@/lib/clientTime'
 import { canEditTaskStart, canEditTaskEnd, defaultTaskSchedule, hasPastStartDate, normalizeScheduleDate, scheduleDurationMinutes } from '@/lib/clientTaskEdit'
 import { describeLifecycleChange } from '@/lib/taskLifecycleDisplay'
 
+export type FieldRequest = {mode:'values';field?:TaskCustomField} | {mode:'add'} | {mode:'reuse';field:TaskCustomField}
 interface Props {
-  initialTab?: 'general' | 'custom'
-  attributesOnly?: boolean
+  focusFields?: boolean
+  fieldRequest?: FieldRequest
+  onFieldsSaved?: (fields:TaskCustomField[]) => void
   taskId: string
   projectId: string
   onClose: () => void
@@ -45,10 +54,22 @@ const DEP_TYPE_CN: { value: number; label: string }[] = [
   { value: 3, label: '结束到结束' },
 ]
 
-export default function EditTaskModal({ taskId, projectId, initialTab = 'general', attributesOnly = false, onClose }: Props) {
+function Toggle({label,checked,onChange}:{label:string;checked:boolean;onChange:(value:boolean)=>void}) {
+  return <button type="button" role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}
+    className={`relative inline-flex h-5 w-9 flex-none rounded-full transition-colors ${checked?'bg-blue-500':'bg-gray-300'}`}>
+    <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked?'translate-x-4':'translate-x-0'}`}/>
+  </button>
+}
+
+export default function EditTaskModal({ taskId, projectId, focusFields, fieldRequest, onFieldsSaved, onClose }: Props) {
   const dispatch = useAppDispatch()
   const allTasks = useAppSelector(s => s.tasks.tasks)
   const task = allTasks.find(t => t.id === taskId)
+  const workspace = useContext(TaskDetailWorkspace)
+  const saved = useAppSelector(s => s.draft.baseline?.tasks.some(t=>t.id===taskId && !t.is_deleted))
+  const planBusy = useAppSelector(s => s.draft.saving || s.draft.uncertain)
+  const canCollaborate = !!(saved && workspace.save && !planBusy)
+  const fieldsOnly = !!fieldRequest
   const deps = useAppSelector(s => s.tasks.dependencies)
   const incomingDeps = deps.filter(d => d.to_task_id === taskId)
   const outgoingDeps = deps.filter(d => d.from_task_id === taskId)
@@ -61,11 +82,54 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   const lagMul = isMinute ? 60 : 1440      // 用户输入 → 存储分钟数的乘数
   const lagLabel = isMinute ? '小时' : '天'
   const durLabel = isMinute ? '工期（小时）' : '工期（天）'
-  const durStep = 1
-  const durHint = isMinute ? '以整小时填写' : ''
 
-  type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'note' | 'history' | 'custom'
-  const [tab, setTab] = useState<TabKey>(attributesOnly?'custom':initialTab)
+
+  type TabKey = 'general' | 'pred' | 'succ' | 'constraint' | 'history' | ActivityKind
+  const [tab, setTab] = useState<TabKey>('general')
+  const panelRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const fieldsRef = useRef<HTMLElement>(null)
+  const [copyResult, setCopyResult] = useState('')
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [fieldFocus, setFieldFocus] = useState<string>()
+  const [invalidDates,setInvalidDates] = useState<Record<string,boolean>>({})
+  const dateValidity = useMemo(()=>Object.fromEntries(['start','end','deadline','constraint'].map(key=>[
+    key,(valid:boolean)=>setInvalidDates(state=>!!state[key]===!valid?state:{...state,[key]:!valid})
+  ])),[])
+  useLayoutEffect(()=>{
+    const panel = panelRef.current
+    const bar = document.querySelector('.project-view-bar')
+    if(!panel || !bar)return
+    const place = ()=>panel.style.setProperty('--detail-top',Math.max(0,bar.getBoundingClientRect().bottom)+'px')
+    place()
+    const observer=new ResizeObserver(place)
+    observer.observe(bar)
+    window.addEventListener('resize',place)
+    return ()=>{observer.disconnect();window.removeEventListener('resize',place)}
+  },[])
+  useLayoutEffect(()=>{
+    if (bodyRef.current) bodyRef.current.scrollTop=0
+  },[tab])
+  useEffect(()=>{
+    if (!fieldFocus || tab!=='general') return
+    const frame=requestAnimationFrame(()=>{
+      const section=fieldsRef.current
+      if(!section)return
+      const input=Array.from(section.querySelectorAll<HTMLElement>('[data-field-id]')).find(el=>el.dataset.fieldId===fieldFocus)
+        ?.querySelector<HTMLElement>('input,select')
+      const names=section.querySelectorAll<HTMLInputElement>('input[aria-label="字段名称"]')
+      const target=input ?? names[names.length-1] ?? section.querySelector<HTMLElement>('input,select') ?? section.querySelector('button')
+      section.scrollIntoView({block:'nearest'})
+      target?.focus()
+      setFieldFocus(undefined)
+    })
+    return ()=>cancelAnimationFrame(frame)
+  },[fieldFocus,tab])
+  useEffect(()=>{
+    if(!copyResult)return
+    const timeout=setTimeout(()=>setCopyResult(''),2500)
+    return ()=>clearTimeout(timeout)
+  },[copyResult])
 
   const progressAt = progressDate(currentProject?.status_date, isMinute)
   const manualProgress = currentProject?.progress_mode === 'manual'
@@ -78,7 +142,10 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   const [customValues, setCustomValues] = useState<TaskCustomValues>({})
   const [customFields, setCustomFields] = useState<TaskCustomField[]>([])
   const [pendingCustomFields, setPendingCustomFields] = useState<TaskCustomField[] | undefined>()
-  const [manageFields, setManageFields] = useState(false)
+  const manageFields = !!pendingCustomFields
+  const templates = useMemo(()=>manageFields
+    ? [...listAttributeColumns(allTasks,currentProject?.custom_fields).byKey.values()].map(c=>c.definition)
+    : [], [allTasks,currentProject?.custom_fields,manageFields])
   const [durationIn,  setDurationIn]  = useState('')
   const [formError, setFormError] = useState('')
   const [constraintType, setConstraintType] = useState<string>('asap')
@@ -130,10 +197,10 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
   }, [allTasks])
 
   // 仅在 taskId 变化时初始化表单
-  const prevTaskId = useRef(taskId)
+  const prevTaskId = useRef<string | null>(null)
   useEffect(() => {
     if (!task) return
-    if (prevTaskId.current === taskId && name !== '') return
+    if (prevTaskId.current === taskId) return
     prevTaskId.current = taskId
     setReported(String(task.percent_done ?? 0))
     setName(task.name)
@@ -143,8 +210,12 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     setIsMilestone(task.is_milestone)
     setNote(task.note ?? '')
     setCustomValues(task.custom_values ?? {})
-    setCustomFields(taskCustomFields(task, currentProject?.custom_fields))
-    setPendingCustomFields(undefined)
+    const existing = taskCustomFields(task, currentProject?.custom_fields)
+    const reuse = fieldRequest?.mode==='reuse' && canAddListField(existing,fieldRequest.field)
+      ? newListField(fieldRequest.field,uuid()) : undefined
+    setCustomFields(reuse?[...existing,reuse]:existing)
+    setPendingCustomFields(fieldRequest?.mode==='add' && existing.length<100 ? [...existing,emptyTaskField()] : undefined)
+    if (focusFields || fieldRequest) setFieldFocus(reuse?.id ?? (fieldRequest?.mode==='values' && fieldRequest.field?.id || 'first'))
     // 工期：DB 总是分钟；天级 UI 展示为天数
     setDurationIn(task.duration != null ? String(task.duration / durMul) : '')
     setConstraintType(task.constraint_type ?? 'asap')
@@ -434,6 +505,32 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     }
   }
 
+  const initialFields = taskCustomFields(task,currentProject?.custom_fields)
+  const fieldEdits = !customFieldsEqual(pendingCustomFields??customFields,initialFields) || !customValuesEqual(customValues,task.custom_values??{})
+  const badConstraint = invalidDates.constraint && !manualSchedule && CONSTRAINT_NEEDS_DATE.has(constraintType)
+  const dateError = badConstraint || invalidDates.start || invalidDates.end || invalidDates.deadline
+  const switchTab = (next:TabKey) => {
+    if (dateError) {
+      bodyRef.current?.querySelector<HTMLInputElement>('input[aria-invalid=true]')?.focus()
+      return
+    }
+    setTab(next)
+  }
+  const planEdits = !fieldsOnly && (
+    name!==task.name || note!==(task.note??'') || isMilestone!==task.is_milestone ||
+    startDate!==(task.start_date??'').slice(0,dtSlice) || endDate!==(task.end_date??'').slice(0,dtSlice) ||
+    durationIn!==(task.duration==null?'':String(task.duration/durMul)) || reported!==String(task.percent_done??0) ||
+    deadline!==(task.deadline??'').slice(0,dtSlice) || constraintType!==(task.constraint_type??'asap') ||
+    constraintDate!==(task.constraint_date??'').slice(0,dtSlice) || manualSchedule!==(task.auto_schedule===false) ||
+    rollup!==!!task.rollup || inactive!==!!task.inactive ||
+    [...incomingDeps,...outgoingDeps].some(dep=>
+      (activeEdits[dep.id]??dep.active??true)!==(dep.active??true) ||
+      (lagEdits[dep.id]!=null && Math.round(lagEdits[dep.id]*lagMul)!==(dep.lag??0)))
+  )
+  const requestClose = () => {
+    if (planEdits || fieldEdits || dateError) setConfirmClose(true)
+    else onClose()
+  }
   function stageTask(updated:Task) {
     dispatch(labelDraftStep({ label: '编辑任务属性', directTaskIds: [updated.id] }))
     dispatch(updateTasks([updated]))
@@ -441,14 +538,24 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     dispatch(setEditDescription({ taskId: updated.id, description: `编辑了任务「${updated.name}」` }))
   }
   const handleSave = async () => {
+    if (planBusy) return
+    if (dateError) {
+      setTab(badConstraint?'constraint':'general')
+      bodyRef.current?.querySelector<HTMLInputElement>('input[aria-invalid=true]')?.focus()
+      return
+    }
     let normalizedFields: TaskCustomField[]
     try { normalizedFields = normalizeCustomFields(pendingCustomFields ?? customFields, taskCustomFields(task, currentProject?.custom_fields)) }
-    catch (err) { setFormError(err instanceof Error ? err.message : '属性设置无效'); setTab('custom'); setManageFields(true); return }
+    catch (err) { setFormError(err instanceof Error ? err.message : '字段设置无效'); setTab('general'); setPendingCustomFields(pendingCustomFields ?? customFields); setFieldFocus('first'); return }
     let normalizedValues: TaskCustomValues
     try { normalizedValues = normalizeCustomValues(customValues, normalizedFields, task.custom_values) }
-    catch (err) { setFormError(err instanceof Error ? err.message : '任务属性填写无效'); setTab('custom'); return }
-    if (attributesOnly) {
-      stageTask({...task,custom_fields:normalizedFields,custom_values:normalizedValues})
+    catch (err) { setFormError(err instanceof Error ? err.message : '字段值无效'); setTab('general'); setCustomFields(normalizedFields); setPendingCustomFields(undefined); setFieldFocus('first'); return }
+    // A field edit must not normalize a historical schedule or trigger a cascade.
+    if (!planEdits) {
+      if (fieldEdits) {
+        stageTask({...task,custom_fields:normalizedFields,custom_values:normalizedValues})
+        onFieldsSaved?.(normalizedFields)
+      }
       onClose()
       return
     }
@@ -532,69 +639,188 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
   }
 
-  return (
-    <div role="dialog" aria-modal="true" aria-label={attributesOnly?'编辑自定义属性':'编辑任务'} className="task-detail-backdrop fixed inset-0 z-50 flex justify-end bg-slate-900/15"
-         onClick={onClose}>
-      <div className={`task-detail-panel bg-white shadow-xl w-[720px] max-w-full h-full flex flex-col`}
-           onClick={e => e.stopPropagation()}>
 
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b flex-none">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-gray-800">{attributesOnly?'自定义属性':'编辑任务'}</h2>
-            {seqMap.get(taskId) && (
-              <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 border border-gray-200">
-                #{seqMap.get(taskId)}
-              </span>
-            )}
+
+  const meta=workspace.meta[taskId]
+  const parent=allTasks.find(t=>t.id===task.parent_id)
+  const assignees=assignedNames(task,meta).join('、')
+  const projectPath=[currentProject?.name,parent?.name].filter(Boolean).join(' / ')
+  const previewTask={...task,start_date:startDate,end_date:endDate,is_milestone:isMilestone}
+  const percent=isSummary
+    ? computeSummaryProgressMap(allTasks,progressAt,currentProject?.progress_mode).get(task.id) ?? 0
+    : manualProgress ? Number(reported)||0 : computeTaskProgress(previewTask,progressAt,currentProject?.progress_mode)
+  const fields=customFields.filter(f=>!f.archived)
+  const activity=tab==='time'||tab==='file'||tab==='message'
+  const copyLink=async()=>{
+    try{
+      const link=new URL('/projects/'+projectId,location.origin)
+      link.searchParams.set('task',taskId)
+      await navigator.clipboard.writeText(link.href)
+      setCopyResult('任务链接已复制')
+    }catch{setCopyResult('无法复制，请检查浏览器权限')}
+  }
+  const handleKey=(e:React.KeyboardEvent<HTMLDivElement>)=>{
+    e.stopPropagation()
+    if(e.nativeEvent.isComposing || e.defaultPrevented)return
+    if(e.key==='Escape'){
+      e.preventDefault()
+      if(confirmClose) setConfirmClose(false)
+      else if(tab!=='general') switchTab('general')
+      else requestClose()
+    }
+    if(e.key==='Tab' && panelRef.current && !document.querySelector('.allocation-picker')){
+      const controls=[...panelRef.current.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,select:not(:disabled),[tabindex="0"]')]
+        .filter(el=>el.tabIndex>=0 && el.getClientRects().length && !el.closest('[inert]'))
+      const first=controls[0], last=controls[controls.length-1]
+      if(e.shiftKey && document.activeElement===first){ e.preventDefault();last?.focus() }
+      if(!e.shiftKey && document.activeElement===last){ e.preventDefault();first?.focus() }
+    }
+  }
+  const dateInput=(side:'start'|'end')=>{
+    const start=side==='start'
+    const label=(start?'开始':'结束')+(isMinute?'时间':'日期')
+    const value=start?startDate:endDate
+    const locked=start?startReadonly:endReadonly
+    return <div className={'detail-'+side}>
+      <label>{label}</label>
+      {locked ? <div className="detail-locked" title={isSummary?'日期由子任务汇总':label+'由前置依赖决定'}>
+        <WorkspaceIcon name="lock" size={14}/>{value.replace('T',' ')||'—'}</div>
+        : <YmdDateInput ariaLabel={label} includeTime={isMinute} value={value}
+          onValidityChange={dateValidity[side]} onChange={e=>handleDateChange(side,e.target.value)}/>}
+    </div>
+  }
+  const disabledReason=!saved?'请先保存项目计划':workspace.busy?'正在保存工作区':''
+  const detailActions=<div className="detail-actions">
+    {!isSummary && workspace.save && <button type="button" disabled={!canCollaborate||workspace.busy}
+      title={disabledReason || (assignees?'分配人员 · '+assignees:'添加被分配人')} onClick={e=>{
+        const {left,bottom}=e.currentTarget.getBoundingClientRect()
+        workspace.allocate?.({task,left,bottom})
+      }}><WorkspaceIcon name="user" size={17}/><span>{assignees||'添加被分配人'}</span></button>}
+    {workspace.save && <button disabled={!canCollaborate} title={disabledReason} onClick={()=>switchTab('file')}>
+      <WorkspaceIcon name="file" size={16}/>附加文件</button>}
+    {!isSummary && <button onClick={()=>switchTab('pred')}><WorkspaceIcon name="dependency" size={17}/>添加依赖</button>}
+    {workspace.save && <button disabled={!canCollaborate} title={disabledReason} onClick={()=>switchTab('time')}>
+      <WorkspaceIcon name="time" size={16}/>记录时间</button>}
+  </div>
+  const extraTabs=([['pred','前置'],['succ','后续'],['constraint','限制']] as const).map(([key,title])=>
+    <button key={key} type="button" onClick={()=>switchTab(key)} aria-pressed={tab===key}>{title}
+      {key!=='constraint'&&<span aria-hidden="true" className="detail-count" data-count={key==='pred'?incomingDeps.length:outgoingDeps.length}/>}
+    </button>)
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={fieldsOnly?'编辑自定义字段':'编辑任务'}
+      className="task-detail-backdrop" onKeyDown={handleKey}
+      onClick={e=>{e.stopPropagation();if(e.target===e.currentTarget)requestClose()}}>
+      <div ref={panelRef} className="task-detail-panel task-editor" data-hourly={isMinute||undefined}>
+        <header className="detail-header">
+          <div className="detail-crumbs">
+            <span title={projectPath}>{projectPath}</span>
+            {!fieldsOnly && <button type="button" title="生命周期" aria-label="生命周期" aria-pressed={tab==='history'}
+              onClick={()=>switchTab(tab==='history'?'general':'history')}><WorkspaceIcon name="time" size={16}/></button>}
+            {saved && <button type="button" title="复制任务链接" aria-label="复制任务链接" onClick={copyLink}><WorkspaceIcon name="link" size={16}/></button>}
+            <button type="button" aria-label="关闭任务详情" title="关闭任务详情" onClick={requestClose}><WorkspaceIcon name="close" size={19}/></button>
           </div>
-          <button aria-label="关闭任务详情" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
-        </div>
+          {copyResult && <span role="status" className="detail-copied">{copyResult}</span>}
+          <div className="detail-identity">
+            <i aria-hidden="true" style={{backgroundColor:meta?.color||undefined}} data-milestone={isMilestone||undefined}/>
+            {fieldsOnly ? <h2>{task.name}</h2> : <input type="text" aria-label="任务名称" autoFocus={!focusFields} value={name}
+              maxLength={255} placeholder="任务名称" title={name} onChange={e=>setName(e.target.value)} />}
+          </div>
+          <div className="detail-subtitle">
+            <span>#{seqMap.get(taskId)}</span>
+            <span>{isSummary?'摘要任务':isMilestone?'里程碑':'普通任务'}</span>
+            {task.created_at && saved && <span>创建于 {task.created_at.slice(0,10).replaceAll('-','/')}</span>}
+          </div>
+        </header>
+        {tab!=='general' && <nav className="detail-subnav" aria-label="任务设置">
+          <button onClick={()=>switchTab('general')} aria-label="通用"><WorkspaceIcon name="right" size={14}/>通用</button>
+          {activity ? <strong>{activityTitles[tab]}</strong> : tab==='history'?<strong>生命周期</strong>:extraTabs}
+        </nav>}
+        <div ref={bodyRef} className="detail-body" data-detail-tab={tab}>
+          {activity && canCollaborate && <TaskDetailActivity key={tab} kind={tab} project={projectId} task={taskId}/>}
+          {tab==='general' && !fieldsOnly && <>
+            <section className="detail-summary">
+              <TaskProgressRow task={previewTask} statusDate={progressAt} mode={manualProgress?'manual':'auto'}
+                summary={isSummary} progress={percent} reported={reported} canUpdate={canCollaborate}
+                setReported={value=>{setReported(value);setFormError('')}}/>
+              {detailActions}
+              {!saved && workspace.save && <p className="detail-tip">保存项目计划后即可分配人员、添加附件和记录工时。</p>}
+              {workspace.error && <p role="alert">{workspace.error}</p>}
+            </section>
 
-        <div className="px-5 py-4 border-b border-gray-100"><div className="text-xs text-gray-400 mb-1">任务详情</div><div className="text-lg font-semibold text-gray-900 break-words">{task.name}</div></div>
-        {/* Tabs */}
-        {!attributesOnly && <div className="flex border-b flex-none overflow-x-auto">
-          {([
-            ['general',    '通用'],
-            ['pred',       '前置'],
-            ['succ',       '后续'],
-            ['constraint', '限制'],
-            ['note',       '注释'],
-            ['custom',     '自定义属性'],
-            ['history',    '生命周期'],
-          ] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setTab(k)}
-                    className={`px-4 py-2 text-[13px] font-medium border-b-2 transition-colors whitespace-nowrap
-                      ${tab === k
-                        ? 'border-blue-500 text-blue-600'
-                        : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-              {label}
-            </button>
-          ))}
-        </div>}
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto">
-
-          {/* General tab */}
-          {tab === 'general' && (
-            <div className="px-5 py-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">任务名称</label>
-                <input value={name} onChange={e => setName(e.target.value)} autoFocus
-                       className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400" />
+            <section className="detail-schedule">
+              <div className="detail-dates">
+                {dateInput('start')}
+                {dateInput('end')}
+                <div className="detail-duration">
+                  <label htmlFor="task-duration">{durLabel}</label>
+                  <input id="task-duration" aria-label={durLabel} type="number" min={0} step={1} value={durationIn}
+                    disabled={isSummary||isMilestone} onChange={e=>handleDurationChange(e.target.value)}
+                    placeholder={isMinute?'小时数':'天数'} />
+                </div>
+                {workspace.save && !isSummary && <TaskEstimate taskId={taskId} canUpdate={canCollaborate}/>}
+                <div className="detail-deadline">
+                  <label>{isMinute?'截止时间':'截止日期'}
+                    {deadline && <button type="button" title="清除截止日期" aria-label="清除截止日期"
+                      onClick={()=>setDeadline('')}><WorkspaceIcon name="close" size={13}/></button>}
+                  </label>
+                  <YmdDateInput value={deadline} includeTime={isMinute} ariaLabel={isMinute?'截止时间':'截止日期'}
+                    onValidityChange={dateValidity.deadline} onChange={e=>{setDeadline(e.target.value);setFormError('')}}/>
+                </div>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded border border-blue-100 bg-blue-50 px-3 py-2.5">
-                <div><div className="text-sm font-medium text-gray-800">任务属性</div><div className="mt-1 text-xs text-gray-500">自行定义属性名称，填写当前任务的信息</div></div>
-                <button type="button" onClick={() => { setTab('custom'); setManageFields(false) }} className="shrink-0 rounded border border-blue-300 bg-white px-3 py-1.5 text-sm text-blue-600">编辑属性</button>
+              {deadline && endDate && endDate > deadline && <p className="detail-late">计划结束 {endDate.replace('T',' ')} 已超出截止 {deadline.replace('T',' ')}</p>}
+              {isSummary ? <p className="detail-tip">摘要任务的日期和工期由子任务汇总。</p> :
+                (startReadonly || endReadonly) && <p className="detail-tip">{startReadonly?'开始日期':'完成日期'}由前置依赖决定，可在「前置」中调整。</p>}
+              <div className="detail-relations">
+                {!isSummary && <label><input type="checkbox" id="edit-milestone" checked={isMilestone}
+                  onChange={e=>{
+                    const checked=e.target.checked
+                    setIsMilestone(checked)
+                    setFormError('')
+                    const schedule=defaultTaskSchedule(startDate,isMinute,checked)
+                    setDurationIn(String((schedule.duration??0)/durMul))
+                    setEndDate((schedule.end_date??'').slice(0,dtSlice))
+                  }}/>里程碑</label>}
+                <span>{manualSchedule?'手动排程':'自动排程'}</span>
+                {extraTabs}
               </div>
+            </section>
+            <section className="detail-note">
+              <button type="button" onClick={()=>document.getElementById('task-description')?.focus()} aria-label="注释">
+                <WorkspaceIcon name="edit" size={15}/>任务描述</button>
+              <textarea id="task-description" aria-label="任务描述" value={note} placeholder="添加任务描述"
+                onChange={e=>setNote(e.target.value)} rows={3}/>
+            </section>
+          </>}
+          {tab==='general' && <section ref={fieldsRef} className="detail-fields" aria-label="自定义字段">
+            <div className="detail-field-heading"><h3>自定义字段</h3>
+              {manageFields ? <button type="button" onClick={()=>{setPendingCustomFields(undefined);setFormError('')}}>取消设置</button> :
+                <button type="button" onClick={()=>{
+                  setPendingCustomFields(customFields.length?customFields:[emptyTaskField()])
+                  if(!customFields.length)setFieldFocus('first')
+                }}>{customFields.length?'管理字段':'＋ 新增字段'}</button>}
             </div>
-          )}
+            {manageFields ? <TaskCustomFieldsEditor fields={customFields} draft={pendingCustomFields} templates={templates}
+              onDraftChange={next=>{setPendingCustomFields(next);setFormError('')}}
+              onApply={next=>{
+                const added=next.find(f=>!f.archived && !customFields.some(old=>old.id===f.id))
+                setCustomFields(next);setPendingCustomFields(undefined);setFormError('')
+                if(added)setFieldFocus(added.id)
+              }}/> : <>
+              {fields.length===0 && <p>还没有启用的字段。可在这里或「列表 → 自定义字段」中添加。</p>}
+              {fields.map(field=><label className="detail-field" key={field.id} data-field-id={field.id}>
+                <span>{field.name}{field.unit?'（'+field.unit+'）':''}</span>
+                <TaskCustomValueInput field={field} value={customValues[field.id]??''}
+                  onChange={value=>{setCustomValues(v=>({...v,[field.id]:value}));setFormError('')}}/>
+              </label>)}
+              {fields.length>0 && <p>字段值仅属于当前任务，可在「列表 → 自定义字段」中显示为列。</p>}
+            </>}
+          </section>}
 
           {/* Predecessors tab (advance-style table) */}
           {tab === 'pred' && (
             <div className="px-5 py-4 flex flex-col h-full">
-              <div className="border border-gray-200 rounded overflow-hidden">
+              <div className="border border-gray-200 rounded overflow-x-auto shrink-0 detail-deps-table">
                 <div className="grid grid-cols-[1fr_160px_80px_60px] bg-gray-50 border-b border-gray-200 text-xs font-medium text-gray-500">
                   <div className="px-3 py-2">名称</div>
                   <div className="px-3 py-2">类型</div>
@@ -663,7 +889,7 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                 <div className="text-xs text-gray-400">摘要任务不能作为前置</div>
               ) : (
               <>
-              <div className="border border-gray-200 rounded overflow-hidden">
+              <div className="border border-gray-200 rounded overflow-x-auto shrink-0 detail-deps-table">
                 <div className="grid grid-cols-[1fr_160px_80px_60px] bg-gray-50 border-b border-gray-200 text-xs font-medium text-gray-500">
                   <div className="px-3 py-2">名称</div>
                   <div className="px-3 py-2">类型</div>
@@ -727,137 +953,16 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
             </div>
           )}
 
-          {/* General tab (continued — schedule + dates + duration) */}
-          {tab === 'general' && (
-            <div className="px-5 py-4 space-y-3.5">
-              {isSummary && (
-                <div>
-                  <label className="block text-xs font-medium text-gray-500 mb-1">任务类型</label>
-                  <div className="border border-gray-200 bg-gray-50 rounded px-3 py-1.5 text-sm text-gray-400">
-                    摘要任务（日期由子任务决定）
-                  </div>
-                </div>
-              )}
-
-              <div className="flex gap-3">
-                <div className="flex-1">
-                  <label className="block text-xs font-medium text-gray-500 mb-1">{isMinute ? '开始时间' : '开始日期'}</label>
-                  {startReadonly ? (
-                    <div className="border border-gray-200 bg-gray-50 rounded px-3 py-1.5 text-sm text-gray-400">
-                      {startDate ? (isMinute ? startDate.replace('T', ' ') : startDate) : '—'}
-                      <p className="mt-1 text-[11px]">{isSummary ? '日期由子任务汇总' : '开始日期由前置依赖决定，可在“前置”页调整'}</p>
-                    </div>
-                  ) : (
-                    <YmdDateInput
-                      value={startDate}
-                      includeTime={isMinute}
-                      onChange={e => {
-                        const v = e.target.value
-                        handleDateChange('start', v)
-                      }}
-                    />
-                  )}
-                </div>
-                <div className="flex-1">
-                  <label className="block text-xs font-medium text-gray-500 mb-1">{isMinute ? '结束时间' : '结束日期'}</label>
-                  {endReadonly ? (
-                    <div className="border border-gray-200 bg-gray-50 rounded px-3 py-1.5 text-sm text-gray-400">
-                      {endDate ? (isMinute ? endDate.replace('T', ' ') : endDate) : '—'}
-                      <p className="mt-1 text-[11px]">{isSummary ? '日期由子任务汇总' : '完成日期由前置依赖决定，可在“前置”页调整'}</p>
-                    </div>
-                  ) : (
-                    <YmdDateInput
-                      value={endDate}
-                      includeTime={isMinute}
-                      onChange={e => handleDateChange('end', e.target.value)}
-                    />
-                  )}
-                </div>
-              </div>
-              <div className="block text-xs font-medium text-gray-600">完成比例（%）
-                {manualProgress && !isSummary ?
-                  <div className="mt-1 flex items-center gap-2">
-                    <input aria-label="调整任务完成比例" type="range" min={0} max={100} step={10}
-                      value={Number(reported) || 0} aria-valuetext={reported + '%'}
-                      onChange={e => { setReported(e.target.value); setFormError('') }}
-                      className="min-w-0 flex-1 cursor-pointer accent-blue-600" />
-                    <input aria-label="填报完成比例" type="number" min={0} max={100} step={1} value={reported}
-                      onChange={e => { setReported(e.target.value); setFormError('') }}
-                      className="w-[70px] rounded border border-gray-300 px-2 py-1.5 text-sm"/>
-                  </div> :
-                  <span className="block mt-1">{isSummary
-                    ? computeSummaryProgressMap(allTasks, progressAt, currentProject?.progress_mode).get(task.id) ?? 0
-                    : computeTaskProgress({ ...task, start_date: startDate, end_date: endDate }, progressAt, currentProject?.progress_mode)}%
-                    · {isSummary ? '按子任务工期加权' : '按状态日期自动计算'}</span>}
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">
-                  {durLabel}{durHint && <span className="text-gray-400 ml-2">{durHint}</span>}
-                </label>
-                <input type="number" min={0} step={durStep} value={durationIn} disabled={isMilestone}
-                       onChange={e => handleDurationChange(e.target.value)}
-                       placeholder={isMinute ? '小时数' : '天数'}
-                       className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-500 mb-1">{isMinute ? '截止时间' : '截止日期'}</label>
-                <div className="flex items-center gap-2">
-                  <YmdDateInput
-                    value={deadline}
-                    includeTime={isMinute}
-                    onChange={e => setDeadline(e.target.value)}
-                  />
-                  {deadline && (
-                    <button type="button"
-                            onClick={() => setDeadline('')}
-                            className="text-gray-400 hover:text-gray-600 text-sm px-1"
-                            title="清除">×</button>
-                  )}
-                </div>
-                {deadline && endDate && endDate > deadline && (
-                  <div className="mt-1 text-[11px] text-red-600 flex items-center gap-1">
-                    <span aria-hidden>⚠</span>
-                    <span>计划结束 {isMinute ? endDate.replace('T', ' ') : endDate} 已超出截止 {isMinute ? deadline.replace('T', ' ') : deadline}</span>
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="checkbox" id="edit-milestone" checked={isMilestone}
-                       onChange={e => {
-                         const checked = e.target.checked
-                         setIsMilestone(checked)
-                         setFormError('')
-                         const schedule = defaultTaskSchedule(startDate, isMinute, checked)
-                         setDurationIn(String((schedule.duration ?? 0) / durMul))
-                         setEndDate((schedule.end_date ?? '').slice(0, dtSlice))
-                       }}
-                       className="w-4 h-4 accent-blue-500" />
-                <label htmlFor="edit-milestone" className="text-sm text-gray-700 cursor-pointer">里程碑</label>
-              </div>
-            </div>
-          )}
-
           {/* Constraint tab (advance-style two-column layout) */}
           {tab === 'constraint' && (() => {
-            const Toggle = ({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) => (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onChange(!checked)}
-                className={`relative inline-flex h-5 w-9 flex-none rounded-full transition-colors focus:outline-none
-                  ${checked ? 'bg-blue-500' : 'bg-gray-300'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
-                <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transform transition-transform
-                  ${checked ? 'translate-x-4' : 'translate-x-0'}`} />
-              </button>
-            )
             const dateActive = CONSTRAINT_NEEDS_DATE.has(constraintType)
             return (
-              <div className="px-5 py-5 grid grid-cols-[auto_1fr_auto_auto] gap-x-4 gap-y-4 items-center">
+              <div className="detail-constraints">
                 <label className="text-sm text-gray-600">限制类型</label>
                 <div className="relative">
                   <select
                     value={constraintType}
-                    onChange={e => setConstraintType(e.target.value)}
+                    onChange={e => {setConstraintType(e.target.value);setFormError('')}}
                     disabled={manualSchedule}
                     title={manualSchedule ? '手动排程开启时，限制类型不生效' : ''}
                     className={`w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-400 cursor-pointer appearance-none pr-8
@@ -874,52 +979,27 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
                   )}
                 </div>
                 <label className="text-sm text-gray-600 pl-4">手动排程</label>
-                <Toggle checked={manualSchedule} onChange={setManualSchedule} />
+                <Toggle label="手动排程" checked={manualSchedule} onChange={setManualSchedule} />
 
                 <label className="text-sm text-gray-600">{isMinute ? '限制时间' : '限制日期'}</label>
-                <div className={(!dateActive || manualSchedule) ? 'opacity-50 pointer-events-none' : ''}>
+                <div inert={!dateActive||manualSchedule} className={(!dateActive || manualSchedule) ? 'opacity-50 pointer-events-none' : ''}>
                   <YmdDateInput
                     value={constraintDate}
+                    ariaLabel={isMinute?'限制时间':'限制日期'} onValidityChange={dateValidity.constraint}
                     includeTime={isMinute}
-                    onChange={e => setConstraintDate(e.target.value)}
+                    onChange={e => {setConstraintDate(e.target.value);setFormError('')}}
                   />
                 </div>
                 <label className="text-sm text-gray-600 pl-4">打包</label>
-                <Toggle checked={rollup} onChange={setRollup} />
+                <Toggle label="打包" checked={rollup} onChange={setRollup} />
 
                 <label className="text-sm text-gray-600">项目开始</label>
                 <span className="text-sm text-gray-500">随最早任务自动调整</span>
                 <label className="text-sm text-gray-600 pl-4">无效</label>
-                <Toggle checked={inactive} onChange={setInactive} />
+                <Toggle label="无效" checked={inactive} onChange={setInactive} />
               </div>
             )
           })()}
-
-          {tab === 'custom' && <div className="space-y-4 px-5 py-4">
-            <div className="flex items-center justify-between gap-3"><p className="text-xs text-gray-500">属性仅属于当前任务。完成编辑后，点击顶部“保存”并确认后入库。</p><button type="button" className="shrink-0 text-sm text-blue-600" onClick={() => {
-              if (manageFields) {
-                try { setCustomFields(normalizeCustomFields(pendingCustomFields ?? customFields, customFields)); setPendingCustomFields(undefined); setManageFields(false); setFormError('') }
-                catch (err) { setFormError(err instanceof Error ? err.message : '属性设置无效') }
-              } else setManageFields(true)
-            }}>{manageFields ? '返回填写' : '管理属性'}</button></div>
-            {manageFields ? <TaskCustomFieldsEditor fields={customFields} initialDraft={pendingCustomFields} onDraftChange={fields => { setPendingCustomFields(fields); setFormError('') }} onApply={fields => {
-              setCustomFields(fields); setPendingCustomFields(undefined); setManageFields(false); setFormError('')
-            }} /> : <>
-            {!customFields.some(f => !f.archived) && <div className="py-6 text-center"><p className="mb-3 text-sm text-gray-400">尚未配置任务属性</p><button type="button" onClick={() => setManageFields(true)} className="rounded bg-blue-600 px-4 py-2 text-sm text-white">新增任务属性</button></div>}
-            {customFields.filter(f => !f.archived).map(field => <label key={field.id} className="block text-sm text-gray-700">
-              <span className="mb-1 block">{field.name}{field.unit ? `（${field.unit}）` : ''}</span>
-              <TaskCustomValueInput field={field} value={customValues[field.id] ?? ''} onChange={value => { setCustomValues(v => ({ ...v, [field.id]: value })); setFormError('') }} />
-            </label>)}</>}
-          </div>}
-
-          {/* Note tab */}
-          {tab === 'note' && (
-            <div className="px-5 py-4">
-              <label className="block text-xs font-medium text-gray-500 mb-1">备注</label>
-              <textarea value={note} onChange={e => setNote(e.target.value)} rows={10}
-                        className="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-blue-400 resize-none" />
-            </div>
-          )}
 
           {/* Lifecycle tab */}
           {tab === 'history' && (
@@ -967,21 +1047,22 @@ export default function EditTaskModal({ taskId, projectId, initialTab = 'general
           )}
         </div>
 
-        {/* Footer (hidden on history tab) */}
-        {formError && <div role="alert" className="px-5 py-2 text-sm text-red-600">{formError}</div>}
-        {tab !== 'history' && (
-          <div className="flex justify-end gap-2 px-5 py-3 border-t bg-gray-50 rounded-b-lg flex-none">
-            <button onClick={onClose}
-                    className="px-4 py-1.5 text-sm text-gray-600 border border-gray-300 rounded hover:bg-gray-100">
-              取消
-            </button>
-            <button onClick={handleSave}
-                    className="px-4 py-1.5 text-sm text-white bg-blue-600 rounded hover:bg-blue-700">
-              保存
-            </button>
-          </div>
-        )}
+        {(formError || dateError) && <div role="alert" className="detail-error">{dateError?'请先修正标红的日期或时间':formError}</div>}
+        {confirmClose ? <div className="detail-footer detail-discard" role="alert">
+          <span>放弃面板中未保存的修改？</span>
+          <button type="button" onClick={onClose}>放弃修改</button>
+          <button type="button" className="detail-save" autoFocus onClick={()=>setConfirmClose(false)}>继续编辑</button>
+        </div> : activity ? <footer className="detail-footer">
+          <span>协作记录单独提交</span>
+          <button type="button" onClick={()=>setTab('general')}>返回任务</button>
+        </footer> : <footer className="detail-footer">
+          {!fieldsOnly && canCollaborate && tab==='general' && <button type="button" className="detail-comment"
+            onClick={()=>switchTab('message')}><WorkspaceIcon name="message" size={17}/>留下评论</button>}
+          <span>保存后进入计划草稿</span>
+          <button type="button" onClick={onClose}>取消</button>
+          <button type="button" disabled={planBusy} className="detail-save" onClick={handleSave}>保存</button>
+        </footer>}
       </div>
-    </div>
+    </div>,document.body
   )
 }

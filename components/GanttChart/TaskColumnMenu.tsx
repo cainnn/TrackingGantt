@@ -1,19 +1,19 @@
 'use client'
 
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import WorkspaceIcon from '../WorkspaceIcon'
 
 type Props<K extends string> = {
   triggerLabel?: string
-  attributesOnly?: boolean
-  onOpenTask?: () => void
+  fieldActions?: (close: () => void) => ReactNode
   columns: { key: K; label: string; group?: string }[]
   selected: K[]
   onChange: (columns: K[]) => void
   shortcut?: { label: string; keys: K[] }
 }
-export default function TaskColumnMenu<K extends string>({ columns, selected, onChange, triggerLabel, attributesOnly, onOpenTask, shortcut }: Props<K>) {
-  const heading = attributesOnly ? '自定义属性' : '任务显示列'
+export default function TaskColumnMenu<K extends string>({ columns, selected, onChange, triggerLabel, fieldActions, shortcut }: Props<K>) {
+  const heading = fieldActions ? '自定义字段' : '任务显示列'
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
@@ -30,12 +30,15 @@ export default function TaskColumnMenu<K extends string>({ columns, selected, on
     <button ref={button} type="button" className={triggerLabel ? "list-view-options" : "task-column-add"} title={triggerLabel ?? "添加或隐藏任务列"} aria-label={triggerLabel ?? "添加或隐藏任务列"} aria-expanded={!!position} aria-haspopup="dialog" onClick={() => {
       if (position) return setPosition(null)
       const rect = button.current!.getBoundingClientRect()
-      setPosition({ top: rect.bottom + 4, left: Math.max(8, Math.min(rect.right - 240, window.innerWidth - 248)) })
-    }}>{triggerLabel ?? '＋'}</button>
-    {position && createPortal(<div ref={menu} role="dialog" aria-label={heading} className="task-column-menu" style={{ ...position, maxHeight: Math.max(120, window.innerHeight - position.top - 12) }}>
+      const width = fieldActions ? 306 : 240
+      const top = Math.max(8,Math.min(rect.bottom + 4, window.innerHeight - 220))
+      setPosition({ top, left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) })
+    }}>{fieldActions && <WorkspaceIcon name="fields" size={16}/>}{triggerLabel ?? '＋'}</button>
+    {position && createPortal(<div ref={menu} role="dialog" aria-label={heading} className={'task-column-menu'+(fieldActions?' list-field-menu':'')} style={{ ...position, maxHeight: Math.max(120, window.innerHeight - position.top - 12) }}>
       <header><strong>{heading}</strong><button type="button" aria-label={'关闭'+heading} onClick={() => { setPosition(null); button.current?.focus() }}>×</button></header>
-      <p>{attributesOnly ? columns.length ? '勾选要显示为列的任务属性' : '当前项目尚无可显示的任务属性' : '任务名称始终显示'}</p>
-      {!attributesOnly && <button type="button" className="task-column-reset" onClick={() => onChange([])}>仅显示任务名称</button>}
+      {fieldActions?.(() => { setPosition(null); button.current?.focus() })}
+      <p>{fieldActions ? columns.length ? '勾选要在列表显示的字段' : '还没有可显示的自定义字段' : '任务名称始终显示'}</p>
+      {!fieldActions && <button type="button" className="task-column-reset" onClick={() => onChange([])}>仅显示任务名称</button>}
       {shortcut && <button type="button" className="task-column-shortcut" aria-pressed={shortcutActive}
         onClick={() => onChange(shortcutActive ? selected.filter(key => !shortcut.keys.includes(key))
           : [...new Set([...selected, ...shortcut.keys])])}>
@@ -46,8 +49,6 @@ export default function TaskColumnMenu<K extends string>({ columns, selected, on
       {columns.map((col,i) => <Fragment key={col.key}>
         {col.group && col.group!==columns[i-1]?.group && <h3 className="task-column-group">{col.group}</h3>}
         <label><input type="checkbox" checked={selected.includes(col.key)} onChange={e => onChange(e.target.checked ? [...selected, col.key] : selected.filter(key => key !== col.key))} />{col.label}</label></Fragment>)}
-      {attributesOnly&&<button type="button" className="task-column-reset" disabled={!onOpenTask} title={onOpenTask?'打开任务的自定义属性':'先在列表中选择一项任务'}
-        onClick={()=>{setPosition(null);onOpenTask?.()}}>查看所选任务属性</button>}
     </div>, document.body)}
   </>
 }
