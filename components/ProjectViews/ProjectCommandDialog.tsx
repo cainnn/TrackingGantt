@@ -45,16 +45,19 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
   const template = action === 'template'
   const removing = action === 'delete'
   const title = saved ? '模板已保存' : titles[action]
-  const canSubmit = !blocked && !!revision && !busy && (!template || !!name.trim()) && (!removing || confirmation === projectName)
+  // After a rejected archive/delete, require a fresh confirmation against the latest saved plan.
+  const needsReview = !!revision && !!error && (removing || action === 'archive')
+  const canSubmit = !blocked && !needsReview && !!revision && !busy && (!template || !!name.trim()) && (!removing || confirmation === projectName)
   const close = () => { if (!busy) dialog.current?.close() }
 
   useLayoutEffect(() => {
     const el = dialog.current!
     if (!el.open) el.showModal()
+    if (needsReview) { el.querySelector<HTMLButtonElement>('footer button')?.focus(); return }
     const input = el.querySelector<HTMLInputElement>('input[type=text]')
     if (input && !input.disabled) { input.focus(); input.select() }
     else el.querySelector('h2')?.focus()
-  }, [action, saved])
+  }, [action, saved, needsReview])
 
   useEffect(() => {
     if (action === 'help' || blocked || (!baseline && !directory) || saved) return
@@ -97,7 +100,9 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
         if (!directory) router.replace(removing ? '/dashboard' : '/dashboard?archived=1')
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作未完成，请重试。')
+      setError(e instanceof TypeError || e instanceof SyntaxError
+        ? '未能确认操作结果，请关闭对话框并刷新列表核对。'
+        : e instanceof Error ? e.message : '操作未完成，请重新核对。')
     } finally { setBusy(false) }
   }
 
@@ -147,7 +152,7 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
               <p>项目及其任务、历史版本、工时、评论和附件将被永久删除。已另存的模板和其他项目不受影响。</p>
               <p className="command-danger">删除后无法恢复。如需保留项目，请选择归档。</p>
               <label className="command-field">请输入完整项目名称以确认删除
-                <input type="text" required autoComplete="off" disabled={busy} value={confirmation} placeholder={projectName}
+                <input type="text" required autoComplete="off" disabled={busy || needsReview} value={confirmation} placeholder={projectName}
                   onChange={e => setConfirmation(e.target.value)}/>
               </label>
             </> : <>
@@ -160,10 +165,12 @@ export default function ProjectCommandDialog({ projectId, projectName, command, 
         </>}
       </div>
       <footer>
-        <button type="button" onClick={close} disabled={busy}>{saved ? '完成' : blocked && action !== 'help' ? '返回项目' : '取消'}</button>
+        <button type="button" onClick={close} disabled={busy}>
+          {saved ? '完成' : needsReview ? '关闭并核对' : blocked && action !== 'help' ? '返回项目' : '取消'}
+        </button>
         {saved ? <button type="button" className="command-primary" onClick={() => {
           close(); router.push('/dashboard?create=1&template=' + saved.id)
-        }}>用模板创建项目</button> : (action === 'help' || !blocked) &&
+        }}>用模板创建项目</button> : (action === 'help' || (!blocked && !needsReview)) &&
           <button type="submit" className="command-primary" disabled={action !== 'help' && !canSubmit} data-danger={removing || undefined}>
             {busy ? '正在处理…' : removing ? '永久删除' : template ? '保存模板' : action === 'archive' ? '确认归档' : '另存为模板'}
           </button>}
