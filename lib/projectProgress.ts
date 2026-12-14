@@ -1,6 +1,8 @@
 import type { Project, Task, ProgressMode } from '@/types'
 import { isHourlyProject } from './projectPrecision'
 import { MIN_PER_DAY, toDateTimeStr } from './clientTime'
+import type { ProjectSettings } from './projectSettings'
+import { isFullWeek, taskWorkMinutes } from './workCalendar'
 import { scheduleMinute } from './scheduleAnalysis'
 
 export function validReportedPercent(value: unknown): boolean {
@@ -54,8 +56,13 @@ export function computeTaskProgress(task: Task, statusDate?: string | Date | nul
   return mode === 'auto' && ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : Math.round(ratio * 100)
 }
 
-/** 摘要任务进度：所有后代叶子任务按工期加权的完成度。 */
-export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto'): Map<string, number> {
+/** Weight leaf tasks exactly once even in nested or collapsed groups. */
+function progressWeight(task: Task, settings?: ProjectSettings | null, missing = 0) {
+  if (settings?.progressWeight === 'count') return 1
+  if (settings && !isFullWeek(settings.calendar)) return taskWorkMinutes(task, settings.calendar)
+  return task.duration ?? missing
+}
+export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null): Map<string, number> {
   const result = new Map<string, number>()
   const sd = progressWindow(statusDate)
   const activeTasks = tasks.filter(t => !t.is_deleted)
@@ -95,7 +102,7 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
     let completedWork = 0
 
     for (const leaf of leaves) {
-      const work = leaf.duration ?? (mode === 'manual' ? 0 : 1)
+      const work = progressWeight(leaf, settings, mode === 'manual' ? 0 : 1)
       totalWork += work
       completedWork += work * progressRatio(leaf, sd, mode)
     }
@@ -106,8 +113,8 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
   return result
 }
 
-/** SUM(工期×完成比例) / SUM(工期)，仅统计叶子任务，与后端 SQL 保持一致 */
-export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto'): number {
+/** Project cards and summaries use the same selected weight. */
+export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null): number {
   if (tasks.length === 0) return 0
   const sd = progressWindow(statusDate)
   const parentIds = new Set<string>()
@@ -116,9 +123,10 @@ export function computeProjectProgressPercent(tasks: Task[], statusDate?: string
   let completedWork = 0
   for (const t of tasks) {
     if (t.is_deleted || parentIds.has(t.id)) continue
-    if (t.duration == null || (mode === 'auto' && (!t.start_date || !t.end_date))) continue
-    totalWork += t.duration
-    completedWork += t.duration * progressRatio(t, sd, mode)
+    if (settings?.progressWeight !== 'count' && (t.duration == null || (mode === 'auto' && (!t.start_date || !t.end_date)))) continue
+    const weight = progressWeight(t, settings)
+    totalWork += weight
+    completedWork += weight * progressRatio(t, sd, mode)
   }
   return totalWork > 0 ? Math.round((completedWork / totalWork) * 100) : 0
 }

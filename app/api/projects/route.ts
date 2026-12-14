@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto'
 import pool from '@/lib/db'
 import { getAuthUser, requireAdministrator } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
-import { progressDate } from '@/lib/projectProgress'
+import { computeProjectProgressPercent, progressDate } from '@/lib/projectProgress'
 
 export async function GET(req: NextRequest) {
   const auth = await getAuthUser(req)
@@ -26,7 +26,11 @@ export async function GET(req: NextRequest) {
   const projects = await Promise.all(
     projectsResult.rows.map(async (p: any) => {
       const hourly = projectGranularity(p.time_granularity) === 'hour'
-      const progressResult = await pool.query(
+      // Custom calendars use the same civil-time work calculation as the chart.
+      const progressResult = p.project_settings ? await pool.query(
+        `SELECT id, parent_id, duration, percent_done, start_date, end_date, is_milestone
+          FROM tasks WHERE project_id = $1 AND is_deleted = false`, [p.id]
+      ) : await pool.query(
         `SELECT
            COALESCE(SUM(t.duration), 0) as total_duration,
            COALESCE(SUM(
@@ -55,9 +59,11 @@ export async function GET(req: NextRequest) {
         [p.id, progressDate(p.status_date, hourly), p.progress_mode, !hourly]
       )
 
-      const totalDuration = Number(progressResult.rows[0].total_duration) || 0
-      const completedDuration = Number(progressResult.rows[0].completed_duration) || 0
-      const progress = totalDuration > 0 ? Math.round((completedDuration / totalDuration) * 100) : 0
+      const totalDuration = Number(progressResult.rows[0]?.total_duration) || 0
+      const completedDuration = Number(progressResult.rows[0]?.completed_duration) || 0
+      const progress = p.project_settings
+        ? computeProjectProgressPercent(progressResult.rows, progressDate(p.status_date, hourly), p.progress_mode, p.project_settings)
+        : totalDuration > 0 ? Math.round((completedDuration / totalDuration) * 100) : 0
 
       // 预计完成时间：取所有任务中最晚的 end_date
       const endResult = await pool.query(

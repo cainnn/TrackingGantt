@@ -647,7 +647,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   const projectPath=[currentProject?.name,parent?.name].filter(Boolean).join(' / ')
   const previewTask={...task,start_date:startDate,end_date:endDate,is_milestone:isMilestone}
   const percent=isSummary
-    ? computeSummaryProgressMap(allTasks,progressAt,currentProject?.progress_mode).get(task.id) ?? 0
+    ? computeSummaryProgressMap(allTasks,progressAt,currentProject?.progress_mode,currentProject?.project_settings).get(task.id) ?? 0
     : manualProgress ? Number(reported)||0 : computeTaskProgress(previewTask,progressAt,currentProject?.progress_mode)
   const fields=customFields.filter(f=>!f.archived)
   const activity=tab==='time'||tab==='file'||tab==='message'

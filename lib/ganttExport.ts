@@ -14,6 +14,7 @@ export interface GanttExportSource {
   date: string | null
   start: string | null
   end: string | null
+  settings?: import('./projectSettings').ProjectSettings | null
   mode: ProgressMode
   hourly: boolean
   frozenProgress?: { taskId: string; percent: number }[]
@@ -26,7 +27,7 @@ export function prepareGanttExport(source: GanttExportSource, scope: 'all' | 'ch
   // A collapsed or filtered group still represents all its children.
   const progress = source.frozenProgress
     ? new Map(source.frozenProgress.map(record => [record.taskId, record.percent]))
-    : computeSummaryProgressMap(live, at, source.mode)
+    : computeSummaryProgressMap(live, at, source.mode, source.settings)
   const byId = new Map(live.map(task => [task.id, task]))
   const ids = scope === 'chart' ? new Set(source.chartRows.filter(id => byId.has(id))) : new Set(byId.keys())
   if (!ids.size) throw new Error(scope === 'chart' ? '当前图表没有任务，请调整筛选条件或导出整个项目。' : '项目中没有可导出的任务。')

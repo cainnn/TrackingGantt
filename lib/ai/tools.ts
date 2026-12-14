@@ -211,9 +211,10 @@ export function buildSystemPrompt(
   currentDate?: string,
   planBaseline?: PlanBaseline | null,
   progressMode: ProgressMode = 'auto',
+  projectSettings?: import('../projectSettings').ProjectSettings | null,
 ): string {
   const progressAt = progressDate(statusDate, !!isMinute)
-  const summaries = computeSummaryProgressMap(tasks, progressAt, progressMode)
+  const summaries = computeSummaryProgressMap(tasks, progressAt, progressMode, projectSettings)
   const baselineById = new Map(planBaseline?.tasks.map(t => [t.id, t]) ?? [])
   const dayOnly = !isMinute
   const fmtDur = (mins: number, signed = false) =>

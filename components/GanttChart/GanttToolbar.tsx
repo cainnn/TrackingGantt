@@ -1371,7 +1371,7 @@ export default function GanttToolbar({
         fields: viewSnapshot ? viewSnapshot.customFields ?? [] : currentProject.custom_fields,
         baseline: viewSnapshot ? viewSnapshot.planBaseline : currentProject.plan_baseline,
         start: viewSnapshot ? null : currentProject.start_date, end: viewSnapshot ? null : currentProject.end_date,
-        mode: progressMode, hourly: isMinute, frozenProgress: viewSnapshot?.statusReview?.records,
+        settings: activeSettings, mode: progressMode, hourly: isMinute, frozenProgress: viewSnapshot?.statusReview?.records,
       })}>
       <WorkspaceIcon name="export" size={16} /><span>导出</span>
     </button>

@@ -93,6 +93,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [previewStatusDate, setPreviewStatusDate] = useState<string | null>(null)
   const [discardSignal, setDiscardSignal] = useState(0)
   const [loadedBaseline, setLoadedBaseline] = useState<(SaveBaseline & { projectId: string }) | null>(null)
+  const activeSettings = viewSnapshot ? viewSnapshot.projectSettings : currentProject?.project_settings
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const isMinute = isHourlyProject(currentProject?.time_granularity)
   const [today, setToday] = useState(() => getTodayYmd())
@@ -102,7 +103,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const progressStatusDate = progressDate(ordinary ? chartDate : previewStatusDate ?? chartDate, isMinute)
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
   const projectProgressPct = useMemo(() => viewSnapshot?.statusReview?.progress ??
-    computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode), [viewSnapshot, displayedTasks, progressStatusDate, progressMode])
+    computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode, activeSettings), [viewSnapshot, displayedTasks, progressStatusDate, progressMode, activeSettings])
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
@@ -667,7 +668,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </div>
       {workspaceView==='gantt'&&loadedBaseline?.projectId===projectId&&<div className="gantt-load-switch"><button aria-expanded={loadDrawer} onClick={()=>setLoadDrawer(v=>!v)}>{loadDrawer?'收起工作负载':'展开工作负载'} {loadDrawer?'⌄':'⌃'}</button></div>}
       {(workspaceView!=='gantt'||loadDrawer) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
-      <ProjectViews initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+      <ProjectViews settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}

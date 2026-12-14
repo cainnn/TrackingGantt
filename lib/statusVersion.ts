@@ -180,8 +180,8 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
   if (blocking.length) throw new StatusInputError(blocking.slice(0, 4).map(c => c.message).join('。') + '。请调整任务填报或先处理排程冲突。')
   const warnings = conflicts.map(c => c.message)
   const at = progressDate(date, hourly)
-  const beforeSummaries = computeSummaryProgressMap(plan.tasks, at, mode)
-  const summaries = computeSummaryProgressMap(tasks, at, mode)
+  const beforeSummaries = computeSummaryProgressMap(plan.tasks, at, mode, plan.projectSettings)
+  const summaries = computeSummaryProgressMap(tasks, at, mode, plan.projectSettings)
   let completed = 0, total = 0, shifted = 0
   const records = tasks.map((task): StatusRecord => {
     const before = initial.get(task.id)!
@@ -214,7 +214,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
       assignees: source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : []), percent, stage, check, moved, ...(driver && { driver }) }
   })
   return { tasks, records, stages, warnings, summary: {
-    hourly, mode, progress: computeProjectProgressPercent(tasks, at, mode), total, completed,
+    hourly, mode, progress: computeProjectProgressPercent(tasks, at, mode, plan.projectSettings), total, completed,
     due: due.length, unfinished, shifted, ...(deferred && { deferred }), baselineName: plan.planBaseline?.sourceVersionName ?? null,
   } }
 }

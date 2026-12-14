@@ -6,6 +6,7 @@ import type {
 } from 'openai/resources/chat/completions'
 import { getAuthUser } from '@/lib/middleware'
 import { failure } from '@/lib/result'
+import { validateProjectSettings, type ProjectSettings } from '@/lib/projectSettings'
 import { AI_TOOLS, buildSystemPrompt, type VersionChangesSummary } from '@/lib/ai/tools'
 import {
   getReasoningContentLength,
@@ -58,9 +59,12 @@ export async function POST(req: NextRequest) {
     queryOnly?: boolean
   }
 
+  let settings: ProjectSettings | null = null
+  try { if (body.projectSettings) settings = validateProjectSettings(body.projectSettings) }
+  catch { return NextResponse.json(failure('无效的项目设置', 400), { status: 400 }) }
   const systemPrompt = buildSystemPrompt(
     projectName, tasks, dependencies, versionChanges, statusDate, progress, prevTaskIds,
-    isMinute ?? true, customFields ?? [], currentDate, planBaseline, progressMode === 'manual' ? 'manual' : 'auto',
+    isMinute ?? true, customFields ?? [], currentDate, planBaseline, progressMode === 'manual' ? 'manual' : 'auto', settings,
   )
 
   try {

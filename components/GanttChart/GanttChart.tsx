@@ -319,6 +319,7 @@ export default function GanttChart({
   const [reasonPopup, setReasonPopup] = useState<{ x: number; y: number; reason: string; taskName: string } | null>(null)
   const [statusDateDrag, setStatusDateDrag] = useState<{ startX: number; originX: number; dragging: boolean } | null>(null)
   const [previewStatusDate, setPreviewStatusDate] = useState<string | null>(null)
+  const activeSettings = viewSnapshot ? viewSnapshot.projectSettings : currentProject?.project_settings
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const todayMarker = progressMode === 'manual' && !viewSnapshot
   const effectiveChartStatusDate = toDateTimeStr(todayMarker ? statusDate : previewStatusDate ?? statusDate ?? null)
@@ -890,8 +891,8 @@ export default function GanttChart({
   const summaryProgressMap = useMemo(
     () => viewSnapshot?.statusReview
       ? new Map(viewSnapshot.statusReview.records.map(r => [r.taskId, r.percent]))
-      : computeSummaryProgressMap(analysisTasks, progressAt, progressMode),
-    [viewSnapshot, analysisTasks, progressAt, progressMode]
+      : computeSummaryProgressMap(analysisTasks, progressAt, progressMode, activeSettings),
+    [viewSnapshot, analysisTasks, progressAt, progressMode, activeSettings]
   )
 
   const { displayRows, includedTaskIds, chartFiltered } = useMemo(() => {

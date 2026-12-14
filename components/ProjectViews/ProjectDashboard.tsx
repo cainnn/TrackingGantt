@@ -9,7 +9,8 @@ import {LIST_STAGES,listAssignees} from '@/lib/projectTaskList'
 import {taskScheduleVariance} from '@/lib/planBaseline'
 
 type Metrics = {allTime:boolean;costs:Record<string,number>;labor:Record<string,number>;minutes:Record<string,number>;projectMinutes:number}
-export default function Dashboard({meta,tasks,statusDate,progressMode,baseline,onTask,projectId,live,revision}:{
+export default function Dashboard({settings,meta,tasks,statusDate,progressMode,baseline,onTask,projectId,live,revision}:{
+  settings?: import('@/lib/projectSettings').ProjectSettings | null
   meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null; progressMode:ProgressMode;baseline?:PlanBaseline|null;onTask:(id:string)=>void;projectId:string;live:boolean;revision:number
 }) {
   const [metrics,setMetrics]=useState<Metrics|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0)
@@ -22,7 +23,7 @@ export default function Dashboard({meta,tasks,statusDate,progressMode,baseline,o
       .then(v=>{if(current)setMetrics(v)}).catch(e=>{if(current)setError(e.message)})
     return ()=>{current=false}
   },[projectId,date,revision,live,retry])
-  const projectProgress=computeProjectProgressPercent(tasks,statusDate,progressMode), base=new Map(baseline?.tasks.map(t=>[t.id,t])??[])
+  const projectProgress=computeProjectProgressPercent(tasks,statusDate,progressMode,settings), base=new Map(baseline?.tasks.map(t=>[t.id,t])??[])
   const delayed=tasks.filter(t=>base.has(t.id)&&(taskScheduleVariance(t,base.get(t.id)!).finish??0)>0)
   const milestones=tasks.filter(t=>t.is_milestone).sort((a,b)=>(a.end_date||'').localeCompare(b.end_date||''))
   const progress={waiting:'未开始',active:'进行中',done:'已完成'}
