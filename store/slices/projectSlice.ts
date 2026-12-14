@@ -58,7 +58,7 @@ const projectSlice = createSlice({
         state.currentProject.status_date = statusDate
       }
     },
-    setProjectSettings(state, action: PayloadAction<{ projectId: string; settings: import('../../lib/projectSettings').ProjectSettings }>) {
+    setProjectSettings(state, action: PayloadAction<{ projectId: string; settings: import('../../lib/projectSettings').ProjectSettings | null }>) {
       const { projectId, settings } = action.payload
       const project = state.projects.find(p => p.id === projectId)
       if (project) project.project_settings = settings

@@ -480,7 +480,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     )
 
     // Fetch updated project for status_date
-    const updatedProj = await client.query('SELECT status_date, time_granularity, progress_mode, planning_status, custom_fields FROM projects WHERE id = $1', [projectId])
+    const updatedProj = await client.query('SELECT status_date, time_granularity, project_settings, progress_mode, planning_status, custom_fields FROM projects WHERE id = $1', [projectId])
     const updatedStatusDate = updatedProj.rows[0]?.status_date
       ? toDateStr(updatedProj.rows[0].status_date) : null
     const isMinuteProject = isHourlyProject(updatedProj.rows[0]?.time_granularity)
@@ -494,7 +494,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     // ── 创建版本快照 ─────────────────────────────────────────────────
     const snapshotTasks = tasksRes.rows
     const snapshotDeps = depsRes.rows
-    const snapshot = { tasks: snapshotTasks, dependencies: snapshotDeps, lines: plRes.rows, progress_mode: updatedProj.rows[0]?.progress_mode, planning_status: normalizePlanningStatus(updatedProj.rows[0]?.planning_status), custom_fields: updatedProj.rows[0]?.custom_fields ?? [] }
+    const snapshot = { tasks: snapshotTasks, dependencies: snapshotDeps, lines: plRes.rows, project_settings: updatedProj.rows[0]?.project_settings ?? null, progress_mode: updatedProj.rows[0]?.progress_mode, planning_status: normalizePlanningStatus(updatedProj.rows[0]?.planning_status), custom_fields: updatedProj.rows[0]?.custom_fields ?? [] }
 
     const effectiveStatusDate = updatedStatusDate ?? null
 
@@ -508,7 +508,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     let changes = null
     if (lastVersion) {
       const prevTasks: SnapshotTask[] = lastVersion.snapshot?.tasks ?? []
-      const diffs = diffSnapshots(prevTasks, snapshotTasks, { isMinute: isMinuteProject, customFields: updatedProj.rows[0]?.custom_fields ?? [] })
+      const diffs = diffSnapshots(prevTasks, snapshotTasks, { isMinute: isMinuteProject, customFields: updatedProj.rows[0]?.custom_fields ?? [],
+        previousSettings: lastVersion.snapshot?.project_settings, settings: snapshot.project_settings })
       changes = {
         diffs,
         stats: {

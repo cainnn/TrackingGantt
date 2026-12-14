@@ -308,16 +308,10 @@ export default function GanttToolbar({
 
   // changeDiffs: 当前任务 vs 基线
   const changeDiffs = React.useMemo(() => {
-    const currentSnap: SnapshotTask[] = tasks.filter(t => !t.is_deleted).map(t => ({
-      id: t.id, task_code: t.task_code, name: t.name,
-      start_date: t.start_date, end_date: t.end_date,
-      duration: t.duration, assignee: t.assignee,
-      percent_done: t.percent_done, is_milestone: t.is_milestone, order_index: t.order_index,
-      auto_schedule: t.auto_schedule, note: t.note, custom_fields: t.custom_fields, custom_values: t.custom_values,
-      parent_id: t.parent_id,
-    }))
-    return diffSnapshots(baseline, currentSnap, { isMinute, progressMode, customFields: currentProject?.custom_fields })
-  }, [baseline, tasks, isMinute, progressMode, currentProject?.custom_fields])
+    return diffSnapshots(baseline, tasks.filter(t => !t.is_deleted), {
+      isMinute, progressMode, customFields: currentProject?.custom_fields, previousSettings: baselineSettings, settings: activeSettings,
+    })
+  }, [baseline, tasks, isMinute, progressMode, currentProject?.custom_fields, baselineSettings, activeSettings])
 
   // 依赖变更检测：添加/删除/修改 lag/type/active（任务字段 diff 不包含依赖）
   const DEP_TYPE_LABEL = ['SS', 'SF', 'FS', 'FF']

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { projectSettings } from '../lib/projectSettings'
 import { diffSnapshots, type SnapshotTask } from '../lib/versionDiff'
 
 function task(partial: Partial<SnapshotTask> & Pick<SnapshotTask, 'task_code'>): SnapshotTask {
@@ -19,6 +20,19 @@ function task(partial: Partial<SnapshotTask> & Pick<SnapshotTask, 'task_code'>):
     order_index: partial.order_index ?? 0,
   }
 }
+
+test('review compares working duration and does not mark a unit-only settings change on every task', () => {
+  const previousSettings = projectSettings()
+  const settings = { ...previousSettings, calendar: { ...previousSettings.calendar, weekdays:[1,2,3,4,5] } }
+  const fri = task({ task_code:'1', start_date:'2026-12-11', end_date:'2026-12-13', duration:2880 })
+  const moved = { ...fri, end_date:'2026-12-15', duration:5760 }
+  const week = { ...settings, durationStep: 'week' } as const
+  assert.deepEqual(diffSnapshots([fri],[moved],{previousSettings, settings})[0].changes,
+    [{ field:'结束日期',old:'2026-12-13',new:'2026-12-15' }])
+  assert.deepEqual(diffSnapshots([fri],[moved],{previousSettings,settings:week})[0].changes?.at(-1),
+    { field:'工期',old:'2天',new:'0.4周' })
+  assert.deepEqual(diffSnapshots([fri],[{...fri,end_date:'2026-12-13T00:00:00'}],{previousSettings,settings:week}),[])
+})
 
 test('day-level diff ignores sub-day date and duration unit noise', () => {
   const oldTasks = [
@@ -64,6 +78,15 @@ test('reports task type changes between auto and manual', () => {
   assert.deepEqual(diffs[0].changes, [
     { field: '任务类型', old: '自动', new: '手动' },
   ])
+})
+
+test('moving a task away from a lunch break reports the extra hour even at the same elapsed duration', () => {
+  const old = task({ task_code:'1', start_date:'2026-12-11T11:00:00', end_date:'2026-12-11T14:00:00', duration:180 })
+  const next = { ...old, start_date:'2026-12-11T14:00:00', end_date:'2026-12-11T17:00:00' }
+  const base = projectSettings(null, true)
+  const settings = { ...base, calendar: { ...base.calendar, startHour:9, endHour:18, breakStart:12, breakEnd:13 } }
+  const [diff] = diffSnapshots([old],[next],{isMinute:true, previousSettings:settings, settings})
+  assert.deepEqual(diff.changes?.find(c=>c.field==='工期'),{field:'工期',old:'2小时',new:'3小时'})
 })
 
 test('day-level diff reports whole-day schedule changes', () => {

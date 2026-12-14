@@ -135,7 +135,7 @@ export function POST(req: NextRequest) {
         'tasks',(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.order_index) FROM tasks t WHERE t.project_id=p.id),
         'dependencies',coalesce((SELECT jsonb_agg(to_jsonb(d)) FROM dependencies d WHERE d.project_id=p.id),'[]'::jsonb),
         'lines',coalesce((SELECT jsonb_agg(to_jsonb(l)) FROM project_lines l WHERE l.project_id=p.id),'[]'::jsonb),
-        'progress_mode',p.progress_mode,'planning_status',p.planning_status,'custom_fields',p.custom_fields
+        'project_settings',p.project_settings,'progress_mode',p.progress_mode,'planning_status',p.planning_status,'custom_fields',p.custom_fields
       ),p.status_date,$3 FROM projects p WHERE p.id=$1`,[project.id,`从文件导入 ${tasks.length} 个任务、${deps.length} 条依赖`,user.userId])
     return project
   })

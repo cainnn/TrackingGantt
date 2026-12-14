@@ -6,14 +6,16 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setVersions, addVersion, updateVersion, removeVersion } from '@/store/slices/versionsSlice'
 import { setTasks, setComparison, clearComparison, setDiffFilter, clearDiffFilter, setViewSnapshot } from '@/store/slices/tasksSlice'
-import { setStatusDate, setProgressMode, setPlanningStatus, setCustomFields } from '@/store/slices/projectSlice'
+import { setProjectSettings, setStatusDate, setProgressMode, setPlanningStatus, setCustomFields } from '@/store/slices/projectSlice'
 import { restoreTaskAttributeSnapshot } from '@/lib/taskCustomFields'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import { setProjectLines } from '@/store/slices/projectLinesSlice'
 import { labelDraftStep, hasDraftChanges } from '@/store/draftHistory'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
-import { diffSnapshots, type SnapshotTask } from '@/lib/versionDiff'
-import type { ProjectVersion, TaskLifecycleEvent, Task, TaskCustomValues, TaskCustomField } from '@/types'
+import { canRecordStatus } from '@/lib/statusVersion'
+import { settingsEqual } from '@/lib/projectSettings'
+import { diffSnapshots } from '@/lib/versionDiff'
+import type { ProjectVersion, TaskLifecycleEvent, Task, TaskCustomField } from '@/types'
 
 interface DiffItem {
   task_id?: string
@@ -67,6 +69,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
   const dispatch = useAppDispatch()
   const { versions } = useAppSelector(s => s.versions)
   const { tasks, dependencies, comparison, diffFilter, selectedIds } = useAppSelector(s => s.tasks)
+  const user = useAppSelector(s => s.auth.user)
   const currentProject = useAppSelector(s => s.project.currentProject)
   const isMinute = isHourlyProject(currentProject?.time_granularity)
   const formatStatusDate = useCallback((value?: string | null) => {
@@ -257,7 +260,13 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         return
       }
       const snap = data.value.snapshot
+      const restoreSettings = Object.hasOwn(snap, 'project_settings') && !settingsEqual(snap.project_settings, currentProject?.project_settings)
+      if (restoreSettings && (!currentProject || !user || !canRecordStatus(user, currentProject))) {
+        alert('版本包含不同的项目设置，请联系项目所有者、项目经理或管理员恢复。')
+        return
+      }
       dispatch(labelDraftStep('载入历史版本到草稿'))
+      if (restoreSettings) dispatch(setProjectSettings({ projectId, settings: snap.project_settings }))
       dispatch(setTasks({
         tasks: Array.isArray(snap.tasks) ? snap.tasks.map((task: Task) => ({ ...task,
           ...restoreTaskAttributeSnapshot(task, tasks.find(t => t.id === task.id), snap.custom_fields, currentProject?.custom_fields),
@@ -276,7 +285,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
     } catch {
       alert('网络错误')
     }
-  }, [projectId, dispatch, tasks, currentProject?.custom_fields])
+  }, [projectId, dispatch, tasks, currentProject, user])
 
   // 在甘特图上对比：加载版本快照作为对比叠加层
   const handleCompareOnChart = useCallback(async (v: ProjectVersion) => {
@@ -311,21 +320,10 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
       const data = await res.json()
       if (data.ok && data.value?.snapshot?.tasks) {
         const snapshotTasks = data.value.snapshot.tasks
-        const oldTasks: SnapshotTask[] = snapshotTasks.map((t: Record<string, unknown>) => ({
-          id: t.id, task_code: t.task_code, name: t.name,
-          start_date: t.start_date, end_date: t.end_date,
-          duration: t.duration, assignee: t.assignee,
-          percent_done: t.percent_done, is_milestone: t.is_milestone,
-          parent_id: t.parent_id, custom_fields: t.custom_fields as TaskCustomField[] | undefined, custom_values: t.custom_values as TaskCustomValues | undefined,
-        }))
-        const newTasks: SnapshotTask[] = tasks.filter(t => !t.is_deleted).map(t => ({
-          id: t.id, task_code: t.task_code, name: t.name,
-          start_date: t.start_date, end_date: t.end_date,
-          duration: t.duration, assignee: t.assignee,
-          percent_done: t.percent_done, is_milestone: t.is_milestone,
-          parent_id: t.parent_id, custom_fields: t.custom_fields, custom_values: t.custom_values,
-        }))
-        const diffs = diffSnapshots(oldTasks, newTasks, { isMinute, customFields: currentProject?.custom_fields })
+        const diffs = diffSnapshots(snapshotTasks, tasks.filter(t => !t.is_deleted), {
+          isMinute, customFields: currentProject?.custom_fields, progressMode: currentProject?.progress_mode,
+          previousSettings: data.value.snapshot.project_settings, settings: currentProject?.project_settings,
+        })
         const changedCodes = diffs.map(d => d.task_code)
         // 1. 筛选变更任务
         dispatch(setDiffFilter({ versionName, taskCodes: changedCodes }))
@@ -333,7 +331,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         dispatch(setComparison({ tasks: snapshotTasks, versionName }))
       }
     } catch { /* ignore */ }
-  }, [projectId, dispatch, tasks, diffFilter, isMinute, currentProject?.custom_fields])
+  }, [projectId, dispatch, tasks, diffFilter, isMinute, currentProject])
 
   // 加载变更记录
   const fetchChangelog = useCallback(async () => {

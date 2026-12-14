@@ -135,7 +135,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       body.reasons && typeof body.reasons === 'object' ? body.reasons : {}
     if (lastVersion) {
       const prevTasks: SnapshotTask[] = lastVersion.snapshot?.tasks ?? []
-      const diffs = diffSnapshots(prevTasks, snapshotTasks, { isMinute: isMinuteProject, progressMode:snapshot.progress_mode, customFields: snapshot.custom_fields }).map(d => {
+      const diffs = diffSnapshots(prevTasks, snapshotTasks, { isMinute: isMinuteProject, progressMode:snapshot.progress_mode, customFields: snapshot.custom_fields,
+        previousSettings: lastVersion.snapshot?.project_settings, settings: snapshot.project_settings }).map(d => {
         const r = reasonMap[d.task_code]
         return r ? { ...d, reason: r } : d
       })

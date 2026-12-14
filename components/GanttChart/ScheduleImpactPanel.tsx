@@ -47,7 +47,7 @@ export default function ScheduleImpactPanel({ readOnly, isMinute, onClose, onLoc
   const fieldDetails = useMemo(() => {
     const before = scope === 'pending' ? history.baseline : selectedStep?.before
     const after = scope === 'pending' ? current : selectedStep?.after
-    return new Map(before && after ? diffSnapshots(before.tasks.filter(t => !t.is_deleted), after.tasks.filter(t => !t.is_deleted), { isMinute })
+    return new Map(before && after ? diffSnapshots(before.tasks.filter(t => !t.is_deleted), after.tasks.filter(t => !t.is_deleted), { isMinute, progressMode:after.progressMode, previousSettings:before.projectSettings, settings:after.projectSettings })
       .map(diff => [diff.task_id, diff.changes ?? []]) : [])
   }, [scope, history.baseline, selectedStep, current, isMinute])
   const visible = useMemo(() => impact?.tasks.filter(t => (!category || t.category === category)

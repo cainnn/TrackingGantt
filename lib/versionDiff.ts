@@ -1,3 +1,5 @@
+import { DURATION_STEPS, projectSettings, type ProjectSettings } from './projectSettings'
+import { durationValue } from './workCalendar'
 import type { TaskCustomField, TaskCustomValues } from '../types'
 import { CUSTOM_FIELD_TYPES, formatCustomValue, customFieldsEqual, taskCustomFields } from './taskCustomFields'
 
@@ -35,6 +37,8 @@ export interface DiffItem {
 }
 
 export interface DiffOptions {
+  previousSettings?: ProjectSettings | null
+  settings?: ProjectSettings | null
   progressMode?: import('../types').ProgressMode
   isMinute?: boolean
   customFields?: TaskCustomField[]
@@ -141,6 +145,21 @@ export function diffSnapshots(oldTasks: SnapshotTask[], newTasks: SnapshotTask[]
     for (const f of compareFields) {
       const ov = normalizeField(f, (oldT as unknown as Record<string, unknown>)[f], opts)
       const nv = normalizeField(f, (newT as unknown as Record<string, unknown>)[f], opts)
+      if (f === 'duration' && (opts.previousSettings || opts.settings)) {
+        // A unit change alone is a project change. When dates move, show working
+        // time on each calendar, even if the stored elapsed minutes are equal.
+        const equalDate = (key: 'start_date' | 'end_date') =>
+          normalizeField(key, oldT[key], opts).compare === normalizeField(key, newT[key], opts).compare
+        if (ov.compare === nv.compare && equalDate('start_date') && equalDate('end_date')) continue
+        const display = (t: SnapshotTask, profile?: ProjectSettings | null) => {
+          const settings = projectSettings(profile, opts.isMinute)
+          const value = durationValue(t, settings)
+          return value ? value + DURATION_STEPS[settings.durationStep] : '(空)'
+        }
+        const previous = display(oldT, opts.previousSettings), next = display(newT, opts.settings)
+        if (previous !== next) changes.push({ field: FIELD_LABELS[f], old: previous, new: next })
+        continue
+      }
       if (ov.compare !== nv.compare) {
         changes.push({
           field: FIELD_LABELS[f] ?? f,
