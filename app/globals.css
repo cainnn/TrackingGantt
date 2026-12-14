@@ -604,10 +604,17 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
 }
 @media (max-width: 943px) {
   .project-shell[data-project-fullscreen] .project-view-bar { flex-wrap:wrap; justify-content:flex-end; }
-  .project-shell[data-project-fullscreen] .project-view-nav { flex:1 0 calc(100% - 144px); }
   .project-menu-tools > .progress-mode-control { margin-right:6px; width:138px; justify-content:flex-end; }
   .project-view-bar .progress-mode-control svg { display:none; }
   .project-view-bar .progress-mode-options > label > span { padding-inline:7px; }
+}
+@media (min-width:541px) and (max-width:943px) {
+  /* Keep the exit action beside the tabs. Date and save have a separate row. */
+  .project-shell[data-project-fullscreen] .project-menu-tools {
+    order:-1; flex:0 0 100%; display:flex; align-items:center; justify-content:flex-end;
+    padding:2px 8px; background:var(--workspace-surface);
+  }
+  .project-shell[data-project-fullscreen] .project-menu-tools > .progress-mode-control { margin-right:auto; }
 }
 @media (max-width: 540px) {
   .progress-mode-control .progress-mode-caption { display:none; }
@@ -677,6 +684,12 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
 }
 .project-fullscreen-toggle span { display:none; }
 .project-fullscreen-toggle:hover, .project-fullscreen-toggle[aria-pressed=true] { background:#edf4fb; color:#1764bc; }
+.project-fullscreen-toggle[aria-pressed=true] {
+  gap:5px; width:auto; padding-inline:8px; font-size:12px; font-weight:550;
+  color:#125bb0; box-shadow:inset 0 0 0 1px #cbdff7;
+}
+.project-fullscreen-toggle[aria-pressed=true] span { display:inline; }
+.project-fullscreen-toggle[aria-pressed=true]:hover { background:#dcecff; }
 .project-fullscreen-toggle:focus-visible { outline:2px solid #1764bc; outline-offset:1px; }
 @container project-menu (max-width: 440px) {
   .project-fullscreen-toggle { margin-left:0; }
@@ -713,4 +726,13 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
   .project-menu-tools { padding-inline:4px; }
   .project-menu-tools .progress-mode-options > label > span { padding-inline:4px; }
   .project-menu-tools .toolbar-save-actions button { width:24px; }
+}
+@media (max-width:413px) {
+  .project-fullscreen-toggle[aria-pressed=true] { padding-inline:5px; }
+  .project-fullscreen-toggle[aria-pressed=true] svg { display:none; }
+  .project-shell[data-project-fullscreen] .project-view-bar .project-guide-entry { margin-inline:4px; }
+}
+@media (max-width:345px) {
+  .project-shell[data-project-fullscreen] .project-view-nav { padding:0 4px; gap:2px; }
+  .project-shell[data-project-fullscreen] .project-view-bar .project-guide-entry { margin-inline:2px; }
 }

@@ -55,12 +55,16 @@ async function waitForMode(on) {
       bar:rect('.project-view-bar').top, tabs:tabs.width, width:innerWidth,
       active:active.left>=tabs.left-1 && active.right<=tabs.right+1,
       reachable:!!hit?.closest('[data-action="toggle-fullscreen"]'),
+      exitLabel:document.querySelector('[data-action="toggle-fullscreen"]').innerText.trim(),
+      mobileTabsFit:innerWidth>540 || document.querySelector('.project-view-nav').scrollWidth<=tabs.width+1,
       button:button.width>=28 && button.left>=tabs.right-1 && button.right<=innerWidth+1 && button.top>=0,
       overflow:document.documentElement.scrollWidth-innerWidth,
       main:rect('.workspace-main').width, hasNative:!!document.fullscreenElement }
   })
   assert.ok(layout.button && layout.reachable && layout.active && layout.tabs>=44 && layout.overflow<=1, JSON.stringify(layout))
   if(on) {
+    assert.equal(layout.exitLabel,'退出全屏', 'The exit must have a visible label at '+layout.width+'px')
+    assert.ok(layout.mobileTabsFit,'The exit must leave room for the seven tabs at '+layout.width+'px')
     assert.equal(layout.header,0)
     assert.equal(layout.side,0)
     assert.equal(layout.bar,0)
@@ -229,7 +233,7 @@ async function run() {
   await waitForMode(false)
   assert.equal((await state()).rows,'10')
   console.log('PASS denied fullscreen requests, nested Escape, filters and focused task grid')
-  for(const width of [1366,1024,768,540,390,360,320]) {
+  for(const width of [1366,1152,1024,944,943,768,541,540,430,414,413,391,390,375,360,346,345,320]) {
     await page.setViewport({width,height:740})
     await frames()
     await waitForMode(false)
