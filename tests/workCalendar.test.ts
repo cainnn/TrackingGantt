@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Task } from '../types'
 import { fullWeek, projectSettings } from '../lib/projectSettings'
-import { computeProjectProgressPercent, computeSummaryProgressMap } from '../lib/projectProgress'
+import { computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress } from '../lib/projectProgress'
 import { civilTime, durationValue, movedWork, parseWorkDuration, spanForWork, taskWorkMinutes, workdayCount, workdayMinutes, workingMinutes } from '../lib/workCalendar'
 import { scheduleMinute } from '../lib/scheduleAnalysis'
 
@@ -10,6 +10,24 @@ const calendar = { ...fullWeek(), weekdays: [1, 2, 3, 4, 5], startHour: 9, endHo
 const exception = { ...calendar, exceptions: [{ date: '2026-12-12', working: true }, { date: '2026-12-14', working: false }] }
 const settings = { ...projectSettings(), calendar }
 const start = '2026-12-11T00:00:00' // Friday
+test('automatic progress pauses during weekends, holidays and breaks, while actual progress stays manual', () => {
+  const t = { id:'task', parent_id:'group', percent_done:73, ...spanForWork(start, 960, calendar, false) } as Task
+  const tasks = [{id:'group'} as Task, t]
+  for (const date of ['2026-12-12','2026-12-13','2026-12-14']) {
+    assert.equal(computeTaskProgress(t, date, 'auto', settings), 50)
+    assert.equal(computeProjectProgressPercent(tasks, date, 'auto', settings), 50)
+    assert.equal(computeSummaryProgressMap(tasks, date, 'auto', settings).get('group'), 50)
+  }
+  assert.equal(computeTaskProgress(t, '2026-12-12', 'manual', settings), 73)
+  assert.equal(computeTaskProgress(t, '2026-12-12', 'auto', null), 25)
+  const partial = { ...t, ...spanForWork('2026-12-11T11:00', 240, calendar, true) }
+  for (const at of ['12:00','12:30','13:00']) assert.equal(computeTaskProgress(partial,'2026-12-11T'+at,'auto',settings),25)
+  assert.equal(computeTaskProgress(partial,'2026-12-11T16:00','auto',settings),100)
+  const holiday = { ...settings, calendar:{ ...calendar, exceptions:[{ date:'2026-12-14', working:false }] } }
+  const later = { ...t, ...spanForWork(start, 960, holiday.calendar, false) }
+  assert.equal(computeTaskProgress(later,'2026-12-15','auto',holiday),50)
+})
+
 test('day plans retain exclusive, midnight ends and skip rest days in both directions', () => {
   const span = spanForWork(start, 960, calendar, false)!
   assert.deepEqual(span, { start_date: start, end_date: '2026-12-15T00:00:00', duration: 4 * 1440 })

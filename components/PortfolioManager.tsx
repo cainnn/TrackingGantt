@@ -40,7 +40,7 @@ export default function PortfolioManager({projects,readOnly}:{projects:Project[]
       {tab==='dashboard'&&<div className="portfolio-dashboard">{stats.map(p=>{
         const tasks=leafTasks(detail.tasks.filter(t=>t.project_id===p.id))
         const at=progressDate(p.status_date,isHourlyProject(p.time_granularity))
-        const stages=tasks.map(t=>boardStage(t,meta,at,p.progress_mode))
+        const stages=tasks.map(t=>boardStage(t,meta,at,p.progress_mode,p.project_settings))
         return <article key={p.id} className="view-card"><Link href={'/projects/'+p.id}><h3>{p.name}</h3></Link>
           <p>{progressBasis(p)} · 进度 {p.progress}%</p><progress max={100} value={p.progress}/>
           <div>{Object.entries(BOARD_STAGES).map(([k,v])=><span key={k}>{v} {stages.filter(s=>s===k).length}　</span>)}</div>

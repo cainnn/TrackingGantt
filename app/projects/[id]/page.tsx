@@ -219,8 +219,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     ? analyzeSchedule(displayedTasks, viewSnapshot?.dependencies ?? dependencies, projectFinish)
     : null, [needsTiming, displayedTasks, viewSnapshot, dependencies, projectFinish])
   const taskPredicate = useCallback((task: Task) =>
-    matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis?.criticalTasks),
-  [filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis])
+    matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis?.criticalTasks, activeSettings),
+  [activeSettings, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis])
   const columnStorageKey = `gantt-cols-v4-${user?.id}-${projectId}`
 
   const [indicators, setIndicators] = useState<IndicatorsConfig>(() => {

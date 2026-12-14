@@ -228,7 +228,7 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
           }
           const stage = manual && !deferred && reportedStage(task.percent_done, stagesForMode(source, mode)[task.id])
           const progress = deferred && driver?.waiting ? '0%' : !end || (!deferred && !entry.choice) ? '—' : !late && !deferred ? '100%' :
-            Math.min(99, computeTaskProgress(adjusted ?? { ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode)) + '%'
+            Math.min(99, computeTaskProgress(adjusted ?? { ...task, start_date: task.is_milestone ? end : task.start_date, end_date: end }, date, mode, plan.projectSettings)) + '%'
           return <tr key={task.id} data-status-task={task.id} data-deferred={deferred || undefined} onFocusCapture={() => { if (filter === 'pending') setEditing(key) }}>
             <td><StatusTaskName task={task} names={names} detail={[
               task.is_milestone && '里程碑', stage && '看板 ' + BOARD_STAGES[stage],

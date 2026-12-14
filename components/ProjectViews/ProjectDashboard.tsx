@@ -36,9 +36,9 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
   const totals = metrics?.allocations ? projectBudget(tasks, meta, settings, metrics.allocations) : metrics
   let budget=0,estimated=0,actual=0,unknown=0
   for(const t of tasks){
-    const entry=meta[t.id],p=workspaceProgress(t,meta,statusDate,progressMode)
+    const entry=meta[t.id],p=workspaceProgress(t,meta,statusDate,progressMode,settings)
     add(groups.progress,p>=100?'done':p>0?'active':'waiting',t)
-    add(groups.stage,boardStage(t,meta,statusDate,progressMode),t)
+    add(groups.stage,boardStage(t,meta,statusDate,progressMode,settings),t)
     const owners=assignedNames(t,entry)
     for (const n of owners.length?owners:['未分配']) add(groups.owner,n,t)
     const effort = taskEfforts(t,entry,workspace?.resources ?? []).map(p => estimatedHours(t,settings,p))
@@ -90,6 +90,6 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
     <div className="dashboard-panels"><div className="view-card"><h3>任务进度分布</h3>{bars('progress',progress)}</div>
       <div className="view-card"><h3>看板流程状态</h3>{bars('stage',LIST_STAGES)}</div>
       <div className="view-card"><h3>人员任务分布</h3>{bars('owner',Object.fromEntries([...groups.owner.keys()].map(n=>[n,n])))}</div>
-<div className="view-card"><h3>里程碑</h3>{milestones.length?milestones.map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>◆ {t.name} · {t.end_date?.slice(0,10)||'未安排'} · {workspaceProgress(t,meta,statusDate,progressMode)}%</button>):<p>暂无里程碑</p>}</div><div className="view-card"><h3>基线偏差关注</h3>{baseline?delayed.length?delayed.slice(0,50).map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>{t.name} · 当前完成 {t.end_date?.slice(0,10)}</button>):<p>没有完成日期延后的任务</p>:<p>请在甘特图的「更多工具 → 基线设置」中设定固定基线。</p>}</div>
+<div className="view-card"><h3>里程碑</h3>{milestones.length?milestones.map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>◆ {t.name} · {t.end_date?.slice(0,10)||'未安排'} · {workspaceProgress(t,meta,statusDate,progressMode,settings)}%</button>):<p>暂无里程碑</p>}</div><div className="view-card"><h3>基线偏差关注</h3>{baseline?delayed.length?delayed.slice(0,50).map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>{t.name} · 当前完成 {t.end_date?.slice(0,10)}</button>):<p>没有完成日期延后的任务</p>:<p>请在甘特图的「更多工具 → 基线设置」中设定固定基线。</p>}</div>
     </div></section>
 }

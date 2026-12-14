@@ -8,7 +8,8 @@ import type { WorkspacePatch } from '@/lib/client/useWorkspace'
 import type { TaskTarget } from '@/lib/client/useCreateProjectTask'
 import { useAppSelector } from '@/store/hooks'
 import CreateViewTask from './CreateViewTask'
-export default function Board({ create, tasks, workspace, statusDate,progressMode, disabled, onTask, onSave, onAllocate, members, names }: {
+export default function Board({ settings, create, tasks, workspace, statusDate,progressMode, disabled, onTask, onSave, onAllocate, members, names }: {
+  settings?: import('@/lib/projectSettings').ProjectSettings | null
   create:(name:string,target:TaskTarget)=>void; tasks: Task[]; workspace: WorkspaceData; statusDate: string | null; progressMode:ProgressMode; disabled: boolean; onTask: (id: string) => void
   onSave: (patch: WorkspacePatch) => Promise<boolean>; onAllocate: (task: Task, button: HTMLElement) => void
   members: { id: string; username: string }[]; names: string[]
@@ -49,7 +50,7 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
     <select aria-label="看板分组" value={group} onChange={e => { setGroup(e.target.value); setAdding(null); setLimit(50) }}>
       <option value="stage">按流程状态</option><option value="priority">按优先级</option><option value="assignee">按分配人员</option>
     </select>{previewMode ? <small role="status">正在预览进度模式。点击顶部「保存」后即可修改流程状态。</small> : dated && !disabled && <small>完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。</small>}</div><div className="board-columns">{groups.map(([key, label]) => {
-      const rows = tasks.filter(t => group === 'stage' ? boardStage(t, workspace.taskMeta, statusDate,progressMode) === key
+      const rows = tasks.filter(t => group === 'stage' ? boardStage(t, workspace.taskMeta, statusDate,progressMode,settings) === key
         : group === 'priority' ? (workspace.taskMeta[t.id]?.priority ?? t.initialPriority ?? 'normal') === key
         : key ? people(t).includes(key) : !people(t).length)
       const available = !disabled && (group !== 'assignee' || !key || members.some(m => m.username === key))
@@ -70,7 +71,7 @@ export default function Board({ create, tasks, workspace, statusDate,progressMod
         {adding===key&&<CreateViewTask label={label+' · 任务名称'} disabled={disabled} onCancel={()=>setAdding(null)}
           onCreate={name=>create(name,group==='stage'?{stage:key as BoardStage}:group==='priority'?{priority:key as TaskPriority}:{assignee:key})}/>}
         {rows.slice(0,limit).map(t => {
-          const progress = workspaceProgress(t, workspace.taskMeta, statusDate, progressMode)
+          const progress = workspaceProgress(t, workspace.taskMeta, statusDate, progressMode, settings)
           const assigned = people(t)
           const color = workspace.taskMeta[t.id]?.color
           return <article key={t.id} className="board-task" style={color ? { borderInlineStart:'4px solid ' + color } : undefined}

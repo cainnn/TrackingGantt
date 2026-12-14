@@ -35,12 +35,13 @@ type ProgressProps = {
 export function TaskProgressRow({task,statusDate,mode,summary,progress,reported,setReported,canUpdate}:ProgressProps) {
   const {meta,save,busy}=useContext(TaskDetailWorkspace)
   const entry=meta[task.id]
-  const byCount = useScheduleOptions().settings?.progressWeight === 'count'
+  const { settings } = useScheduleOptions()
+  const byCount = settings?.progressWeight === 'count'
   const editable=mode==='manual' && !summary
   const blocked=mode==='auto' && entry?.waitingFor?.length
   const percent=blocked ? 0 : Math.max(0,Math.min(100,progress))
   const stage=summary ? percent===100?'done':percent>0?'in_progress':'open'
-    : boardStage(editable?{...task,percent_done:percent}:task,meta,statusDate,mode)
+    : boardStage(editable?{...task,percent_done:percent}:task,meta,statusDate,mode,settings)
   const priority=entry?.priority ?? task.initialPriority ?? 'normal'
   return <div className="task-progress-row">
     <div className="detail-progress">

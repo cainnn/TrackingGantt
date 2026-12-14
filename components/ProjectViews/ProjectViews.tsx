@@ -43,11 +43,11 @@ export default function ProjectViews({ onResourcesChanged, settings, initialFiel
   const selected = tasks.find(t => t.id === editing)
   const disabled = readOnly || busy
   const resources = names.map(name => workspace.resources.find(r => r.name === name) ?? { name, hoursPerDay: 8 })
-  const pct = (t: Task) => workspaceProgress(t, workspace.taskMeta, statusDate,progressMode)
+  const pct = (t: Task) => workspaceProgress(t, workspace.taskMeta, statusDate,progressMode,settings)
   return <div className={'project-multi-view'+(view==='people'?' people-surface':view==='list'?' list-surface':'')}>
     {view!=='people'&&view!=='list'&&<div className="view-filterbar"><span><strong>{filtered.length}</strong> 项任务<span> · {progressMode === 'manual' ? '按实际填报进度' : '状态日期 ' + (statusDate?.slice(0,16).replace('T',' ') || '未设置')}</span></span>{filter}</div>}
     {historical && <div className="view-note">历史视图使用快照任务及状态日期；未记录的看板流程、人员容量和工时不套用当前值。</div>}
-    {view === 'board' && <Board progressMode={progressMode} create={create} tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled||shared} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
+    {view === 'board' && <Board settings={settings} progressMode={progressMode} create={create} tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled||shared} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
     {view === 'list' && <TaskList initialFieldsOpen={initialFieldsOpen} progressMode={progressMode} projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}
       shared={shared} filter={filter} onSave={onSave} onTask={(id,custom=false)=>{setCustomTab(custom);setEditing(id)}} onLocate={onLocate} onAllocate={onAllocate} />}
     {view === 'calendar' && <Calendar calendar={settings?.calendar} todayMarker={progressMode === 'manual' && !historical} create={create} disabled={disabled} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}

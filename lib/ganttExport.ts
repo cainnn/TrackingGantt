@@ -41,7 +41,7 @@ export function prepareGanttExport(source: GanttExportSource, scope: 'all' | 'ch
       ...task,
       order_index: scope === 'chart' ? index : task.order_index,
       parent_id: task.parent_id && ids.has(task.parent_id) ? task.parent_id : null,
-      percent_done: progress.get(id) ?? computeTaskProgress(task, at, source.mode),
+      percent_done: progress.get(id) ?? computeTaskProgress(task, at, source.mode, source.settings),
     }
   })
   const dependencies = source.dependencies.filter(d => ids.has(d.from_task_id) && ids.has(d.to_task_id))

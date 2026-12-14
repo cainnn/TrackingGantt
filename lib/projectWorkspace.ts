@@ -111,21 +111,21 @@ export function acceptsStage(task: Pick<Task, 'end_date'>, stage: BoardStage, st
   return finishedStage(stage) === dueAt(task.end_date, progressWindow(statusDate))
 }
 
-export function workspaceProgress(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto') {
+export function workspaceProgress(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null) {
   const entry = meta[task.id]
   if (entry?.frozenPercent != null) return entry.frozenPercent
   if (mode === 'auto' && entry?.waitingFor?.length) return 0
-  return computeTaskProgress(task, statusDate, mode)
+  return computeTaskProgress(task, statusDate, mode, settings)
 }
 
-export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto'): BoardStage {
+export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null): BoardStage {
   const entry = meta[task.id]
   if (entry?.frozenPercent != null && entry.stage) return entry.stage
   if (mode === 'auto' && entry?.waitingFor?.length) return 'open'
   const stage = storedStage(entry, mode) ?? (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage) ? task.initialStage : undefined)
   if (mode === 'manual') return reportedStage(task.percent_done, stage)
   if (stage && acceptsStage(task, stage, statusDate, mode)) return stage
-  const p = computeTaskProgress(task, statusDate, mode)
+  const p = computeTaskProgress(task, statusDate, mode, settings)
   return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'
 }
 // Calendar-day arithmetic deliberately uses UTC only for date parts, avoiding DST drift.

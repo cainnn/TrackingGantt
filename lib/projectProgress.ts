@@ -2,7 +2,7 @@ import type { Project, Task, ProgressMode } from '@/types'
 import { isHourlyProject } from './projectPrecision'
 import { MIN_PER_DAY, toDateTimeStr } from './clientTime'
 import type { ProjectSettings } from './projectSettings'
-import { isFullWeek, taskWorkMinutes } from './workCalendar'
+import { isFullWeek, taskWorkMinutes, workingMinutes } from './workCalendar'
 import { scheduleMinute } from './scheduleAnalysis'
 
 export function validReportedPercent(value: unknown): boolean {
@@ -37,7 +37,7 @@ export function dueAt(end: string | null | undefined, window: ReturnType<typeof 
 }
 
 /** Keep the existing time anchor for work spanning the status date. */
-function progressRatio(task: Task, sd: ReturnType<typeof progressWindow>, mode: ProgressMode): number {
+function progressRatio(task: Task, sd: ReturnType<typeof progressWindow>, mode: ProgressMode, settings?: ProjectSettings | null): number {
   if (mode === 'manual' || !sd || !task.end_date) return (task.percent_done ?? 0) / 100
   // Match PostgreSQL TIMESTAMP arithmetic even when the browser observes DST.
   const end = scheduleMinute(task.end_date)
@@ -45,13 +45,22 @@ function progressRatio(task: Task, sd: ReturnType<typeof progressWindow>, mode: 
   if (sd.through >= end) return 1
   const start = scheduleMinute(task.start_date)
   if (start == null || sd.at <= start) return 0
+  if (settings && !isFullWeek(settings.calendar)) {
+    const work = workingMinutes(settings.calendar, start, end)
+    // Keep the existing cutoff for manually dated work outside every shift.
+    if (work) {
+      const elapsed = workingMinutes(settings.calendar, start, sd.at)
+      // Before the actual finish, even an off-hours tail must not close a task.
+      return Math.min(elapsed / work, 1 - Number.EPSILON)
+    }
+  }
   return (sd.at - start) / (end - start)
 }
 
 /** 按项目模式计算叶子任务完成百分比 (0-100 整数) */
-export function computeTaskProgress(task: Task, statusDate?: string | Date | null, mode: ProgressMode = 'auto'): number {
+export function computeTaskProgress(task: Task, statusDate?: string | Date | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null): number {
   const sd = progressWindow(statusDate)
-  const ratio = progressRatio(task, sd, mode)
+  const ratio = progressRatio(task, sd, mode, settings)
   // A small positive remainder in a long project must not close a task.
   return mode === 'auto' && ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : Math.round(ratio * 100)
 }
@@ -104,7 +113,7 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
     for (const leaf of leaves) {
       const work = progressWeight(leaf, settings, mode === 'manual' ? 0 : 1)
       totalWork += work
-      completedWork += work * progressRatio(leaf, sd, mode)
+      completedWork += work * progressRatio(leaf, sd, mode, settings)
     }
 
     result.set(summaryId, totalWork > 0 ? Math.round((completedWork / totalWork) * 100) : 0)
@@ -126,7 +135,7 @@ export function computeProjectProgressPercent(tasks: Task[], statusDate?: string
     if (settings?.progressWeight !== 'count' && (t.duration == null || (mode === 'auto' && (!t.start_date || !t.end_date)))) continue
     const weight = progressWeight(t, settings)
     totalWork += weight
-    completedWork += weight * progressRatio(t, sd, mode)
+    completedWork += weight * progressRatio(t, sd, mode, settings)
   }
   return totalWork > 0 ? Math.round((completedWork / totalWork) * 100) : 0
 }

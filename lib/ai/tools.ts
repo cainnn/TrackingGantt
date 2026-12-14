@@ -222,7 +222,7 @@ export function buildSystemPrompt(
   const codeById = new Map(tasks.map(t => [t.id, t.task_code]))
   const taskRows = tasks.slice(0, 200).map(t => {
     const parentCode = t.parent_id ? (codeById.get(t.parent_id) ?? '') : ''
-    const pct = summaries.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode)
+    const pct = summaries.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, projectSettings)
     const baseline = baselineById.get(t.id)
     const variance = baseline ? taskScheduleVariance(t, baseline) : null
     const curEnd = t.end_date ?? ''
@@ -230,7 +230,7 @@ export function buildSystemPrompt(
     const delayFlag = delta == null ? (planBaseline ? '基线无此完成日期' : '未设基线')
       : delta > 0 ? `延期${fmtDur(delta, true)}` : delta < 0 ? `提前${fmtDur(delta, true)}` : '无偏差'
     const delayReason = computeTaskStatus(t, statusDate ? new Date(statusDate) : null,
-      { allTasks: tasks, deps: dependencies, planBaseline, isMinute, progressMode, summaryProgress: summaries }).reason
+      { allTasks: tasks, deps: dependencies, planBaseline, isMinute, progressMode, settings: projectSettings, summaryProgress: summaries }).reason
     const durDisplay = t.duration == null
       ? ''
       : (dayOnly ? `${Math.round(t.duration / 1440)}天` : `${Number((t.duration / 60).toFixed(3))}小时`)

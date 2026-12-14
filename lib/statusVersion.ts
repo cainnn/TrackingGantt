@@ -196,7 +196,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
       if (problem) throw new StatusInputError('「' + task.name + '」' + problem)
       if ((task.duration ?? 0) > 2147483647) throw new StatusInputError('「' + task.name + '」工期过长，请核实剩余时间')
     }
-    const projected = summaries.get(task.id) ?? computeTaskProgress(task, at, mode)
+    const projected = summaries.get(task.id) ?? computeTaskProgress(task, at, mode, plan.projectSettings)
     const percent = check ? check.completed ? 100 : Math.min(99, projected) : projected
     if (check || mode === 'manual') stages[task.id] = reportedStage(percent, stages[task.id])
     if (mode === 'auto' && !check && (kind === 'task' || kind === 'milestone') && task.end_date) {
@@ -211,7 +211,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
     }
     return { taskId: task.id, kind, beforeStart, beforeEnd,
       ...(driver && source.stages[task.id] && source.stages[task.id] !== stage && { previousStage: source.stages[task.id] }),
-      beforePercent: beforeSummaries.get(task.id) ?? computeTaskProgress(before, at, mode),
+      beforePercent: beforeSummaries.get(task.id) ?? computeTaskProgress(before, at, mode, plan.projectSettings),
       assignees: source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : []), percent, stage, check, moved, ...(driver && { driver }) }
   })
   return { tasks, records, stages, warnings, summary: {

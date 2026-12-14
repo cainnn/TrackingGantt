@@ -946,7 +946,7 @@ export default function GanttChart({
     const sdForStatus = statusDateObj
     const byIdForStatus = new Map(tasks.map(x => [x.id, x] as const))
     const hasBaseline = !!statusBaseline
-    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, isMinute }
+    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, isMinute }
     const statusValue = (t: Task): string => {
       const st = computeTaskStatus(byIdForStatus.get(t.id) ?? t, sdForStatus, statusCtx).status
       const isNewTask = hasBaseline && !baselineTaskMap.has(t.id)
@@ -958,7 +958,7 @@ export default function GanttChart({
       const colVal = (t: Task, k: OptionalCol): string => {
         switch (k) {
           case 'assigned': return assignedLabel(t)
-          case 'pct':        return String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode))
+          case 'pct':        return String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings))
           case 'duration':   return String(t.duration ?? '')
           case 'start':      return (t.start_date ?? '').split('T')[0]
           case 'end':        return (t.end_date ?? '').split('T')[0]
@@ -990,7 +990,7 @@ export default function GanttChart({
       const getSortVal = (t: Task): number | string => {
         switch (sortCol) {
           case 'assigned': return assignedLabel(t)
-          case 'pct':        return summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode)
+          case 'pct':        return summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings)
           case 'duration':   return t.duration ?? 0
           case 'start':      return t.start_date ?? ''
           case 'end':        return t.end_date ?? ''
@@ -1034,7 +1034,7 @@ export default function GanttChart({
 
     const chartFiltered = !!(dateRange || searchQuery || activeFilterEntries.length || diffFilter?.taskCodes?.length || traceHighlight?.onlyPath)
     return { displayRows: rows, includedTaskIds, chartFiltered }
-  }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
+  }, [activeSettings, flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
 
   // Only offer creation when the result can stay visible in its group.
@@ -2597,7 +2597,7 @@ export default function GanttChart({
     const sdForStatus = statusDateObj
     const byIdForStatus = new Map(tasks.map(x => [x.id, x] as const))
     const hasBaseline = !!statusBaseline
-    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, isMinute }
+    const statusCtx = { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, isMinute }
     const statusValue = (t: Task): string => {
       const st = computeTaskStatus(byIdForStatus.get(t.id) ?? t, sdForStatus, statusCtx).status
       const isNewTask = hasBaseline && !baselineTaskMap.has(t.id)
@@ -2606,7 +2606,7 @@ export default function GanttChart({
     }
     const builder: Record<OptionalCol, (t: Task) => string> = {
       assigned: assignedLabel,
-      pct:        t => String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode)),
+      pct:        t => String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings)),
       duration:   t => t.duration != null ? String(t.duration) : '',
       start:      t => fmt(t.start_date),
       end:        t => fmt(t.end_date),
@@ -2632,7 +2632,7 @@ export default function GanttChart({
       out[k] = [...s].sort()
     })
     return out
-  }, [tasks, deps, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown,assignedLabel])
+  }, [activeSettings, tasks, deps, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown,assignedLabel])
 
   const colDisplayLabel = useCallback((k: OptionalCol, v: string): string => {
     if (v === '') return '（空）'
@@ -2916,7 +2916,7 @@ export default function GanttChart({
           case 'duration': return task.duration == null ? '' : activeSettings ? durationText(task) + durationUnit : isMinute
             ? task.duration >= 60 && task.duration % 60 === 0 ? `${task.duration / 60}小时` : `${task.duration}分钟`
             : `${Math.round(task.duration / 1440)}天`
-          case 'pct': return `${summaryProgressMap.get(id) ?? (summary ? 0 : computeTaskProgress(task, progressAt, progressMode))}%`
+          case 'pct': return `${summaryProgressMap.get(id) ?? (summary ? 0 : computeTaskProgress(task, progressAt, progressMode, activeSettings))}%`
           case 'pred': case 'succ': return summary ? '—' : (col === 'pred' ? incoming : dependencyIndex.outgoing.get(id) ?? [])
             .map(dep => flatRowIdx[col === 'pred' ? dep.from_task_id : dep.to_task_id]).filter(Boolean).join(',')
           case 'lag': return summary || !incoming.length ? '—' : String(depLagToInput(incoming[0].lag))
@@ -2928,7 +2928,7 @@ export default function GanttChart({
           case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(task, col)
           case 'status': {
             const { status } = computeTaskStatus(task, statusDateObj,
-              { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, seqMap, isMinute })
+              { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, seqMap, isMinute })
             const prefix = statusBaseline && !baselineTaskMap.has(id) ? '新任务，' : ''
             const delta = baselineTaskMap.has(id) ? taskScheduleVariance(task, baselineTaskMap.get(id)!).finish : null
             return `${prefix}${STATUS_META[status].label}${delta ? ` ${formatBaselineDuration(delta, isMinute, true)}` : ''}`
@@ -3093,7 +3093,7 @@ export default function GanttChart({
           </div>}
           <div>分配：{assignedLabel(task) || '未分配'} · {task.auto_schedule === false ? '手动排程' : '自动排程'}</div>
           <div>开始：{date(preview.start_date)}</div><div>结束：{date(preview.end_date)}</div>
-          <div>工期：{activeSettings ? durationText(preview) + durationUnit : fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, progressAt, progressMode)}%</div>
+          <div>工期：{activeSettings ? durationText(preview) + durationUnit : fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, progressAt, progressMode, activeSettings)}%</div>
           {task.constraint_type && <div>限制：{CONSTRAINT_TYPES.find(c => c.value === task.constraint_type)?.label ?? task.constraint_type} {date(task.constraint_date)}</div>}
           {task.deadline && <div>截止：{date(task.deadline)}</div>}
           {drag?.dragging && <><div className="text-blue-200">{drag.mode === 'move' ? `移动 ${fmtMinDur(delta, { signed: true, dayOnly: !subdayDrag })}` : '调整工期'} · 影响 {changed} 个任务</div>
@@ -3345,7 +3345,7 @@ export default function GanttChart({
                   {colStatusW > 0 && (() => {
                     const { status: st, reason: statusReason } = computeTaskStatus(
                       t, parseLocal(effectiveChartStatusDate),
-                      { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, progressMode, seqMap, isMinute },
+                      { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, seqMap, isMinute },
                     )
                     const meta = STATUS_META[st]
                     const delta = baselineTaskMap.has(t.id) ? taskScheduleVariance(t, baselineTaskMap.get(t.id)!).finish : null
@@ -3672,7 +3672,7 @@ export default function GanttChart({
                       <button type="button" className="text-xs text-blue-700 hover:underline" aria-label={`填报 ${t.name} 完成比例`}
                         onClick={e => { e.stopPropagation(); setEditModalTaskId(t.id) }}>{t.percent_done ?? 0}%</button> :
                     <span className="text-[11px] text-gray-600">
-                      {summaryProgressMap.get(t.id) ?? (row.hasChildren ? 0 : computeTaskProgress(t, progressAt, progressMode))}%
+                      {summaryProgressMap.get(t.id) ?? (row.hasChildren ? 0 : computeTaskProgress(t, progressAt, progressMode, activeSettings))}%
                     </span>}
                   </div>
                   )}
@@ -4350,7 +4350,7 @@ export default function GanttChart({
               )
             }
 
-            const pct   = Math.max(0, Math.min(1, (summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode)) / 100))
+            const pct   = Math.max(0, Math.min(1, (summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings)) / 100))
             const doneW = w * pct
             const timing = scheduleAnalysis?.tasks.get(t.id)
             const shadow = Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0) * pxPerMin

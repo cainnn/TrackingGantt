@@ -24,6 +24,7 @@ export function computeTaskStatus(
     seqMap?: Map<string, number>  // 左列"编号"的 DFS 序号映射，用于归因显示
     summaryProgress?: ReadonlyMap<string, number>
     progressMode?: ProgressMode
+    settings?: import('./projectSettings').ProjectSettings | null
     isMinute?: boolean  // 项目粒度，影响归因里 duration 文字单位
   },
 ): { status: AutoStatus; reason: string } {
@@ -33,7 +34,7 @@ export function computeTaskStatus(
   const variance = varianceOf(t)
   const isEndExtended = (task: Task) => (varianceOf(task)?.finish ?? 0) > 0
   const ref      = statusDate ?? new Date()
-  const timePct = ctx?.summaryProgress?.get(t.id) ?? computeTaskProgress(t, progressDate(statusDate, !dayOnly), ctx?.progressMode)
+  const timePct = ctx?.summaryProgress?.get(t.id) ?? computeTaskProgress(t, progressDate(statusDate, !dayOnly), ctx?.progressMode, ctx?.settings)
   const progressStatus: AutoStatus = timePct >= 100 ? 'completed'
     : timePct > 0 ? 'started' : 'notstarted'
   if (!ctx?.planBaseline) return { status: progressStatus, reason: '尚未设置固定基线，无法判断提前或延期' }

@@ -56,15 +56,15 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
   const [exportError,setExportError] = useState('')
   const [exporting,setExporting] = useState(false)
   const showLiveBudget = !historical && !shared && layout.columns.includes('budget')
-  const settings = project?.project_settings
+  const settings = useAppSelector(s=>s.tasks.viewSnapshot ? s.tasks.viewSnapshot.projectSettings : s.project.currentProject?.project_settings)
   const manualBudget = showLiveBudget && settings?.autoBudget === false
   const budgetPending = manualBudget && history.baseline?.projectSettings?.autoBudget !== false
   const resource = useResourceDirectory(projectId,showLiveBudget && !manualBudget,workspace.revision)
   const budgets = useMemo(() => manualBudget ? new Map(tasks.map(t => [t.id, workspace.taskMeta[t.id]?.budgetCents ?? 0]))
     : showLiveBudget && resource.data ? listBudgetCents(resource.data, tasks, settings) : null,
     [resource.data, tasks, settings, workspace.taskMeta, manualBudget, showLiveBudget])
-  const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse,progressMode),
-    [tasks,workspace.taskMeta,statusDate,progressMode,layout])
+  const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse,progressMode,settings),
+    [settings, tasks,workspace.taskMeta,statusDate,progressMode,layout])
   const attributes = useMemo(()=>listAttributeColumns(allTasks,legacyFields),[allTasks,legacyFields])
   const taskNames = useMemo(()=>new Map(allTasks.map(t=>[t.id,t.name])),[allTasks])
   const attributeChoices = Array.from(attributes.byKey.values(),({key,label})=>({key,label}))
@@ -107,9 +107,9 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
     if (key==='assigned') return listAssignees(t,workspace.taskMeta[t.id]).join('、') || '未分配'
     if (key==='start') return day(t.start_date)
     if (key==='end') return day(t.end_date)
-    if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate,progressMode)]
+    if (key==='stage') return LIST_STAGES[boardStage(t,workspace.taskMeta,statusDate,progressMode,settings)]
     if (key==='budget') return budgets ? (budgets.get(t.id)??0)/100 : '—'
-    if (key==='progress') return workspaceProgress(t,workspace.taskMeta,statusDate,progressMode)+'%'
+    if (key==='progress') return workspaceProgress(t,workspace.taskMeta,statusDate,progressMode,settings)+'%'
     const field=attributes.byKey.get(key)?.byTask.get(t.id)
     return field ? formatCustomValue(t.custom_values?.[field.id],field) : ''
   }
@@ -130,7 +130,7 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
   function cell(t:Task,key:string) {
     const canChange = !disabled && !shared && savedIds.has(t.id)
     if (key==='stage') {
-      const stage=boardStage(t,workspace.taskMeta,statusDate,progressMode)
+      const stage=boardStage(t,workspace.taskMeta,statusDate,progressMode,settings)
       const waiting = workspace.taskMeta[t.id]?.waitingFor
       return <label data-stage={waiting ? 'blocked' : stage} className={'list-stage stage-'+(waiting ? 'waiting' : stage)} title={waiting ? '等待前置「'+waiting.join('、')+'」' : progressMode==='auto' && statusDate && t.end_date ? '完成状态由状态日期决定。延期请在「状态日期版本」中填写剩余工期。' : undefined}><span aria-hidden="true">●</span>{waiting ? '等待前置' : LIST_STAGES[stage]}
         <select aria-label={t.name+'的流程状态'} disabled={!canChange||previewMode||!!waiting} value={stage}

@@ -18,19 +18,19 @@ export function listAssignees(task: Task, meta?: TaskMeta) {
 }
 
 // Each task belongs to one assignment group, including tasks shared by multiple people.
-export function groupListTasks(tasks: Task[], meta: Record<string, TaskMeta>, date: string | null, by: ListGroup | null, sort: ListSort, reverse: boolean, mode: ProgressMode = 'auto') {
+export function groupListTasks(tasks: Task[], meta: Record<string, TaskMeta>, date: string | null, by: ListGroup | null, sort: ListSort, reverse: boolean, mode: ProgressMode = 'auto', settings?: import('./projectSettings').ProjectSettings | null) {
   const groups = new Map<string, { key: string; label: string; tasks: Task[] }>()
   const sorted = [...tasks].sort((a,b) => {
     let order = a.order_index - b.order_index
     if (sort === 'name') order = a.name.localeCompare(b.name,'zh-CN')
     if (sort === 'end') order = (a.end_date || '9999').localeCompare(b.end_date || '9999')
-    if (sort === 'progress') order = workspaceProgress(b,meta,date,mode) - workspaceProgress(a,meta,date,mode)
+    if (sort === 'progress') order = workspaceProgress(b,meta,date,mode,settings) - workspaceProgress(a,meta,date,mode,settings)
     return reverse ? -order : order
   })
   for (const task of sorted) {
     let key = 'all', label = '所有任务'
     if (by === 'stage') {
-      const stage = boardStage(task,meta,date,mode)
+      const stage = boardStage(task,meta,date,mode,settings)
       key = stage
       label = LIST_STAGES[stage]
     } else if (by === 'assigned') {
