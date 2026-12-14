@@ -472,7 +472,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           title={user.role === 'administrator' && projectRole === '项目所有者' ? '项目所有者 · 超级管理员' : projectRole}>{projectRole}</span>}
         <div className="project-heading-actions">
           <div className="project-history-slot" ref={setHistoryHost} />
-          {currentProject?.id === projectId && <ProjectActions projectId={projectId} projectName={currentProject.name}
+          {currentProject?.id === projectId && <ProjectActions workspaceReady={workspace.ready && !workspace.loading && !workspace.saving} projectId={projectId} projectName={currentProject.name}
             hourly={isMinute} modeSwitch={modeSwitch} healthSelect={healthSelect} progress={projectProgressPct}
             readOnly={isViewOnly} shared={shared} onPeople={openPeople} onFullscreen={toggleFullscreen}
             onProjects={() => { if (confirmLeave()) router.push('/dashboard') }} />}

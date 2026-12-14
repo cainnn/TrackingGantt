@@ -361,19 +361,19 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .project-shell .project-view-nav > button { padding:2px 0 3px; font-size:14px; font-weight:550; color:#73797e; }
 .project-shell .project-view-nav > button:hover { color:#1262bb; }
 .project-shell .project-view-nav > button[aria-current=page] { color:#1262bb; font-weight:650; }
-.project-settings-dialog, .gantt-export-dialog {
+.gantt-export-dialog {
   width:min(390px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; margin:auto;
   padding:18px 20px; border:1px solid var(--workspace-border); border-radius:12px; box-shadow:0 16px 60px #1729412e;
   background:#fff; color:#253444; font-size:13px;
 }
-:is(.project-settings-dialog,.gantt-export-dialog)::backdrop { background:#1a2a3f35; }
-:is(.project-settings-dialog,.gantt-export-dialog) header, .project-setting, .project-people-action {
+.gantt-export-dialog::backdrop { background:#1a2a3f35; }
+.gantt-export-dialog header, .project-setting, .project-people-action {
   display:flex; gap:8px; align-items:center; justify-content:space-between;
 }
-:is(.project-settings-dialog,.gantt-export-dialog) header { font-weight:600; font-size:16px; }
-:is(.project-settings-dialog,.gantt-export-dialog) header button { padding:6px; }
-:is(.project-settings-dialog,.gantt-export-dialog) h3 { margin:14px 0 2px; overflow-wrap:anywhere; font-weight:600; }
-:is(.project-settings-dialog,.gantt-export-dialog) p { font-size:12px; color:#63707b; }
+.gantt-export-dialog header { font-weight:600; font-size:16px; }
+.gantt-export-dialog header button { padding:6px; }
+.gantt-export-dialog h3 { margin:14px 0 2px; overflow-wrap:anywhere; font-weight:600; }
+.gantt-export-dialog p { font-size:12px; color:#63707b; }
 .project-setting, .project-people-action { margin-top:14px; padding-top:14px; border-top:1px solid #e5e8eb; padding-bottom:4px; }
 .project-setting .progress-mode-control { width:100%; justify-content:space-between; flex-wrap:wrap; font-size:13px; color:inherit; }
 .project-setting .progress-mode-caption, .project-setting .progress-mode-suffix { display:inline; }
