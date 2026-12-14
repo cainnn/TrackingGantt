@@ -1,5 +1,6 @@
 import { normalizeWorkspaceFilters, type WorkspaceFilters } from './workspaceFilters'
 import { normalizeTaskDateFilter, type TaskDateFilter } from './taskDateFilter'
+import { normalizeGanttView, type GanttViewOptions } from './ganttView'
 
 // This schema deliberately contains only presentation preferences, never tasks,
 // dependency records, project lines, drafts or undo history.
@@ -25,6 +26,7 @@ export interface SavedGanttView {
   columnLayoutVersion?: 1
   columns: string[]
   indicators: { deadlineDate: boolean; constraintDate: boolean }
+  appearance?: GanttViewOptions
   colW: number
   critical: boolean
   chart: ChartViewState
@@ -55,6 +57,8 @@ export function normalizeSavedView(value: unknown): SavedGanttView | null {
     || !record(value.indicators) || typeof value.indicators.deadlineDate !== 'boolean' || typeof value.indicators.constraintDate !== 'boolean'
     || !record(value.chart)) return null
   const chart = value.chart
+  const appearance = normalizeGanttView(value.appearance)
+  if (value.appearance !== undefined && !appearance) return null
   const dateFilter = normalizeTaskDateFilter(value.dateFilter)
   if (dateFilter === undefined) return null
   const workspaceFilters = value.workspaceFilters === undefined ? undefined : normalizeWorkspaceFilters(value.workspaceFilters)
@@ -70,6 +74,7 @@ export function normalizeSavedView(value: unknown): SavedGanttView | null {
   return {
     id: value.id, name: value.name.trim(), search: value.search, columns: [...new Set(value.columns)],
     ...(value.columnLayoutVersion === 1 ? { columnLayoutVersion: 1 } : {}),
+    ...(appearance ? { appearance } : {}),
     ...(value.dateFilter !== undefined ? { dateFilter } : {}),
     ...(workspaceFilters ? { workspaceFilters } : {}),
     indicators: { deadlineDate: value.indicators.deadlineDate, constraintDate: value.indicators.constraintDate },

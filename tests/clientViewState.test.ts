@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { normalizeProjectViewPreferences, normalizeSavedView, readSavedViews, type SavedGanttView } from '../lib/clientViewState'
+import { DEFAULT_GANTT_VIEW, GRID_SKINS, NAME_PLACEMENTS, VIEW_MODES, ganttRowSize, normalizeGanttView, readQuickView } from '../lib/ganttView'
 
 function view(): SavedGanttView {
   return {
@@ -13,6 +14,43 @@ function view(): SavedGanttView {
     },
   }
 }
+
+test('Gantt appearance roundtrips independently from the saved plan, including all menu choices', () => {
+  for (const skin of GRID_SKINS) for (const mode of VIEW_MODES) for (const taskName of NAME_PLACEMENTS) {
+    const appearance = { taskName, mode, skin, today: false, daysOff: false, weekdays: false,
+      avatars: true, advanced: false, strikeCompleted: true, fadeCompleted: true }
+    const saved = { ...view(), appearance }
+    const payload = { ...saved, appearance: { ...appearance, projectSettings: { autoSchedule: false }, draft: ['no'] } }
+    assert.deepEqual(normalizeSavedView(payload), saved)
+    const prefs = { revision: 33, currentView: saved, views: [saved] }
+    assert.deepEqual(normalizeProjectViewPreferences(JSON.parse(JSON.stringify(prefs))), prefs)
+  }
+  assert.deepEqual(normalizeSavedView(view()), view())
+})
+
+test('appearance validation rejects unrecognized values and never reuses stale quick changes', () => {
+  const pref = { revision: 4, appearance: DEFAULT_GANTT_VIEW }
+  assert.deepEqual(readQuickView(JSON.stringify(pref), 4), DEFAULT_GANTT_VIEW)
+  assert.equal(readQuickView(JSON.stringify(pref), 5), null)
+  for (const raw of ['invalid', null, '[]', '{"revision":4}']) assert.equal(readQuickView(raw, 4), null)
+  for (const appearance of [null, [], {}, ...Object.keys(DEFAULT_GANTT_VIEW).map(k => ({ ...DEFAULT_GANTT_VIEW, [k]: 'false' }))]) {
+    assert.equal(normalizeSavedView({ ...view(), appearance }), null)
+    assert.equal(normalizeGanttView(appearance), null)
+  }
+})
+
+test('row mode follows pointer size only in auto mode and keeps bars centered on whole pixels', () => {
+  assert.equal(ganttRowSize('auto', false).row, 32)
+  assert.equal(ganttRowSize('auto', true).row, 44)
+  for (const coarse of [false, true]) {
+    assert.equal(ganttRowSize('compact', coarse).row, 26)
+    assert.equal(ganttRowSize('touch', coarse).row, 44)
+    for (const mode of VIEW_MODES) {
+      const { row, bar } = ganttRowSize(mode, coarse)
+      assert.ok(row - bar >= 8 && (row - bar) % 2 === 0)
+    }
+  }
+})
 
 test('layout roundtrip retains hidden columns, order, filters, dimensions, collapse state and minute viewport', () => {
   for (const columns of [[], ['end', 'assignee', 'start']]) {
