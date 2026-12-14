@@ -1392,6 +1392,21 @@ export default function GanttToolbar({
       <span>显示全部</span>
     </button>
   )
+  const timelineZoom = (
+    <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
+      <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
+        onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
+      <span className="timeline-slider">
+        <span className="timeline-stops" aria-hidden="true">{TIMELINE_ZOOM.map(width => <i key={width} />)}</span>
+        <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
+          value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
+          onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
+      </span>
+      <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={colW >= TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1]}
+        onClick={() => onZoomChange(TIMELINE_ZOOM.find(width => width > colW) ?? TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1])}><IcoZoomIn /></button>
+      <span className="timeline-scale">{timelineScale(colW)}</span>
+    </div>
+  )
   const aiButton = onToggleAI && (
     <LabelIc
       icon={
@@ -1451,21 +1466,7 @@ export default function GanttToolbar({
           {filterControls ?? <TaskDateFilterControls value={dateFilter} today={today} onChange={onDateFilterChange} />}
 
           {sep}
-          <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
-            <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
-              onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
-            <span className="timeline-slider">
-              <span className="timeline-stops" aria-hidden="true">{TIMELINE_ZOOM.map(width => <i key={width} />)}</span>
-              <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
-                value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
-                onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
-            </span>
-            <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={colW >= TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1]}
-              onClick={() => onZoomChange(TIMELINE_ZOOM.find(width => width > colW) ?? TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1])}><IcoZoomIn /></button>
-            <span className="timeline-scale">{timelineScale(colW)}</span>
-          </div>
-          {!compact && fitAll}
-          {sep}
+          {compact && <>{timelineZoom}{sep}</>}
           <GanttDisplaySettings
             indicators={indicators} onIndicatorsChange={onIndicatorsChange}
             viewControls={viewControls} />
@@ -1517,6 +1518,7 @@ export default function GanttToolbar({
             {history.uncertain && <span className="text-xs text-amber-700">上次保存结果待核对，请重试保存或放弃全部更改</span>}
           </ToolbarMoreTools>
           {sep}
+          {!compact && <>{fitAll}{timelineZoom}{sep}</>}
           {!compact && !shared && <>{exportButton}{sep}{linkButton}{sep}</>}
           <GanttViewMenu value={appearance} onChange={onAppearanceChange} canAdd={!readOnly && !viewSnapshot} />
         </div>}

@@ -49,18 +49,34 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
   const [section, setSection] = useState<Section | null>(null)
   const [narrow, setNarrow] = useState(false)
   const focusRequest = useRef<'first' | 'last' | 'sub' | Section | null>(null)
+  const hoverTimer = useRef<number | undefined>(undefined)
+
+  function cancelHover() {
+    window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = undefined
+  }
+  // Allow a diagonal mouse path into the flyout across neighboring rows.
+  function hover(key: Section | null) {
+    if (narrow) return
+    cancelHover()
+    if (!section) setSection(key)
+    else if (section !== key) hoverTimer.current = window.setTimeout(() => setSection(key), 160)
+  }
 
   function close(focus = true) {
+    cancelHover()
     setSection(null)
     setOpen(false)
     focusRequest.current = null
     if (focus) trigger.current?.focus({ preventScroll: true })
   }
   function back() {
+    cancelHover()
     focusRequest.current = section
     setSection(null)
   }
   function showSection(key: Section) {
+    cancelHover()
     if (key === section) menuItems(sub.current)[0]?.focus()
     else {
       focusRequest.current = 'sub'
@@ -98,7 +114,9 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
       focusRequest.current = null
       if (request === 'sub') {
         const choices = menuItems(sub.current)
-        ;(choices.find(item => item.getAttribute('aria-checked') === 'true') ?? choices.find(item => !item.hasAttribute('data-back')))?.focus()
+        const active = choices.find(item => item.getAttribute('aria-checked') === 'true')
+        const first = choices.find(item => !item.hasAttribute('data-back'))
+        ;(active ?? first)?.focus()
       } else if (request === 'first' || request === 'last') {
         menuItems(main.current).at(request === 'first' ? 0 : -1)?.focus()
       } else main.current?.querySelector<HTMLButtonElement>(`[data-section="${request}"]`)?.focus()
@@ -108,6 +126,7 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
     document.addEventListener('pointerdown', outside)
     document.addEventListener('focusin', outside)
     return () => {
+      cancelHover()
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
       document.removeEventListener('pointerdown', outside)
@@ -117,6 +136,7 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
 
   function keys(event: KeyboardEvent) {
     if (event.nativeEvent.isComposing) return
+    cancelHover()
     const { key } = event
     event.stopPropagation()
     if (key === 'Tab') { close(); return }
@@ -150,7 +170,7 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
   function branch(key: Section) {
     return <button type="button" role="menuitem" data-section={key} aria-haspopup="menu" tabIndex={-1}
       aria-expanded={key === section} aria-controls={key === section ? id + '-sub' : undefined}
-      onPointerEnter={e => { if (!narrow && e.pointerType === 'mouse') setSection(key) }} onClick={() => showSection(key)}>
+      onPointerEnter={e => { if (e.pointerType === 'mouse') hover(key) }} onClick={() => showSection(key)}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden><path d="M4 8l6-4.5v9Z" /></svg>
       {sections[key]}
     </button>
@@ -159,8 +179,12 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
     const disabled = key === 'advanced' && !canAdd
     return <button type="button" role="menuitemcheckbox" aria-checked={value[key]} tabIndex={-1} disabled={disabled}
       title={disabled ? '只读视图无法添加任务或里程碑' : toggles[key][1]}
-      onPointerEnter={e => { if (e.pointerType === 'mouse' && main.current?.contains(e.currentTarget)) setSection(null) }}
-      onClick={() => onChange({ ...value, [key]: !value[key] })}>
+      onPointerEnter={e => { if (e.pointerType === 'mouse' && main.current?.contains(e.currentTarget)) hover(null) }}
+      onClick={e => {
+        cancelHover()
+        if (main.current?.contains(e.currentTarget)) setSection(null)
+        onChange({ ...value, [key]: !value[key] })
+      }}>
       <Tick checked={value[key]} />{toggles[key][0]}
     </button>
   }
@@ -181,10 +205,14 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
         setOpen(true)
       }} onClick={e => {
         if (open) close()
-        else { focusRequest.current = e.detail === 0 ? 'first' : null; setOpen(true) }
+        else {
+          e.currentTarget.focus({ preventScroll: true })
+          focusRequest.current = e.detail === 0 ? 'first' : null
+          setOpen(true)
+        }
       }}>视图<WorkspaceIcon name="down" size={14} /></button>
     {open && createPortal(<div onKeyDown={keys} data-plan-busy="true">
-      <div ref={main} className="gv-menu" role="menu" aria-label="甘特图视图" id={id} aria-hidden={narrow && section ? true : undefined}>
+      <div ref={main} className="gv-menu" role="menu" aria-label="甘特图视图" id={id} inert={narrow && !!section}>
         {branch('taskName')}
         {branch('completed')}
         <div role="separator" />
@@ -198,7 +226,7 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
         {branch('mode')}
       </div>
       {section && <div ref={sub} role="menu" aria-label={sections[section]} id={id + '-sub'}
-        className="gv-menu gv-sub" data-stack={narrow || undefined}>
+        className="gv-menu gv-sub" onPointerEnter={cancelHover} data-stack={narrow || undefined}>
         {narrow && <button type="button" role="menuitem" data-back tabIndex={-1} onClick={back}>‹　返回视图</button>}
         {section === 'taskName' && NAME_PLACEMENTS.map(key => choice('taskName', key, placements[key]))}
         {section === 'completed' && <>{check('strikeCompleted')}{check('fadeCompleted')}</>}

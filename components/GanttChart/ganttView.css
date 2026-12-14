@@ -1,5 +1,8 @@
 .gantt-tool-row > button.gantt-view-trigger {
-  width:auto; height:24px; padding-inline:8px; gap:5px; color:#1b1b1b;
+  width:auto; height:24px; padding-inline:8px; gap:4px; color:#1b1b1b;
+}
+@container gantt-tools (min-width: 1211px) {
+  .gantt-tool-row > button.gantt-view-trigger { margin-right:2px; }
 }
 .gantt-tool-row > button.gantt-view-trigger[aria-expanded=true],
 .gantt-tool-row > button.gantt-view-trigger:enabled:hover {
@@ -14,7 +17,7 @@
   box-shadow:0 8px 24px #0002,0 2px 6px #00000008; border-radius:5px;
   font-size:12px; font-weight:400; overflow:auto; overscroll-behavior:contain;
 }
-.gv-menu[aria-hidden=true] { visibility:hidden; }
+.gv-menu[inert] { visibility:hidden; }
 .gv-menu > [role=separator] { margin:4px 16px; height:1px; background:#e4e4e4; }
 .gv-menu button {
   display:flex; align-items:center; gap:12px; width:100%; min-height:32px; padding:0 16px;
@@ -29,7 +32,6 @@
 }
 .gv-menu [aria-checked=true] .gv-check { background:#1764bf; border-color:#1764bf; }
 .gv-menu :disabled .gv-check { opacity:.5; }
-.gv-menu [aria-checked=false] .gv-check > svg { display:none; }
 .gv-sub:not([data-stack]) { width:168px; }
 .gv-sub [data-back] { color:#1764bf; border-bottom:1px solid #e4e4e4; margin-bottom:4px; }
 .gv-sub > [role=menuitemradio] { padding-left:22px; }
