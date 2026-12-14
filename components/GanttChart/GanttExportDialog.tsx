@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { saveAs } from 'file-saver'
 import { authFetch } from '@/lib/client/authFetch'
 import { prepareGanttExport, projectFilePayload, type GanttExportSource } from '@/lib/ganttExport'
+import { progressDate } from '@/lib/projectProgress'
 import WorkspaceIcon from '../WorkspaceIcon'
 
 const formats = {
@@ -21,7 +22,7 @@ async function download(plan: ReturnType<typeof prepareGanttExport>, format: For
   if (format === 'xlsx') {
     const { exportToExcel } = await import('@/lib/client/excelExport')
     await exportToExcel(plan.tasks, plan.dependencies, plan.name, plan.date, plan.lines, {
-      customFields: plan.fields, planBaseline: plan.baseline, progressMode: plan.mode, isMinute: plan.hourly,
+      customFields: plan.fields, planBaseline: plan.baseline, progressMode: plan.mode, isMinute: plan.hourly, summaryIds: plan.summaryIds,
     })
   } else if (format === 'mpp' || format === 'xml') {
     const result = await authFetch('/api/mpp/build?format=' + format, {
@@ -36,8 +37,8 @@ async function download(plan: ReturnType<typeof prepareGanttExport>, format: For
   } else {
     const { exportToPng, exportToPdf, exportToJpeg } = await import('@/lib/client/chartExport')
     const render = { png: exportToPng, pdf: exportToPdf, jpeg: exportToJpeg }[format]
-    await render(plan.tasks, plan.dependencies, plan.name, plan.mode === 'manual' && !plan.frozenProgress ? null : plan.date,
-      plan.lines, plan.start, plan.end)
+    const marker = plan.mode === 'manual' && !plan.frozenProgress ? null : progressDate(plan.date, plan.hourly)
+    await render(plan.tasks, plan.dependencies, plan.name, marker, plan.lines, plan.start, plan.end, plan.summaryIds)
   }
 }
 

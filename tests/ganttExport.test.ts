@@ -35,6 +35,16 @@ test('chart export respects sorting and collapsed rows, preserving full group pr
   assert.deepEqual(source, before)
 })
 
+test('folded groups keep their type and weighted progress without including their hidden tasks', () => {
+  const source = { ...fixture(), chartRows: ['group', 'handover'] }
+  const chart = prepareGanttExport(source, 'chart')
+  assert.deepEqual([...chart.summaryIds], ['group'])
+  assert.deepEqual(chart.tasks.map(t => [t.id, t.percent_done]), [['group',50],['handover',20]])
+  assert.deepEqual(chart.dependencies, [])
+  source.chartRows = ['first']
+  assert.equal(prepareGanttExport(source, 'chart').summaryIds.size, 0)
+})
+
 test('export distinguishes day and hour cutoffs and respects frozen version percentages', () => {
   const source = { ...fixture(), mode: 'auto' as const }
   assert.equal(prepareGanttExport(source, 'chart').tasks[0].percent_done, 50)

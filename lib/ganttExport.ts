@@ -31,6 +31,9 @@ export function prepareGanttExport(source: GanttExportSource, scope: 'all' | 'ch
   const ids = scope === 'chart' ? new Set(source.chartRows.filter(id => byId.has(id))) : new Set(byId.keys())
   if (!ids.size) throw new Error(scope === 'chart' ? '当前图表没有任务，请调整筛选条件或导出整个项目。' : '项目中没有可导出的任务。')
 
+  // Derive group identity before filtering so a folded group is still drawn as a summary.
+  const summaryIds = new Set<string>()
+  for (const t of live) if (t.parent_id && ids.has(t.parent_id)) summaryIds.add(t.parent_id)
   const tasks = Array.from(ids, (id, index) => {
     const task = byId.get(id)!
     return {
@@ -41,7 +44,7 @@ export function prepareGanttExport(source: GanttExportSource, scope: 'all' | 'ch
     }
   })
   const dependencies = source.dependencies.filter(d => ids.has(d.from_task_id) && ids.has(d.to_task_id))
-  return { ...source, tasks, dependencies }
+  return { ...source, tasks, dependencies, summaryIds }
 }
 
 /** Project files use task codes instead of the database IDs in the editor. */

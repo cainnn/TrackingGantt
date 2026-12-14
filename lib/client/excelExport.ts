@@ -312,6 +312,7 @@ export async function buildExcelFile(
     progressMode?: import('../../types').ProgressMode
     isMinute?: boolean
     customFields?: TaskCustomField[]
+    summaryIds?: ReadonlySet<string>
   },
 ) {
   const isMinute = options?.isMinute === true
@@ -326,7 +327,7 @@ export async function buildExcelFile(
   const parentCodeMap = new Map<string, string>()
   tasksWithBaseline.forEach(t => { if (t.parent_id) parentCodeMap.set(t.id, codeMap.get(t.parent_id) ?? '') })
 
-  const summaryIds = new Set<string>()
+  const summaryIds = new Set(options?.summaryIds)
   tasksWithBaseline.forEach(t => { if (t.parent_id) summaryIds.add(t.parent_id) })
 
   const taskMap = new Map<string, Task>()
