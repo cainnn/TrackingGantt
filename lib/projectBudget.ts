@@ -19,6 +19,12 @@ export function resourceQuantity(resource: VirtualResource, quantity: number, ta
     ? capacityInSpan(task, settings, { name: resource.name, hoursPerDay: resource.capacity, workdays: resource.workdays }) : quantity
 }
 
+/** All automatic budget views round each resource assignment to cents. */
+export function resourceBudget(resource: VirtualResource, amount: number, task?: Task, settings?: ProjectSettings | null) {
+  const quantity = resourceQuantity(resource, amount, task, settings)
+  return { quantity, cents: Math.round(100 * resourceCost(resource.kind, resource.rate, quantity)) }
+}
+
 /** Automatic costs are computed, never copied over the user's manual amounts. */
 export function projectBudget(tasks: Task[], meta: Record<string, TaskMeta>, settings: ProjectSettings | null | undefined,
   allocations: VirtualAllocation[]) {
@@ -28,8 +34,8 @@ export function projectBudget(tasks: Task[], meta: Record<string, TaskMeta>, set
   if (manual) for (const id of byId.keys()) costs[id] = meta[id]?.budgetCents ?? 0
   for (const a of allocations) {
     if (!a.task_id || !byId.has(a.task_id)) continue
-    const quantity = resourceQuantity(a, a.quantity, byId.get(a.task_id), settings)
-    if (!manual) costs[a.task_id] = (costs[a.task_id] ?? 0) + Math.round(100 * resourceCost(a.kind, a.rate, quantity))
+    const { quantity, cents } = resourceBudget(a, a.quantity, byId.get(a.task_id), settings)
+    if (!manual) costs[a.task_id] = (costs[a.task_id] ?? 0) + cents
     if (a.kind === 'labor') labor[a.task_id] = (labor[a.task_id] ?? 0) + quantity
   }
   return { costs, labor }

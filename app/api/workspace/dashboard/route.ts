@@ -12,8 +12,9 @@ export function GET(req:NextRequest) {
     const allocations = await virtualAllocations(db,[project])
     const { rows: [state] } = await db.query(`SELECT p.project_settings,w.task_meta FROM projects p
       LEFT JOIN project_workspace w ON p.id=w.project_id WHERE p.id=$1`, [project])
-    const { rows: tasks } = await db.query(`SELECT id,start_date,end_date,is_milestone FROM tasks
-      WHERE project_id=$1 AND NOT is_deleted`,[project])
+    const { rows: tasks } = await db.query(`SELECT t.id,t.start_date,t.end_date,t.is_milestone FROM tasks t
+      WHERE t.project_id=$1 AND NOT t.is_deleted AND NOT EXISTS (
+        SELECT 1 FROM tasks c WHERE c.parent_id=t.id AND NOT c.is_deleted)`,[project])
     const { costs, labor } = projectBudget(tasks, state.task_meta ?? {}, state.project_settings, allocations)
     const allTime=user.role==='administrator'
     const logged=await db.query<{task_id:string|null;minutes:number}>(`SELECT task_id,SUM(minutes)::float8 AS minutes FROM workspace_entries

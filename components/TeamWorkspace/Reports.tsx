@@ -1,11 +1,13 @@
 'use client'
 import {useState} from 'react'
 import {exportWorkspaceTable} from '@/lib/client/exportWorkspaceTable'
-import {resourceCost,RESOURCE_KINDS,type VirtualAllocation} from '@/lib/teamWorkspace'
+import type {TaskMeta} from '@/lib/projectWorkspace'
+import {resourceBudget} from '@/lib/projectBudget'
+import {RESOURCE_KINDS,type VirtualAllocation} from '@/lib/teamWorkspace'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 import type {Project,Task} from '@/types'
 export type TimeRecord={project_id:string; task_name:string|null; username:string|null; entry_date:string; minutes:number; note:string}
-export default function Reports({logs,allocations,projects,tasks}:{logs:TimeRecord[];allocations:VirtualAllocation[];projects:Pick<Project,'id'|'name'>[];tasks:Task[]}){
+export default function Reports({logs,allocations,projects,tasks}:{logs:TimeRecord[];allocations:VirtualAllocation[];projects:(Pick<Project,'id'|'name'|'project_settings'> & {task_meta:Record<string,TaskMeta>|null})[];tasks:Task[]}){
   const [kind,setKind]=useState('time'),[search,setSearch]=useState(''),[from,setFrom]=useState(()=>getTodayYmd().slice(0,7)+'-01'),[to,setTo]=useState(getTodayYmd)
   const [group,setGroup]=useState('person'),[page,setPage]=useState(0)
   const names=new Map(projects.map(p=>[p.id,p.name])),taskMap=new Map(tasks.map(t=>[t.id,t]))
@@ -23,9 +25,27 @@ export default function Reports({logs,allocations,projects,tasks}:{logs:TimeReco
       rows=[...groups].sort(([a],[b])=>a.localeCompare(b,'zh-CN')).map(([k,v])=>[k,v.count,+(v.minutes/60).toFixed(2)])
     }
   }else{
-    rows=allocations.flatMap(a=>{const task=taskMap.get(a.task_id||'');if(!task||!match([names.get(a.project_id),task.name,a.name].join(' ')))return []
-      const cost=resourceCost(a.kind,a.rate,a.quantity);total+=cost
-      return [[names.get(a.project_id)||'',task.name,a.name,RESOURCE_KINDS[a.kind],a.quantity,cost]]})
+    const byProject=new Map(projects.map(p=>[p.id,p]))
+    let cents=0
+    rows=[]
+    for(const a of allocations){
+      const project=byProject.get(a.project_id),task=taskMap.get(a.task_id||'')
+      if(!project || project.project_settings?.autoBudget===false || !task || task.project_id!==project.id ||
+        !match([project.name,task.name,a.name,RESOURCE_KINDS[a.kind]].join(' ')))continue
+      const item=resourceBudget(a,a.quantity,task,project.project_settings)
+      cents+=item.cents
+      rows.push([project.name,task.name,a.name,RESOURCE_KINDS[a.kind],item.quantity,item.cents/100])
+    }
+    // Include an entered zero and tasks without resources. Count a manual budget once.
+    for(const task of tasks){
+      const project=byProject.get(task.project_id)
+      if(project?.project_settings?.autoBudget!==false)continue
+      const amount=project.task_meta?.[task.id]?.budgetCents
+      if(amount==null || !match([project.name,task.name,'手动预算'].join(' ')))continue
+      cents+=amount
+      rows.push([project.name,task.name,'—','手动预算','—',amount/100])
+    }
+    total=cents/100
   }
   const current=Math.min(page,Math.max(0,Math.ceil(rows.length/100)-1))
   return <section className="report-details"><nav className="portfolio-tabs">{[['time','人员工时'],['budget','预算分析']].map(([k,v])=><button key={k} aria-current={kind===k?'page':undefined} onClick={()=>{setKind(k);setPage(0)}}>{v}</button>)}</nav>
@@ -34,7 +54,7 @@ export default function Reports({logs,allocations,projects,tasks}:{logs:TimeReco
       <select aria-label="工时报告格式" value={group} onChange={e=>setGroup(e.target.value)}><option value="person">按人员汇总</option><option value="detail">工时明细</option></select></>}
       <button disabled={!rows.length} onClick={()=>void exportWorkspaceTable(time?'人员工时':'预算分析',columns,rows)}>导出 Excel</button><strong>合计 {+total.toFixed(2)} {time?'小时':'元'}</strong></div>
     <table className="workspace-table"><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{rows.slice(current*100,current*100+100).map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table>
-    {!rows.length&&<p className="workspace-empty">当前条件下没有{time?'工时记录':'资源预算'}</p>}
+    {!rows.length&&<p className="workspace-empty">当前条件下没有{time?'工时记录':'预算记录'}</p>}
     {rows.length>100&&<div className="resource-tools"><button disabled={!current} onClick={()=>setPage(current-1)}>上一页</button><button disabled={(current+1)*100>=rows.length} onClick={()=>setPage(current+1)}>下一页</button></div>}
   </section>
 }

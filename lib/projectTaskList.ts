@@ -1,8 +1,8 @@
 import type { ProgressMode, Task, TaskCustomField } from '../types'
 import { CUSTOM_FIELD_TYPES, taskCustomFields } from './taskCustomFields'
 import { assignedNames, boardStage, workspaceProgress, BOARD_STAGES, type TaskMeta } from './projectWorkspace'
-import { resourceQuantity } from './projectBudget'
-import { resourceCost, type ResourceDirectory } from './teamWorkspace'
+import { resourceBudget } from './projectBudget'
+import type { ResourceDirectory } from './teamWorkspace'
 
 export const LIST_STAGES = { ...BOARD_STAGES, open: '打开' }
 export const LIST_COLUMNS = [
@@ -56,8 +56,7 @@ export function listBudgetCents(directory: ResourceDirectory, tasks: Task[] = []
   for (const assignment of directory.assignments) {
     const resource = resources.get(assignment.resource_id)
     if (!resource) continue
-    const quantity = resourceQuantity(resource, assignment.quantity, taskById.get(assignment.task_id), settings)
-    const cents = Math.round(100 * resourceCost(resource.kind,resource.rate,quantity))
+    const { cents } = resourceBudget(resource, assignment.quantity, taskById.get(assignment.task_id), settings)
     costs.set(assignment.task_id, (costs.get(assignment.task_id) ?? 0) + cents)
   }
   return costs
