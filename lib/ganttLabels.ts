@@ -1,5 +1,21 @@
 type Viewport = { left: number; width: number }
 
+/** Keep the two badges separate without moving either line or its hit target. */
+export function dateBadges(status: number | undefined, today: number | undefined, viewport: Viewport) {
+  const right = viewport.left + viewport.width
+  const fitBadge = (x: number | undefined, width: number) => {
+    if (x == null || x < viewport.left || x > right) return x
+    return x + width > right ? Math.max(viewport.left, x - width) : x
+  }
+  const a = fitBadge(status, 66), b = fitBadge(today, 42)
+  if (status == null || today == null || a == null || b == null ||
+    Math.min(status, today) < viewport.left || Math.max(status, today) > right ||
+    b + 44 <= a || a + 68 <= b) return { status: a, today: b }
+  // Prefer the side of the earlier date. Keep a small gap even on the same day.
+  const first = Math.max(viewport.left, Math.min(right - 110, status < today ? status - 66 : today - 42))
+  return status < today ? { status: first, today: first + 68 } : { status: first + 44, today: first }
+}
+
 // Estimate the width of a 12px label without forcing DOM measurements during a drag.
 // Use a full em for CJK and a conservative width for latin letters and digits.
 function advance(char: string) {

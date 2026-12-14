@@ -1,8 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { customBarInk, layoutTaskLabel } from '../lib/ganttLabels'
+import { customBarInk, layoutTaskLabel, dateBadges } from '../lib/ganttLabels'
 
 const view = { left: 300, width: 400 }
+test('today and the editable cutoff have distinct badges even on the same day at a screen edge', () => {
+  for (const [a, b] of [[300, 300], [390, 379], [619, 691], [688, 699], [699, 699]]) {
+    const { status, today } = dateBadges(a, b, view)
+    assert.ok(status != null && today != null && status >= 300 && today >= 300)
+    assert.ok(status + 66 <= 700 && today + 42 <= 700)
+    assert.ok(status + 66 < today || today + 42 < status)
+  }
+  assert.deepEqual(dateBadges(undefined, 690, view), { status: undefined, today: 648 })
+  assert.deepEqual(dateBadges(600, undefined, view), { status: 600, today: undefined })
+})
 test('timeline labels follow the visible portion of long tasks and groups', () => {
   assert.equal(layoutTaskLabel('不可见', 30, 200, view), null)
   assert.equal(layoutTaskLabel('不可见', 700, 100, view), null)

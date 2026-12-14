@@ -37,6 +37,27 @@
 .gv-sub [role=menuitemradio][aria-checked=true]:focus-visible { outline-color:white; outline-offset:-4px; }
 .gv-skins { display:flex; justify-content:space-evenly; padding-inline:6px; }
 .gv-skins button { width:34px; padding:0; justify-content:center; border-radius:4px; }
+
+/* Only change the table dividers. The widths, chart dates and header hit areas stay fixed. */
+.gantt-schedule:is([data-skin=none],[data-skin=horizontal]) [data-task-row] > * {
+  border-right-color:transparent;
+}
+.gantt-schedule:is([data-skin=none],[data-skin=vertical]) :is([data-task-row],.group-add-row) {
+  border-bottom-color:transparent;
+}
+.gantt-schedule[data-fade] [data-completed] [data-task-cell]:not(:has(input,textarea,select)),
+.gantt-schedule[data-fade] [data-completed] [data-task-cell] > span.truncate { color:#84909e; }
+.gantt-schedule[data-fade] [data-completed] [data-task-cell]:not([data-col=name],:focus-within,:has(input,textarea,select)) {
+  filter:grayscale(1);
+}
+.gantt-schedule[data-strike] [data-completed] [data-col=name] > span.truncate {
+  text-decoration-line:line-through; text-decoration-thickness:1px;
+}
+.gantt-schedule[data-row-height="26"] .group-add-row :is(input,button) { height:22px; }
+.gantt-schedule[data-row-height="44"] .group-add-row :is(input,button) { height:36px; }
+.gantt-schedule[data-row-height="44"] .group-add-row button { padding-inline:7px; }
+.gantt-schedule[data-row-height="44"] .task-row-menu-trigger { min-height:34px; }
+.gantt-schedule[data-row-height="44"] .task-branch-toggle { min-height:32px; }
 @media (pointer:coarse) {
   .gv-menu button { min-height:42px; font-size:14px; }
   .gv-skins button { width:38px; }

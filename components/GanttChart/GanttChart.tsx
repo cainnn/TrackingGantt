@@ -1,7 +1,8 @@
 'use client'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
-import { layoutTaskLabel, customBarInk } from '@/lib/ganttLabels'
+import { layoutTaskLabel, customBarInk, dateBadges } from '@/lib/ganttLabels'
+import { DEFAULT_GANTT_VIEW, ganttRowSize, type GanttViewOptions } from '@/lib/ganttView'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { DURATION_STEPS } from '@/lib/projectSettings'
@@ -61,15 +62,23 @@ import { ganttDropTarget, ganttRowLayout, nextChildOrder } from '@/lib/ganttGrou
 import GroupAddRow, { type GroupEditor } from './GroupAddRow'
 
 // ─── Layout constants ──────────────────────────────────────────────────────
-const ROW_H    = 32
 const DEF_COLW = 28
 const HDR_H1   = 24
-const HDR_H2   = 20
-const HDR_H    = HDR_H1 + HDR_H2
 const MARKER_H = 20
-const BAR_H    = 22
-const BAR_TOP  = (ROW_H - BAR_H) / 2
 const MINUTE_TIMELINE_DAYS = 7
+const WEEKDAY_CN = '日一二三四五六'
+
+function useRowSize(mode: GanttViewOptions['mode']) {
+  const [coarse, setCoarse] = useState(false)
+  React.useLayoutEffect(() => {
+    const pointer = window.matchMedia('(pointer: coarse)')
+    const update = () => setCoarse(pointer.matches)
+    update()
+    pointer.addEventListener('change', update)
+    return () => pointer.removeEventListener('change', update)
+  }, [])
+  return ganttRowSize(mode, coarse)
+}
 
 // ─── Left-panel columns ────────────────────────────────────────────────────
 const COL_NUM    =  52
@@ -239,7 +248,7 @@ interface Props {
   visibleCols?: OptionalCol[]
   onVisibleColsChange?: (cols: OptionalCol[]) => void
   indicators?: IndicatorsConfig
-  appearance?: import('@/lib/ganttView').GanttViewOptions
+  appearance?: GanttViewOptions
   today?: string
   readOnly?: boolean
   showComparison?: boolean
@@ -270,6 +279,7 @@ export default function GanttChart({
   visibleCols = DEFAULT_VISIBLE_COLS,
   onVisibleColsChange,
   indicators = DEFAULT_INDICATORS,
+  appearance = DEFAULT_GANTT_VIEW, today,
   readOnly = false,
   showComparison = true,
   onStatusDatePreviewChange,
@@ -374,6 +384,10 @@ export default function GanttChart({
   const baselineTaskMap = useMemo(() => new Map(statusBaseline?.tasks.map(t => [t.id, t]) ?? []), [statusBaseline])
 
   const colW = colWProp ?? DEF_COLW
+  const { row: ROW_H, bar: BAR_H } = useRowSize(appearance.mode)
+  const BAR_TOP = (ROW_H - BAR_H) / 2
+  const showWeekdays = appearance.weekdays && colW >= 14 && colW < 240
+  const HDR_H = HDR_H1 + (showWeekdays ? 32 : 20)
   const dragStep=taskDragStep(colW,isMinute)
   const subdayDrag=dragStep<1440
   const prevColWRef = useRef(colW)
@@ -1040,9 +1054,28 @@ export default function GanttChart({
 
 
   // Only offer creation when the result can stay visible in its group.
-  const showGroupActions = !readOnly && !viewSnapshot && !workspaceFiltered && !chartFiltered
+  const canAddInGroup = !readOnly && !viewSnapshot && !workspaceFiltered && !chartFiltered
+  const showGroupActions = canAddInGroup && appearance.advanced
+  const editingParent = canAddInGroup && !showGroupActions ? groupEditor?.parentId : undefined
   const { slots, taskPositions: rowIdx, addPositions } = useMemo(
-    () => ganttRowLayout(displayRows, showGroupActions), [displayRows, showGroupActions])
+    () => ganttRowLayout(displayRows, showGroupActions, editingParent), [displayRows, showGroupActions, editingParent])
+  // Re-anchor both scroll panes by task, not by the old pixel offset. A saved
+  // layout has its own scroll target and takes precedence over this adjustment.
+  const previousRows = useRef({ slots, ROW_H, advanced: appearance.advanced, viewRestore })
+  React.useLayoutEffect(() => {
+    const prev = previousRows.current
+    previousRows.current = { slots, ROW_H, advanced: appearance.advanced, viewRestore }
+    if (viewRestore !== prev.viewRestore || (prev.ROW_H === ROW_H && prev.advanced === appearance.advanced)) return
+    const first = Math.floor(viewport.top / prev.ROW_H)
+    let i = first
+    while (prev.slots[i]?.kind === 'add') i++
+    const anchor = prev.slots[i]?.row.task.id
+    if (!anchor || rowIdx[anchor] === undefined) return
+    const next = Math.max(0, (rowIdx[anchor] + viewport.top / prev.ROW_H - i) * ROW_H)
+    if (leftRef.current) leftRef.current.scrollTop = next
+    if (rightRef.current) rightRef.current.scrollTop = next
+    measureViewport()
+  }, [ROW_H, appearance.advanced, slots, rowIdx, viewport.top, viewRestore, measureViewport])
   const editorPosition = groupEditor ? addPositions.get(groupEditor.parentId) : undefined
   useEffect(() => {
     if (groupEditor && editorPosition === undefined) setGroupEditor(null)
@@ -1076,7 +1109,7 @@ export default function GanttChart({
     if (editorPosition !== undefined) pinned.push(editorPosition)
     return pinned.length ? rangeIndices(rowWindow, pinned).map(i => slots[i]) : viewportSlots
   }, [slots, viewportSlots, rowWindow.start, rowWindow.end, editId, cellEdit?.taskId, activeEditor?.taskId, editorPosition, rowIdx])
-  useEffect(() => { measureViewport() }, [slots.length, measureViewport])
+  useEffect(() => { measureViewport() }, [slots.length, ROW_H, HDR_H, measureViewport])
 
   const dependencyGeometry = useMemo(() => {
     const resolveRow = (id: string) => {
@@ -1102,11 +1135,11 @@ export default function GanttChart({
       const y1 = fi * ROW_H + ROW_H / 2, y2 = ti * ROW_H + ROW_H / 2
       return [{ dep, x1, x2, y1, y2, ...dependencyRoute(x1, y1, x2, y2, type) }]
     })
-  }, [deps, slots, includedTaskIds, rowIdx, taskById, dateToX])
+  }, [deps, slots, includedTaskIds, rowIdx, taskById, dateToX, ROW_H])
   const visibleDependencies = useMemo(() => dependencyGeometry.filter(item => item.dep.id === selectedDep || item.dep.id === depDrag?.depId || routeIntersects(item.points, {
     left: viewport.left - 160, right: viewport.left + viewport.width + 160,
     top: rowWindow.start * ROW_H, bottom: rowWindow.end * ROW_H,
-  })), [dependencyGeometry, selectedDep, depDrag?.depId, viewport.left, viewport.width, rowWindow.start, rowWindow.end])
+  })), [dependencyGeometry, selectedDep, depDrag?.depId, viewport.left, viewport.width, rowWindow.start, rowWindow.end, ROW_H])
 
   // The time axis keeps its full width; only ticks near the horizontal viewport
   // are created. This also bounds the hourly grid on long plans.
@@ -1115,10 +1148,10 @@ export default function GanttChart({
   const workWeek = activeSettings?.calendar
   // Use the civil date of the first column. Local timestamps cross DST boundaries.
   const originDay = Date.UTC(origin.getFullYear(), origin.getMonth(), origin.getDate()) / 86400000
-  const restDays = new Set(dayTicks.filter(d => workWeek
+  const restDays = new Set(appearance.daysOff ? dayTicks.filter(d => workWeek
     ? !calendarDay(workWeek, originDay + d)
-    : [0, 6].includes((origin.getDay() + d) % 7)))
-  const offHours = workWeek && isMinute && colW >= 48 ? [
+    : [0, 6].includes((origin.getDay() + d) % 7)) : [])
+  const offHours = appearance.daysOff && workWeek && isMinute && colW >= 48 ? [
     [0, workWeek.startHour], [workWeek.breakStart ?? 0, workWeek.breakEnd ?? 0], [workWeek.endHour, 24],
   ].filter(([a, b]) => b > a) : []
   const visibleMonths = (() => {
@@ -1234,7 +1267,7 @@ export default function GanttChart({
       syncTimelineScrollLeft(Math.max(0, (startX + endX) / 2 - rightRef.current.clientWidth / 2))
     }
     pendingFocusTask.current = null
-  }, [focusSignal, rowIdx, tasks, dateToX, syncTimelineScrollLeft])
+  }, [focusSignal, rowIdx, tasks, dateToX, syncTimelineScrollLeft, ROW_H])
 
   const selectionAnchor = useRef<string | null>(null)
   const selectTask = useCallback((taskId: string, e: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }, checkbox = false) => {
@@ -1440,7 +1473,7 @@ export default function GanttChart({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', cancel)
     }
-  }, [scheduleOptions, !!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll])
+  }, [scheduleOptions, !!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll, ROW_H])
 
   // ── 节流函数：限制setState频率，trailing 确保最后一帧一定生效 ──────────
   const throttleTimer = useRef<NodeJS.Timeout | null>(null)
@@ -2472,10 +2505,16 @@ export default function GanttChart({
   const totalW = Math.max(totalDays * colW, rightW + 100)
   const totalH = slots.length * ROW_H
   const plotHeight = Math.max(totalH + 8, viewport.height)
-  const statusMarker = effectiveChartStatusDate ? {
+  const statusMarker = effectiveChartStatusDate && (!todayMarker || appearance.today) ? {
     x: dateToX(new Date(effectiveChartStatusDate)),
     label: fmtStatusLineLabel(effectiveChartStatusDate, !todayMarker && isMinute),
   } : null
+  // In ordinary projects today is already the fixed anchor. In tracking
+  // projects it is an independent visual guide, never an editable cutoff.
+  const calendarToday = appearance.today && !todayMarker && !viewSnapshot && today
+    ? dateToX(new Date(today + 'T00:00:00')) : undefined
+  const badges = dateBadges(todayMarker ? undefined : statusMarker?.x, todayMarker ? statusMarker?.x : calendarToday, viewport)
+  const progressFor = (task: Task) => summaryProgressMap.get(task.id) ?? computeTaskProgress(task, progressAt, progressMode, activeSettings)
 
   // ── Dynamic panel sizing ─────────────────────────────────────────────────
   const effectivePanelW = panelCollapsed ? 0 : panelW
@@ -3057,6 +3096,8 @@ export default function GanttChart({
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div className="gantt-schedule flex flex-col h-full overflow-hidden select-none"
+         data-skin={appearance.skin} data-mode={appearance.mode} data-row-height={ROW_H}
+         data-strike={appearance.strikeCompleted || undefined} data-fade={appearance.fadeCompleted || undefined}
          data-gantt-gesture={!!(drag || connect || depDrag || rowDrag || statusDateDrag || splitterDrag || nameDrag || colResizeDrag) || undefined}
          style={{ fontSize:13,
                   cursor: (splitterDrag || nameDrag) ? 'col-resize' : undefined }}>
@@ -3220,6 +3261,7 @@ export default function GanttChart({
                     ${traceHighlight?.taskIds.has(t.id) ? t.id === traceHighlight.focusId ? 'bg-violet-100' : 'bg-violet-50' : sel ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
                   style={{ position: 'absolute', top: index * ROW_H, left: 0, right: 0, height: ROW_H, opacity: isDraggingThis ? 0.35 : 1 }}
                   data-task-row={t.id}
+                  data-completed={progressFor(t) >= 100 || undefined}
                   data-group-row={row.hasChildren || undefined}
                   aria-selected={sel}
                   data-critical={critical?.criticalTasks.has(t.id) || undefined}
@@ -3849,10 +3891,14 @@ export default function GanttChart({
                             <rect x={x} y={HDR_H1} width={colW} height={HDR_H - HDR_H1} fill="#eaf0f7" />
                           )}
                           <line x1={x} y1={HDR_H1} x2={x} y2={HDR_H} stroke="#e8edf4" />
-                          <text x={x+colW/2} y={HDR_H - 6} fontSize={colW >= 24 ? 12 : 10} textAnchor="middle"
-                                fill={rest ? '#7589a4' : '#344a65'} fontWeight={600}>
-                            {date.getDate()}
+                          <text x={x+colW/2} y={HDR_H - (showWeekdays ? 18 : 6)} fontSize={colW >= 24 ? 12 : 10} textAnchor="middle"
+                                fill={rest ? '#1865bc' : '#344a65'} fontWeight={showWeekdays ? 400 : 600}>
+                            {String(date.getDate()).padStart(2, '0')}
                           </text>
+                          {showWeekdays && <text data-weekday={fmtDate(date)} x={x+colW/2} y={HDR_H - 4}
+                            fontSize={colW >= 24 ? 11 : 10} textAnchor="middle" fill={rest ? '#1865bc' : '#6b7480'}>
+                            {colW >= 24 ? '周' : ''}{WEEKDAY_CN[date.getDay()]}
+                          </text>}
                         </g>
                       )
                     })
@@ -3862,7 +3908,6 @@ export default function GanttChart({
               <>
                 {/* ── 小时级 + 默认：顶 = 日期(周X)，二 = 小时（每天 24 格）── */}
                 {dayTicks.map(d => {
-                  const WEEKDAY_CN = ['日', '一', '二', '三', '四', '五', '六']
                   const date = addDays(origin, d)
                   const dow = date.getDay()
                   const rest = restDays.has(d)
@@ -3985,12 +4030,19 @@ export default function GanttChart({
                         fill={pl.color} fontWeight={600}>{pl.name}</text>
                 )
               }
+              if (calendarToday != null && badges.today != null) {
+                nodes.push(<g key="calendar-today" data-calendar-today="label" data-date={today}
+                  transform={`translate(${badges.today} ${HDR_H})`} pointerEvents="none">
+                  <rect width={42} height={MARKER_H} rx={4} fill="#ffe3e6" />
+                  <text x={21} y={14} textAnchor="middle" fontSize={12} fill="#b6243b">今天</text>
+                </g>)
+              }
               if (statusMarker) {
                 const { x } = statusMarker
                 const badgeWidth = todayMarker ? 42 : 66
                 const caption = todayMarker ? '今天' : '状态日期'
                 const fixedMarker = todayMarker || !!viewSnapshot?.statusReview
-                const badgeX = x + badgeWidth > Math.min(totalW, viewport.left + viewport.width) ? Math.max(0, x - badgeWidth) : x
+                const badgeX = (todayMarker ? badges.today : badges.status) ?? x
                 nodes.push(<g key="status-marker" data-status-date-handle={todayMarker ? undefined : 'label'}
                   data-today-marker={todayMarker ? 'label' : undefined} data-date={effectiveChartStatusDate}
                   transform={`translate(${x} ${HDR_H})`} style={{cursor:fixedMarker ? 'default' : 'col-resize'}}
@@ -4254,7 +4306,8 @@ export default function GanttChart({
             const y  = i*ROW_H + BAR_TOP
             const isDragging = !!previewMap[t.id]
 
-            const inactiveDim = inactiveSet.has(t.id) ? 0.35 : 1
+            const progress = progressFor(t)
+            const inactiveDim = inactiveSet.has(t.id) ? 0.35 : appearance.fadeCompleted && progress >= 100 ? 0.46 : 1
 
             // 截止日期标记：红色虚线 + 超期时标记超出段
             const deadlineStr = t.deadline ? String(t.deadline).split('T')[0] : null
@@ -4352,7 +4405,7 @@ export default function GanttChart({
               )
             }
 
-            const pct   = Math.max(0, Math.min(1, (summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings)) / 100))
+            const pct   = Math.max(0, Math.min(1, progress / 100))
             const doneW = w * pct
             const timing = scheduleAnalysis?.tasks.get(t.id)
             const shadow = Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0) * pxPerMin
@@ -4504,6 +4557,8 @@ export default function GanttChart({
             )
           })}
           {/* Status date */}
+          {calendarToday != null && <line data-calendar-today="body" x1={calendarToday} x2={calendarToday}
+            y1={0} y2={plotHeight} stroke="#e4485c" strokeWidth={1.5} strokeDasharray="5 3" pointerEvents="none" />}
           {statusMarker && (() => {
             const { x: sx, label } = statusMarker
             const badgeW = Math.max(92, label.length * 7 + 16)

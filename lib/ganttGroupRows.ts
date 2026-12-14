@@ -18,7 +18,7 @@ interface Slot<T> {
 
 /** Close each expanded branch after its last visible descendant, inside out.
  * Keep controls out of task numbering, selection, copy/paste and persistence. */
-export function ganttRowLayout<T extends GroupRow>(rows: T[], editable: boolean) {
+export function ganttRowLayout<T extends GroupRow>(rows: T[], editable: boolean, editingParent?: string) {
   const slots: Slot<T>[] = []
   const taskPositions: Record<string, number> = Object.create(null)
   const addPositions = new Map<string, number>()
@@ -35,7 +35,8 @@ export function ganttRowLayout<T extends GroupRow>(rows: T[], editable: boolean)
     closeGroups(row.level)
     taskPositions[row.task.id] = slots.length
     slots.push({ kind: 'task', row, taskIndex, index: slots.length })
-    if (editable && row.expanded && row.hasChildren && !row.task.is_milestone
+    // Keep an unfinished entry mounted when hiding the other add buttons.
+    if ((editable || row.task.id === editingParent) && row.expanded && row.hasChildren && !row.task.is_milestone
       && rows[taskIndex + 1]?.level > row.level) open.push(taskIndex)
   })
   closeGroups(0)

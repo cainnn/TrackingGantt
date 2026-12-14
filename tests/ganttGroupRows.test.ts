@@ -31,6 +31,14 @@ test('read-only, filtered, folded, empty and milestone branches have no add rows
   assert.deepEqual(ganttRowLayout([], true).slots, [])
 })
 
+test('hiding advanced buttons preserves only the active group editor until it closes', () => {
+  const { addPositions, taskPositions } = ganttRowLayout(nested, false, 'B')
+  assert.deepEqual([...addPositions], [['B', 4]])
+  assert.equal(taskPositions.C, 5)
+  assert.equal(ganttRowLayout(nested, false).taskPositions.C, 4)
+  assert.equal(ganttRowLayout(nested, false, 'C').addPositions.size, 0)
+})
+
 test('drops above and below nested add rows resolve to real siblings at the correct depth', () => {
   const { slots } = ganttRowLayout(nested, true)
   for (const [i, id, position] of [[0, 'A', 'before'], [4, 'b1', 'after'], [5, 'B', 'after'],
