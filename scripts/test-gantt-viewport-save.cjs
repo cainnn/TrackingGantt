@@ -19,11 +19,21 @@ async function button(label) {
   await page.waitForFunction(find, {}, label); const h = await page.evaluateHandle(find, label); await h.evaluate(el => el.click()); await h.dispose(); await frame();
 }
 async function fill(selector, value) { await page.$eval(selector, (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); }, value); await frame(); }
-async function scroll(index, id) { await page.$eval('[data-gantt-grid]', (el, index) => { el.scrollTop = index * 40; el.dispatchEvent(new Event('scroll')); }, index); await page.waitForSelector(cell(id)); await frame(); }
+async function scroll(index, id) {
+  await page.$eval('[data-gantt-grid]', (el, index) => {
+    const height = Number(el.closest('[data-row-height]').dataset.rowHeight)
+    el.scrollTop = index * height
+    el.dispatchEvent(new Event('scroll'))
+  }, index)
+  await page.waitForSelector(cell(id))
+  await frame()
+}
 async function open(project) {
   await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
   await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'admin'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'admin123'); await button('登录');
+  await page.waitForSelector('button[title="所有项目"]');
+  await page.click('button[title="所有项目"]');
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
   // Project preferences arrive separately and restore scroll over two frames.
   await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
@@ -42,10 +52,13 @@ async function main() {
     const first = tasks[0].id, last = tasks.at(-1).id;
     await api(`/tasks/${project.id}`, 'POST', tasks);
     await api(`/dependencies/${project.id}`, 'POST', { from_task_id: first, to_task_id: last, type: 0, lag: 0 });
-    await api(`/projects/${project.id}/view-preferences`, 'PUT', { revision: 0, views: [], currentView: { id: 'current', name: '保存验收布局', search: '', columns: ['assignee', 'start', 'end', 'pred'], colW: minute ? 1440 : 28, critical: false,
+    await api(`/projects/${project.id}/view-preferences`, 'PUT', { revision: 0, views: [], currentView: { id: 'current', name: '保存验收布局', search: '', columnLayoutVersion: 1, columns: ['assigned', 'start', 'end', 'pred'], colW: minute ? 1440 : 28, critical: false,
+      appearance: { taskName: 'inside', avatars: true, strikeCompleted: false, fadeCompleted: false, advanced: true,
+        today: true, daysOff: true, weekdays: true, skin: 'horizontal', mode: minute ? 'touch' : 'compact' },
       indicators: { deadlineDate: true, constraintDate: true }, chart: { expanded: {}, filters: {}, sortCol: null, sortDir: null, widths: {}, nameWidth: 160, panelWidth: 850, panelCollapsed: false, rightCollapsed: false,
         centerTime: new Date(`${at(0)}+08:00`).getTime(), scrollTop: 0 } } });
     const before = await api(`/tasks/${project.id}`); await open(project);
+    assert.equal(await page.$eval('[data-task-row]', el => el.offsetHeight), minute ? 44 : 26);
     assert.ok(await page.$$eval('[data-task-row]', rows => rows.length) < 60);
     // Reorder using actual viewport coordinates far below row zero, then undo.
     await scroll(200, tasks[200].id);
@@ -73,7 +86,9 @@ async function main() {
     await page.waitForFunction(() => Number(document.querySelector('[data-gantt-grid]').dataset.rowCount) === 502);
     await button('撤销'); await page.waitForFunction(() => Number(document.querySelector('[data-gantt-grid]').dataset.rowCount) === 500);
     await button('重做'); await page.waitForFunction(() => Number(document.querySelector('[data-gantt-grid]').dataset.rowCount) === 502);
-    await button('保存'); await page.waitForFunction(() => { const b = document.querySelector('[data-action=save-plan]'); return b?.disabled && b.textContent.trim() === '保存'; });
+    await button('保存');
+    await button('确认并保存');
+    await page.waitForFunction(() => { const b = document.querySelector('[data-action=save-plan]'); return b?.disabled && b.textContent.trim() === '保存'; });
     const saved = await api(`/tasks/${project.id}`);
     assert.equal(saved.tasks.length, 502); assert.equal(saved.dependencies.length, 2);
     for (const id of [first, last]) { const t = saved.tasks.find(t => t.id === id); assert.equal(t.start_date.slice(0, 16), at(1).slice(0, 16)); assert.equal(t.end_date.slice(0, 16), at(2).slice(0, 16)); }
