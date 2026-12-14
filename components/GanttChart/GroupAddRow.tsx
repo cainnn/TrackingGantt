@@ -3,10 +3,10 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import type { Task } from '@/types'
 
-export type GroupEditor = { parentId: string; milestone: boolean }
+export type GroupEditor = { parentId: string | null; milestone: boolean }
 
 interface Props {
-  parent: Task
+  parent: Task | null
   level: number
   top: number
   height: number
@@ -22,9 +22,10 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
   const [name, setName] = useState('')
   const row = useRef<HTMLDivElement>(null)
   const kind = editor?.milestone ? '里程碑' : '任务'
+  const owner = parent?.name ?? '当前项目'
   function open(milestone: boolean) {
     setName('')
-    onEdit({ parentId: parent.id, milestone })
+    onEdit({ parentId: parent?.id ?? null, milestone })
   }
   function cancel() {
     const button = editor?.milestone ? 'milestone' : 'task'
@@ -32,7 +33,7 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
     requestAnimationFrame(() => row.current?.querySelector<HTMLButtonElement>(`[data-add-kind="${button}"]`)?.focus({ preventScroll: true }))
   }
 
-  return <div ref={row} data-group-add={parent.id} role="group" aria-label={`在「${parent.name}」末尾新增`}
+  return <div ref={row} data-group-add={parent?.id ?? 'root'} role="group" aria-label={`在「${owner}」末尾新增`}
     className="group-add-row" style={{ top, height, '--child-level': level + 1 } as CSSProperties}
     onCopy={e => e.stopPropagation()} onPaste={e => e.stopPropagation()}
     onKeyDown={e => {
@@ -45,8 +46,8 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
       if (!disabled && name.trim()) onCreate(name.trim())
     }}>
       <input autoFocus autoComplete="off" maxLength={255} value={name} onChange={e => setName(e.target.value)}
-        placeholder={kind + '名称'} aria-label={`在「${parent.name}」中添加的${kind}名称`}
-        title={`添加到「${parent.name}」，回车确认，Esc 取消`} />
+        placeholder={kind + '名称'} aria-label={`在「${owner}」中添加的${kind}名称`}
+        title={`添加到「${owner}」，回车确认，Esc 取消`} />
       <button type="submit" title={`确认添加${kind}`} aria-label={`确认添加${kind}`} disabled={disabled || !name.trim()}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m2.5 8 3.5 3.5 7.5-8" /></svg>
       </button>
@@ -55,14 +56,14 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
       </button>
     </form> : <div className="group-add-actions">
       <button type="button" data-add-kind="task" disabled={disabled} onClick={() => open(false)}
-        title={`在「${parent.name}」中添加任务`}>
+        title={`在「${owner}」中添加任务`}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" /><path d="M8 4.5v7M4.5 8h7" /></svg>
         添加任务
       </button>
       <span aria-hidden="true" />
       <button type="button" data-add-kind="milestone" disabled={disabled} onClick={() => open(true)}
-        title={`在「${parent.name}」中添加里程碑`}>添加里程碑</button>
-      <small title={parent.name} data-number={sequence} data-adjacent={adjacent || undefined} aria-hidden="true">{parent.name}</small>
+        title={`在「${owner}」中添加里程碑`}>添加里程碑</button>
+      {parent && <small title={parent.name} data-number={sequence} data-adjacent={adjacent || undefined} aria-hidden="true">{parent.name}</small>}
     </div>}
   </div>
 }

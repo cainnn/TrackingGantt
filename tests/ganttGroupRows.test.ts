@@ -52,8 +52,10 @@ test('drops above and below nested add rows resolve to real siblings at the corr
 })
 
 test('appending uses the maximum live direct sibling order, including sparse imported positions', () => {
-  const child = (parent_id: string, order_index: number, is_deleted = false) => ({ parent_id, order_index, is_deleted })
-  const tasks = [child('A', 40), child('B', 90), child('A', 3), child('A', 99, true)]
+  const child = (parent_id: string | null, order_index: number, is_deleted = false) => ({ parent_id, order_index, is_deleted })
+  const tasks = [child('A', 40), child('B', 90), child('A', 3), child('A', 99, true), child(null, 6), child(null, 9, true)]
   assert.equal(nextChildOrder(tasks, 'A'), 41)
   assert.equal(nextChildOrder(tasks, 'empty'), 0)
+  assert.equal(nextChildOrder(tasks, null), 7)
+  assert.equal(nextChildOrder([], null), 0)
 })

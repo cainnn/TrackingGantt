@@ -14,7 +14,7 @@ const toggles = {
   avatars: ['图表上的头像', '在任务条旁显示负责人的姓名首字'],
   today: ['今天的标记', '显示今天的位置，保留独立的状态日期'],
   daysOff: ['图表上的休息日', '按天查看时，显示或收起项目工作周中的休息日'],
-  advanced: ['高级按钮', '在任务组末尾显示添加任务和添加里程碑'],
+  advanced: ['高级按钮', '在任务组或未分组的任务列表末尾显示添加任务和添加里程碑'],
   weekdays: ['工作日', '按天查看时，在日期下方显示星期'],
   strikeCompleted: ['删除线', '为任务表中已完成的任务加上删除线'],
   fadeCompleted: ['灰显', '淡化已完成的任务和任务条'],
@@ -114,9 +114,9 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
       focusRequest.current = null
       if (request === 'sub') {
         const choices = menuItems(sub.current)
-        const active = choices.find(item => item.getAttribute('aria-checked') === 'true')
-        const first = choices.find(item => !item.hasAttribute('data-back'))
-        ;(active ?? first)?.focus()
+        const target = choices.find(item => item.getAttribute('aria-checked') === 'true')
+          ?? choices.find(item => !item.hasAttribute('data-back'))
+        target?.focus()
       } else if (request === 'first' || request === 'last') {
         menuItems(main.current).at(request === 'first' ? 0 : -1)?.focus()
       } else main.current?.querySelector<HTMLButtonElement>(`[data-section="${request}"]`)?.focus()

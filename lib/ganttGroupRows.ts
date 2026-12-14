@@ -53,7 +53,7 @@ export function ganttDropTarget<T extends GroupRow['task']>(slots: Slot<{ task: 
   return previous ? { target: previous.row.task, position: 'after' as const } : null
 }
 
-export function nextChildOrder(tasks: Pick<Task, 'parent_id' | 'order_index' | 'is_deleted'>[], parentId: string) {
+export function nextChildOrder(tasks: Pick<Task, 'parent_id' | 'order_index' | 'is_deleted'>[], parentId: string | null) {
   return tasks.reduce((order, task) => task.parent_id === parentId && !task.is_deleted
     ? Math.max(order, task.order_index + 1) : order, 0)
 }

@@ -1059,7 +1059,10 @@ export default function GanttChart({
   // Only offer creation when the result can stay visible in its group.
   const canAddInGroup = !readOnly && !viewSnapshot && !workspaceFiltered && !chartFiltered
   const showGroupActions = canAddInGroup && appearance.advanced
-  const editingParent = canAddInGroup && !showGroupActions ? groupEditor?.parentId : undefined
+  const editingParent = canAddInGroup && !showGroupActions ? groupEditor?.parentId ?? undefined : undefined
+  // Flat and empty projects have no group footer. Keep their single shortcut
+  // outside the row index so it never becomes a selectable or draggable task.
+  const showRootActions = canAddInGroup && summarySet.size === 0 && (appearance.advanced || groupEditor?.parentId === null)
   const { slots, taskPositions: rowIdx, addPositions } = useMemo(
     () => ganttRowLayout(displayRows, showGroupActions, editingParent), [displayRows, showGroupActions, editingParent])
   // Re-anchor both scroll panes by task, not by the old pixel offset. A saved
@@ -1079,10 +1082,11 @@ export default function GanttChart({
     if (rightRef.current) rightRef.current.scrollTop = next
     measureViewport()
   }, [ROW_H, appearance.advanced, slots, rowIdx, viewport.top, viewRestore, measureViewport])
-  const editorPosition = groupEditor ? addPositions.get(groupEditor.parentId) : undefined
+  const editorPosition = groupEditor?.parentId ? addPositions.get(groupEditor.parentId) : undefined
+  const editorVisible = groupEditor?.parentId === null ? showRootActions : editorPosition !== undefined
   useEffect(() => {
-    if (groupEditor && editorPosition === undefined) setGroupEditor(null)
-  }, [groupEditor, editorPosition])
+    if (groupEditor && !editorVisible) setGroupEditor(null)
+  }, [groupEditor, editorVisible])
   const rowDropTarget = useCallback((index: number | null) => ganttDropTarget(slots, index), [slots])
   const movingRows = useMemo(() => taskMoveSelection(tasks, rowDrag?.taskIds ?? []), [tasks, rowDrag?.taskIds])
   const movingRowIds = useMemo(() => new Set(movingRows.ids), [movingRows])
@@ -1112,7 +1116,7 @@ export default function GanttChart({
     if (editorPosition !== undefined) pinned.push(editorPosition)
     return pinned.length ? rangeIndices(rowWindow, pinned).map(i => slots[i]) : viewportSlots
   }, [slots, viewportSlots, rowWindow.start, rowWindow.end, editId, cellEdit?.taskId, activeEditor?.taskId, editorPosition, rowIdx])
-  useEffect(() => { measureViewport() }, [slots.length, ROW_H, HDR_H, measureViewport])
+  useEffect(() => { measureViewport() }, [slots.length, showRootActions, ROW_H, HDR_H, measureViewport])
 
   const dependencyGeometry = useMemo(() => {
     const resolveRow = (id: string) => {
@@ -2281,13 +2285,13 @@ export default function GanttChart({
   }, [rowIdx])
 
   function createGroupChild(name: string) {
-    if (!groupEditor || draftBusy || rowDrag || editorPosition === undefined) return
+    if (!groupEditor || draftBusy || rowDrag || !editorVisible || !name.trim()) return
     const { parentId, milestone } = groupEditor
-    const parent = taskById.get(parentId)
-    if (!parent || parent.is_deleted || parent.is_milestone || !name.trim()) return
+    const parent = parentId === null ? undefined : taskById.get(parentId)
+    if (parentId !== null && (!parent || parent.is_deleted || parent.is_milestone)) return
     dispatch(labelDraftStep(milestone ? '添加里程碑' : '添加任务'))
     const child = addTask(name.trim(), parentId, nextChildOrder(tasks, parentId), {
-      start_date: parent.start_date ?? defaultStart, is_milestone: milestone,
+      start_date: parent?.start_date ?? defaultStart, is_milestone: milestone,
     })
     if (!child) return
     // A group containing only milestones can grow when its first task is added.
@@ -2297,7 +2301,7 @@ export default function GanttChart({
       ancestors.add(current.id)
       current = current.parent_id ? taskById.get(current.parent_id) : undefined
     }
-    const summaries = rollupSummaryTasks([...tasks, child]).filter(task => ancestors.has(task.id))
+    const summaries = parent ? rollupSummaryTasks([...tasks, child]).filter(task => ancestors.has(task.id)) : []
     if (summaries.length) {
       dispatch(updateTasks(summaries))
       dispatch(markDirty(summaries.map(task => task.id)))
@@ -2510,7 +2514,7 @@ export default function GanttChart({
 
   const rightW = rightRef.current?.clientWidth ?? 1200
   const totalW = Math.max(totalDays * colW, rightW + 100)
-  const totalH = slots.length * ROW_H
+  const totalH = (slots.length + Number(showRootActions)) * ROW_H
   const plotHeight = Math.max(totalH + 8, viewport.height)
   const statusMarker = effectiveChartStatusDate && (!todayMarker || appearance.today) ? {
     x: dateToX(new Date(effectiveChartStatusDate)),
@@ -3761,6 +3765,10 @@ export default function GanttChart({
               </React.Fragment>
             )
           })}
+          {showRootActions && <GroupAddRow parent={null} level={-1}
+            top={slots.length * ROW_H} height={ROW_H} sequence={0} disabled={draftBusy} adjacent={false}
+            editor={groupEditor?.parentId === null ? groupEditor : null}
+            onEdit={setGroupEditor} onCreate={createGroupChild} />}
           {rowDrag?.dragging && dropIdx !== null && (
             <div data-task-drop-indicator aria-hidden="true" className="absolute inset-x-0 z-10 pointer-events-none"
                  style={{ top: Math.max(0, dropIdx * ROW_H - 1), height: 2, background: rowDrop?.plan.invalidReason ? '#ef4444' : '#2563eb' }} />
