@@ -6,6 +6,9 @@ import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as XLSX from 'xlsx'
+import * as workCalendar from '../lib/workCalendar'
+import * as excelCustomFields from '../lib/client/excelCustomFields'
+import { projectSettings, type ProjectSettings } from '../lib/projectSettings'
 import * as clientTime from '../lib/clientTime'
 import * as taskStatus from '../lib/taskStatus'
 import * as planBaseline from '../lib/planBaseline'
@@ -23,7 +26,7 @@ function loadExporter() {
   }).outputText
   const output: { exportToExcel?: (
     tasks: Task[], deps: Dependency[], name: string, statusDate?: string | null,
-    lines?: [], options?: { isMinute?: boolean; customFields?: TaskCustomField[]; planBaseline?: PlanBaseline | null },
+    lines?: [], options?: { settings?:ProjectSettings; isMinute?: boolean; customFields?: TaskCustomField[]; planBaseline?: PlanBaseline | null },
   ) => Promise<void> } = {}
   const requireActual = createRequire(__filename)
   runInNewContext(compiled, {
@@ -32,6 +35,8 @@ function loadExporter() {
     require: (name: string) => {
       if (name === 'file-saver') return { saveAs: (blob: Blob) => saved.push(blob) }
       if (name === '../clientTime') return clientTime
+      if (name === '../workCalendar') return workCalendar
+      if (name === './excelCustomFields') return excelCustomFields
       if (name === '../taskCustomFields') return taskCustomFields
       if (name === '../taskAttributeTransfer') return taskAttributeTransfer
       if (name === '../taskStatus') return taskStatus
@@ -79,6 +84,24 @@ test('exports days by default on main and assignee sheets and imports without ch
     assert.equal(parsed.tasks[2].is_milestone, true)
   }
   assert.deepEqual(tasks.map(t => t.duration), [4320, 2880, 0])
+})
+
+test('work-week exports add numeric working duration but import the original date span without a custom attribute', async () => {
+  const { exportToExcel, saved } = loadExporter()
+  const initial = projectSettings()
+  const settings: ProjectSettings = { ...initial, calendar:{ ...initial.calendar, weekdays:[1,2,3,4,5] }, durationStep:'week' }
+  const fri = { ...task('1', 5760), start_date:'2026-12-11T00:00:00', end_date:'2026-12-15T00:00:00' }
+  await exportToExcel([fri], [], '现场施工', undefined, undefined, { settings })
+  const wb = XLSX.read(await saved[0].arrayBuffer())
+  for (const sheet of ['任务','张三']) {
+    const [row] = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheet])
+    assert.equal(row['工期(天)'],4)
+    assert.equal(row['工期(周，按工作日历)'],0.4)
+  }
+  const parsed = await parseExcelFile(new File([saved[0]], '现场施工.xlsx'))
+  assert.equal(parsed.tasks[0].duration,5760)
+  assert.equal(parsed.tasks[0].end_date?.slice(0,10),'2026-12-15')
+  assert.equal(parsed.customFields?.length ?? 0,0)
 })
 
 test('exports hourly projects with exact legacy durations and keeps subsequent day exports in days', async () => {

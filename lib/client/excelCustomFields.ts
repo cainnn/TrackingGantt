@@ -1,10 +1,13 @@
 import type { TaskCustomField } from '../../types'
 import { normalizeCustomFields } from '../taskCustomFields'
+import { DURATION_STEPS, type ProjectSettings } from '../projectSettings'
 import { uuid } from '../uuid'
 
+export const calendarDurationHeader = (unit: ProjectSettings['durationStep']) => '工期(' + DURATION_STEPS[unit] + '，按工作日历)'
 // Columns owned by the built-in task/import schema must never become attributes.
 const TASK_COLUMNS = new Set([
   '任务编码', '层级', '父任务编码', '任务名称', '责任人', '开始日期', '结束日期',
+  ...(Object.keys(DURATION_STEPS) as ProjectSettings['durationStep'][]).map(calendarDurationHeader),
   '工期', '工期(天)', '工期（天）', '工期(小时)', '工期（小时）', '工期(分钟)', '工期（分钟）', '工期单位',
   '里程碑', '自动排程', '完成度', '前置依赖', '延迟', '限制类型', '限制日期',
   '汇总', '非激活', '项目边界', '状态', '截止日期', '基线结束', '备注',

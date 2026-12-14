@@ -8,6 +8,8 @@ import { CUSTOM_FIELDS_SHEET, customFieldExportColumns } from '../taskCustomFiel
 import { computeTaskStatus, STATUS_META } from '../taskStatus'
 import { formatMinDuration, MIN_PER_DAY, toDateTimeStr } from '../clientTime'
 
+import { calendarDurationHeader } from './excelCustomFields'
+import { durationValue, isFullWeek } from '../workCalendar'
 import { baselineVariance, formatBaselineDuration } from '../planBaseline'
 
 // 单元格 datetime 显示：'YYYY-MM-DD HH:mm'，无时间则只显示日期
@@ -264,14 +266,21 @@ function populateSheet(
   settings?: import('../projectSettings').ProjectSettings | null,
 ) {
   const customColumns = customFieldExportColumns(customFields)
-  ws.columns = [...COLUMNS.map(column => column.key === 'duration'
+  // The native duration column and dependency lags share the elapsed unit.
+  // Keep it intact for round trips and add a numeric working-time column.
+  const showWork = settings && (!isFullWeek(settings.calendar) || settings.durationStep !== (isMinute ? 'hour' : 'day'))
+  const columns = COLUMNS.map(column => column.key === 'duration'
     ? { ...column, header: isMinute ? '工期(小时)' : '工期(天)' }
-    : { ...column }), ...customColumns.map(({ header, key, width }) => ({ header, key, width, style: { numFmt: '@' } }))] as ExcelJS.Column[]
+    : { ...column })
+  if (showWork) columns.splice(columns.findIndex(column => column.key === 'duration') + 1, 0,
+    { header: calendarDurationHeader(settings.durationStep), key:'calendar_duration', width:26 })
+  ws.columns = [...columns, ...customColumns.map(({ header, key, width }) => ({ header, key, width, style: { numFmt: '@' } }))] as ExcelJS.Column[]
   styleHeaderRow(ws)
 
   for (const ft of flatTasks) {
     const data = buildRowData(ft, deps, codeMap, parentCodeMap, allTasks, statusDate, planBaseline, seqMap, isMinute, progressMode, settings)
-    const row = ws.addRow({ ...data, ...Object.fromEntries(customColumns.map(c => [c.key, ft.task.custom_values?.[c.field.id] ?? ''])) })
+    const work = showWork ? durationValue(ft.task, settings) : ''
+    const row = ws.addRow({ ...data, ...(work && { calendar_duration:Number(work) }), ...Object.fromEntries(customColumns.map(c => [c.key, ft.task.custom_values?.[c.field.id] ?? ''])) })
     styleDataRow(ws, row.number, summaryIds.has(ft.task.id), ft.level)
   }
 
