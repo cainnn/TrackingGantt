@@ -71,7 +71,8 @@ function progressWeight(task: Task, settings?: ProjectSettings | null, missing =
   if (settings && !isFullWeek(settings.calendar)) return taskWorkMinutes(task, settings.calendar)
   return task.duration ?? missing
 }
-export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null): Map<string, number> {
+export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto',
+  settings?: ProjectSettings | null, waiting?: ReadonlySet<string>): Map<string, number> {
   const result = new Map<string, number>()
   const sd = progressWindow(statusDate)
   const activeTasks = tasks.filter(t => !t.is_deleted)
@@ -113,6 +114,7 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
     for (const leaf of leaves) {
       const work = progressWeight(leaf, settings, mode === 'manual' ? 0 : 1)
       totalWork += work
+      if (mode === 'auto' && waiting?.has(leaf.id)) continue
       completedWork += work * progressRatio(leaf, sd, mode, settings)
     }
 
@@ -120,6 +122,17 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
   }
 
   return result
+}
+
+/** A task waiting for a predecessor still contributes to its group's total
+ * work, but an old finish date cannot mark it as completed. Applies only
+ * to the live chart and its export, never a frozen status review. */
+export function ganttProgressOverrides(tasks: Task[], at: string | null, mode: ProgressMode,
+  settings: ProjectSettings | null | undefined, waitingIds: Iterable<string>) {
+  const waiting = mode === 'auto' ? new Set(waitingIds) : undefined
+  const progress = computeSummaryProgressMap(tasks, at, mode, settings, waiting)
+  if (waiting) for (const id of waiting) progress.set(id, 0)
+  return progress
 }
 
 /** Project cards and summaries use the same selected weight. */

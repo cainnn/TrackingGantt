@@ -53,6 +53,25 @@ test('export distinguishes day and hour cutoffs and respects frozen version perc
   assert.deepEqual(prepareGanttExport(source, 'chart').tasks.map(t => t.percent_done), [50,38,11])
 })
 
+test('an unfinished predecessor keeps an overdue leaf and its group open even if the predecessor is filtered out', () => {
+  const source = fixture()
+  source.mode = 'auto'
+  source.date = '2026-12-15T12:00:00'
+  source.tasks[3].end_date = '2026-12-17T11:00:00'
+  source.dependencies = [{ ...source.dependencies[0], from_task_id: 'handover', to_task_id: 'first', active: true }]
+  source.chartRows = ['group', 'first', 'second']
+  const percents = () => prepareGanttExport(source, 'chart').tasks.map(t => t.percent_done)
+  assert.deepEqual(percents(), [50, 0, 100])
+  source.mode = 'manual'
+  assert.deepEqual(percents(), [50, 20, 80])
+  source.mode = 'auto'
+  source.date = '2026-12-18T12:00:00'
+  assert.deepEqual(percents(), [100, 100, 100])
+  source.date = '2026-12-15T12:00:00'
+  source.frozenProgress = [{ taskId: 'group', percent: 65 }, { taskId: 'first', percent: 30 }, { taskId: 'second', percent: 100 }]
+  assert.deepEqual(percents(), [65, 30, 100])
+})
+
 test('empty chart never falls back to a full export and stale or duplicate row IDs cannot carry phantom dependencies', () => {
   const source = fixture()
   source.chartRows = ['missing','deleted']

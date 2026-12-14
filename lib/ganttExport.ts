@@ -1,6 +1,7 @@
 import type { Dependency, PlanBaseline, ProgressMode, ProjectLine, Task, TaskCustomField } from '../types'
 import type { ExportPayload } from './asposeTasksRunner'
-import { computeSummaryProgressMap, computeTaskProgress, progressDate } from './projectProgress'
+import { computeTaskProgress, ganttProgressOverrides, progressDate } from './projectProgress'
+import { waitingForPredecessors } from './statusScheduling'
 import { toDateTimeStr } from './clientTime'
 
 export interface GanttExportSource {
@@ -27,7 +28,8 @@ export function prepareGanttExport(source: GanttExportSource, scope: 'all' | 'ch
   // A collapsed or filtered group still represents all its children.
   const progress = source.frozenProgress
     ? new Map(source.frozenProgress.map(record => [record.taskId, record.percent]))
-    : computeSummaryProgressMap(live, at, source.mode, source.settings)
+    : ganttProgressOverrides(live, at, source.mode, source.settings, source.mode === 'auto'
+      ? waitingForPredecessors(live, source.dependencies, at, source.hourly).keys() : [])
   const byId = new Map(live.map(task => [task.id, task]))
   const ids = scope === 'chart' ? new Set(source.chartRows.filter(id => byId.has(id))) : new Set(byId.keys())
   if (!ids.size) throw new Error(scope === 'chart' ? '当前图表没有任务，请调整筛选条件或导出整个项目。' : '项目中没有可导出的任务。')

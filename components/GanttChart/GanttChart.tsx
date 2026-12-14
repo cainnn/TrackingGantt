@@ -41,7 +41,7 @@ import {
   snapTaskUpdatesToDayLevel,
   wouldCreateCycle,
 } from '@/lib/clientScheduling'
-import { computeTaskProgress, computeSummaryProgressMap, progressDate } from '@/lib/projectProgress'
+import { computeTaskProgress, ganttProgressOverrides, progressDate } from '@/lib/projectProgress'
 import { buildTaskScheduleEdit, defaultTaskSchedule, durationInputValue, hasPastStartDate, normalizeScheduleDate, scheduleDurationMinutes, resizeTaskSchedule } from '@/lib/clientTaskEdit'
 import { addMinutesStr, parseLocal, toDateTimeStr } from '@/lib/clientTime'
 import { uuid } from '@/lib/uuid'
@@ -916,11 +916,13 @@ export default function GanttChart({
   // ── Display rows: apply previewMap + search filter ──────────────────────
   const statusDateObj = useMemo(() => parseLocal(effectiveChartStatusDate), [effectiveChartStatusDate])
   const progressAt = progressDate(effectiveChartStatusDate, !!isMinute)
+  const waitingIds = useMemo(() => Object.keys(assignmentMeta ?? {}).filter(id => assignmentMeta?.[id]?.waitingFor?.length),
+    [assignmentMeta])
   const summaryProgressMap = useMemo(
     () => viewSnapshot?.statusReview
       ? new Map(viewSnapshot.statusReview.records.map(r => [r.taskId, r.percent]))
-      : computeSummaryProgressMap(analysisTasks, progressAt, progressMode, activeSettings),
-    [viewSnapshot, analysisTasks, progressAt, progressMode, activeSettings]
+      : ganttProgressOverrides(analysisTasks, progressAt, progressMode, activeSettings, waitingIds),
+    [viewSnapshot, analysisTasks, progressAt, progressMode, activeSettings, waitingIds]
   )
 
   const { displayRows, includedTaskIds, chartFiltered } = useMemo(() => {
@@ -3159,6 +3161,9 @@ export default function GanttChart({
             {timing.reason ?? `总时差 ${formatSlack(timing.totalSlack, isMinute)} · 自由时差 ${formatSlack(timing.freeSlack, isMinute)}`}
           </div>}
           <div>分配：{assignedLabel(task) || '未分配'} · {task.auto_schedule === false ? '手动排程' : '自动排程'}</div>
+          {!!assignmentMeta?.[task.id]?.waitingFor?.length && <div className="text-amber-200 truncate">
+            等待前置「{assignmentMeta[task.id].waitingFor?.join('、')}」
+          </div>}
           <div>开始：{date(preview.start_date)}</div><div>结束：{date(preview.end_date)}</div>
           <div>工期：{activeSettings ? durationText(preview) + durationUnit : fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, progressAt, progressMode, activeSettings)}%</div>
           {task.constraint_type && <div>限制：{CONSTRAINT_TYPES.find(c => c.value === task.constraint_type)?.label ?? task.constraint_type} {date(task.constraint_date)}</div>}
