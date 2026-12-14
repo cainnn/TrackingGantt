@@ -492,6 +492,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .list-data-col { width:116px; }
 .list-action-col { width:40px; }
 .grouped-task-table [data-column=budget] { text-align:right; }
+.grouped-task-table .list-budget-amount { width:100%; text-align:right; text-overflow:ellipsis; overflow:hidden; color:#155eaf; vertical-align:middle; }
+.grouped-task-table .list-budget-amount:enabled:hover { text-decoration:underline; }
+.grouped-task-table .list-budget-input { border:1px solid #3383ce; border-radius:3px; width:100%; text-align:right; padding:2px 4px; }
+.grouped-task-table .list-budget-error { color:#ae3419; white-space:normal; font-size:11px; display:block; }
 .list-hide-column { visibility:hidden; position:absolute; right:3px; top:4px; color:#768189; line-height:20px; width:18px; }
 th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:focus { visibility:visible; }
 .list-total { background:#eaf1fb; font-weight:650; }

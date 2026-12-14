@@ -45,7 +45,7 @@ export default function PortfolioManager({projects,readOnly}:{projects:Project[]
           <p>{progressBasis(p)} · 进度 {p.progress}%</p><progress max={100} value={p.progress}/>
           <div>{Object.entries(BOARD_STAGES).map(([k,v])=><span key={k}>{v} {stages.filter(s=>s===k).length}　</span>)}</div>
           <small>{tasks.length} 项任务 · {tasks.filter(t=>t.is_milestone).length} 个里程碑</small></article>})}</div>}
-      {tab==='workload'&&<><p className="view-note">同名责任人跨项目合并，容量取各项目设置的最小值，不叠加容量。此视图按自然日期汇总工作分配；点击任务进入所属项目编辑。</p><WorkloadView allocations={detail.allocations} tasks={detail.tasks} meta={meta} calendars={calendars} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=detail.tasks.find(t=>t.id===id);if(t)window.location.assign(`/projects/${t.project_id}?task=${t.id}`)}} /></>}
+      {tab==='workload'&&<><p className="view-note">同名责任人跨项目合并，容量取各项目设置的最小值，不叠加容量。此视图按自然日期汇总工作分配；点击任务进入所属项目编辑。</p><WorkloadView projectSettings={Object.fromEntries(detail.projects.map(p=>[p.id,p.project_settings]))} allocations={detail.allocations} tasks={detail.tasks} meta={meta} calendars={calendars} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=detail.tasks.find(t=>t.id===id);if(t)window.location.assign(`/projects/${t.project_id}?task=${t.id}`)}} /></>}
     </div>}
   </section>
 }

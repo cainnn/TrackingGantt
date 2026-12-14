@@ -470,6 +470,21 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     return () => controller.abort()
   }, [loadLifecycle])
 
+  // An assignment may update dates while the detail editor stays open. Keep
+  // the rest of the form intact and respect dates the user has already edited.
+  const priorDates = useRef(task)
+  useEffect(() => {
+    const before = priorDates.current
+    priorDates.current = task
+    if (!task || !before || before.id !== task.id || before === task || activeSettings?.workloadMode !== 'estimate') return
+    if (startDate === (before.start_date ?? '').slice(0, dtSlice) && endDate === (before.end_date ?? '').slice(0, dtSlice)
+      && durationIn === durationText(before)) {
+      setStartDate((task.start_date ?? '').slice(0, dtSlice))
+      setEndDate((task.end_date ?? '').slice(0, dtSlice))
+      setDurationIn(durationText(task))
+    }
+  }, [task, startDate, endDate, durationIn, dtSlice, durationText, activeSettings])
+
   if (!task) return null
 
   const durNum = durationIn !== '' ? Number(durationIn) : null
@@ -791,7 +806,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                     disabled={isSummary||isMilestone} onChange={e=>handleDurationChange(e.target.value)}
                     placeholder={durUnit+'数'} />
                 </div>
-                {workspace.save && !isSummary && <TaskEstimate taskId={taskId} canUpdate={canCollaborate}/>}
+                {workspace.save && !isSummary && <TaskEstimate task={previewTask} canUpdate={canCollaborate}/>}
                 <div className="detail-deadline">
                   <label>{isMinute?'截止时间':'截止日期'}
                     {deadline && <button type="button" title="清除截止日期" aria-label="清除截止日期"

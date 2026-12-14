@@ -19,9 +19,10 @@ import WorkloadView from './WorkloadView'
 import './views.css'
 export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
 export type ProjectView = keyof typeof PROJECT_VIEWS
-export default function ProjectViews({ settings, initialFieldsOpen, resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate,progressMode, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
+export default function ProjectViews({ onResourcesChanged, settings, initialFieldsOpen, resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate,progressMode, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
   initialFieldsOpen?: boolean
   resourceTab:'people'|'virtual';setResourceTab:(tab:'people'|'virtual')=>void;
+  onResourcesChanged: (ids: string[]) => void
   settings?: import('@/lib/projectSettings').ProjectSettings | null
   onMembershipChange:()=>void; shared:boolean; filter:ReactNode; view: Exclude<ProjectView, 'gantt'>; projectId: string; tasks: Task[]; statusDate: string | null; progressMode:ProgressMode; workspace: WorkspaceData;
   members: { id: string; username: string; role: string }[]; readOnly: boolean; busy: boolean; historical: boolean; baseline?: PlanBaseline | null;
@@ -53,7 +54,7 @@ export default function ProjectViews({ settings, initialFieldsOpen, resourceTab,
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}
     {view === 'workload' && <WorkloadView onAllocate={onAllocate} allocations={allocations} tasks={filtered} meta={workspace.taskMeta} resources={resources} statusDate={statusDate} onTask={setEditing} readOnly={disabled||shared} onEstimate={(taskId, effortHours) => void onSave({ action:'task', taskId, patch:{effortHours} })} />}
     {view==='people'&&!shared&&<div className="resource-tabs" aria-label="项目资源类别">{(['people','virtual'] as const).map(k=><button key={k} aria-pressed={resourceTab===k} onClick={()=>setResourceTab(k)}>{k==='people'?'人员':'虚拟资源'}</button>)}</div>}
-    {view==='people'&&!shared&&resourceTab==='virtual'&&(historical?<p>此历史版本未记录虚拟资源。</p>:<VirtualResources project={projectId} tasks={filtered} readOnly={disabled}/>)}
+    {view==='people'&&!shared&&resourceTab==='virtual'&&(historical?<p>此历史版本未记录虚拟资源。</p>:<VirtualResources onResourcesChanged={onResourcesChanged} project={projectId} tasks={filtered} readOnly={disabled}/>)}
     {view==='people'&&!shared&&resourceTab==='people'&&!historical&&<TeamDirectory key={projectId} project={projectId} readOnly={readOnly} onChanged={onMembershipChange}/>}
     {view==='people'&&shared&&<p className="view-note">项目成员可在团队工作区查看人员和资源。</p>}
     {view === 'people' && !shared && resourceTab==='people' && <People savedResources={workspace.resources} historical={historical} meta={workspace.taskMeta} resources={resources} members={members} tasks={filtered} disabled={disabled} pct={pct} onTask={setEditing} onSave={onSave} />}

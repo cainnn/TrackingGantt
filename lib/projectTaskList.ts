@@ -1,6 +1,7 @@
 import type { ProgressMode, Task, TaskCustomField } from '../types'
 import { CUSTOM_FIELD_TYPES, taskCustomFields } from './taskCustomFields'
 import { assignedNames, boardStage, workspaceProgress, BOARD_STAGES, type TaskMeta } from './projectWorkspace'
+import { resourceQuantity } from './projectBudget'
 import { resourceCost, type ResourceDirectory } from './teamWorkspace'
 
 export const LIST_STAGES = { ...BOARD_STAGES, open: '打开' }
@@ -48,13 +49,15 @@ export function groupListTasks(tasks: Task[], meta: Record<string, TaskMeta>, da
   return [...groups.values()].sort((a,b) => a.label.localeCompare(b.label,'zh-CN'))
 }
 
-export function listBudgetCents(directory: ResourceDirectory) {
+export function listBudgetCents(directory: ResourceDirectory, tasks: Task[] = [], settings?: import('./projectSettings').ProjectSettings | null) {
+  const taskById = new Map(tasks.map(t => [t.id, t]))
   const resources = new Map(directory.resources.map(r => [r.id,r]))
   const costs = new Map<string, number>()
   for (const assignment of directory.assignments) {
     const resource = resources.get(assignment.resource_id)
     if (!resource) continue
-    const cents = Math.round(100 * resourceCost(resource.kind,resource.rate,assignment.quantity))
+    const quantity = resourceQuantity(resource, assignment.quantity, taskById.get(assignment.task_id), settings)
+    const cents = Math.round(100 * resourceCost(resource.kind,resource.rate,quantity))
     costs.set(assignment.task_id, (costs.get(assignment.task_id) ?? 0) + cents)
   }
   return costs

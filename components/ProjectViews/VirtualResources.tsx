@@ -1,16 +1,28 @@
 'use client'
 import {useState} from 'react'
 import type {Task} from '@/types'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
+import { resourceQuantity } from '@/lib/projectBudget'
 import {useResourceDirectory} from '@/lib/client/useResourceDirectory'
 import {RESOURCE_KINDS,costUnit,quantityUnit,resourceCost,type ResourceKind,type VirtualResource} from '@/lib/teamWorkspace'
 
-export default function VirtualResources({project,tasks,readOnly}:{project:string;tasks:Task[];readOnly:boolean}) {
-  const {data,error,busy,reload,save}=useResourceDirectory(project,true)
+export default function VirtualResources({project,tasks,readOnly,onResourcesChanged}:{project:string;tasks:Task[];readOnly:boolean;onResourcesChanged?:(ids:string[])=>void}) {
+  const {data,error,busy,reload,save:persist}=useResourceDirectory(project,true)
+  const { settings } = useScheduleOptions()
+  async function save(patch: Record<string, unknown>) {
+    if (!await persist(patch)) return false
+    const ids = typeof patch.task === 'string' ? [patch.task] : data?.assignments.filter(a =>
+      patch.action === 'edit' ? a.resource_id === patch.resource : Array.isArray(patch.ids) && patch.ids.includes(a.resource_id)).map(a => a.task_id) ?? []
+    onResourcesChanged?.(ids)
+    return true
+  }
   const [search,setSearch]=useState(''),[selected,setSelected]=useState<string[]>([])
   const [form,setForm]=useState<'create'|'link'|'edit'|null>(null),[resource,setResource]=useState('')
   const [name,setName]=useState(''),[kind,setKind]=useState<ResourceKind>('labor'),[rate,setRate]=useState('0'),[capacity,setCapacity]=useState('8')
   const [detail,setDetail]=useState(''),[task,setTask]=useState(''),[quantity,setQuantity]=useState('1')
   const active=data?.resources.find(r=>r.id===detail)
+  const automatic = active?.kind === 'labor' && settings?.workloadMode === 'duration'
+  const effective = active && automatic ? resourceQuantity(active,Number(quantity),tasks.find(t=>t.id===task),settings) : Number(quantity)
   const rows=data?.resources.filter(r=>r.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))??[]
   const allocations=data?.assignments.filter(a=>a.resource_id===detail)??[]
   function values(r?:VirtualResource) {
@@ -45,11 +57,11 @@ export default function VirtualResources({project,tasks,readOnly}:{project:strin
           {!readOnly&&<button onClick={()=>open('edit',r)}>设置成本</button>}</td></tr>)}</tbody></table></div>
     {data&&!rows.length&&<p className="workspace-empty">{search?'没有匹配的资源':'项目中还没有虚拟资源'}</p>}
     {active&&<section className="resource-assignments"><div className="view-heading"><h3>{active.name} · 任务分配</h3><button onClick={()=>setDetail('')}>关闭</button></div>
-      {!readOnly&&<form className="resource-form" onSubmit={async e=>{e.preventDefault();if(await save({action:'assign',resource:active.id,task,quantity:Number(quantity)}))setTask('')}}>
+      {!readOnly&&<form className="resource-form" onSubmit={async e=>{e.preventDefault();if(await save({action:'assign',resource:active.id,task,quantity:automatic ? allocations.find(a=>a.task_id===task)?.quantity ?? effective : effective}))setTask('')}}>
         <label>任务<select required value={task} onChange={e=>{setTask(e.target.value);const existing=allocations.find(a=>a.task_id===e.target.value);setQuantity(String(existing?.quantity??(active.kind==='fixed'?active.rate:1)))}}>
           <option value="">选择任务</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-        <label>{active.kind==='fixed'?'固定金额':'分配量'}（{quantityUnit[active.kind]}）<input required type="number" min="0" max="100000000" step=".01" value={quantity} onChange={e=>setQuantity(e.target.value)} /></label><button disabled={!task||busy}>保存分配</button></form>}
-      {allocations.map(a=>{const t=tasks.find(t=>t.id===a.task_id);return t&&<div className="resource-allocation" key={a.task_id}><strong>{t.name}</strong><span>{a.quantity} {quantityUnit[active.kind]} · {resourceCost(active.kind,active.rate,a.quantity)} 元</span>
+        <label>{active.kind==='fixed'?'固定金额':'分配量'}（{quantityUnit[active.kind]}）<input required type="number" min="0" max="100000000" step=".01" disabled={automatic} value={automatic?effective:quantity} onChange={e=>setQuantity(e.target.value)} /></label><button disabled={!task||busy}>保存分配</button></form>}
+      {allocations.map(a=>{const t=tasks.find(t=>t.id===a.task_id);const qty=resourceQuantity(active,a.quantity,t,settings);return t&&<div className="resource-allocation" key={a.task_id}><strong>{t.name}</strong><span>{qty} {quantityUnit[active.kind]}{automatic?'（按工期计算）':''} · {resourceCost(active.kind,active.rate,qty)} 元</span>
         {!readOnly&&<button disabled={busy} onClick={()=>save({action:'unassign',resource:active.id,task:a.task_id})}>取消分配</button>}</div>})}
       {!allocations.length&&<p>尚未分配任务</p>}</section>}
   </div>

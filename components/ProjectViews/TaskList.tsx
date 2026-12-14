@@ -1,9 +1,10 @@
 'use client'
 import WorkspaceIcon from '../WorkspaceIcon'
 import { isHourlyProject } from '../../lib/projectPrecision'
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ProgressMode, Task, TaskCustomField } from '@/types'
 import { acceptsStage, boardStage, finishedStage, workspaceProgress, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
+import { parseBudgetCents } from '@/lib/projectBudget'
 import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, canAddListField, groupListTasks, listAttributeColumns, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
 import { formatCustomValue, taskCustomFields } from '@/lib/taskCustomFields'
 import EditTaskModal, { type FieldRequest } from '../GanttChart/EditTaskModal'
@@ -55,8 +56,13 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
   const [exportError,setExportError] = useState('')
   const [exporting,setExporting] = useState(false)
   const showLiveBudget = !historical && !shared && layout.columns.includes('budget')
-  const resource = useResourceDirectory(projectId,showLiveBudget,workspace.revision)
-  const budgets = useMemo(()=>resource.data ? listBudgetCents(resource.data) : null,[resource.data])
+  const settings = project?.project_settings
+  const manualBudget = showLiveBudget && settings?.autoBudget === false
+  const budgetPending = manualBudget && history.baseline?.projectSettings?.autoBudget !== false
+  const resource = useResourceDirectory(projectId,showLiveBudget && !manualBudget,workspace.revision)
+  const budgets = useMemo(() => manualBudget ? new Map(tasks.map(t => [t.id, workspace.taskMeta[t.id]?.budgetCents ?? 0]))
+    : showLiveBudget && resource.data ? listBudgetCents(resource.data, tasks, settings) : null,
+    [resource.data, tasks, settings, workspace.taskMeta, manualBudget, showLiveBudget])
   const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse,progressMode),
     [tasks,workspace.taskMeta,statusDate,progressMode,layout])
   const attributes = useMemo(()=>listAttributeColumns(allTasks,legacyFields),[allTasks,legacyFields])
@@ -133,7 +139,10 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
     }
     if (key==='assigned') return <button className="list-assigned" title={'分配人员 · '+t.name} disabled={!canChange}
       onClick={e=>onAllocate(t,e.currentTarget)}>{value(t,key)}</button>
-    if (key==='budget') return amount([t])
+    if (key==='budget') return manualBudget && savedIds.has(t.id) && !budgetPending
+      ? <BudgetCell task={t} cents={workspace.taskMeta[t.id]?.budgetCents} disabled={!canChange}
+        save={budgetCents => onSave({action:'task',taskId:t.id,patch:{budgetCents}})} />
+      : <span title={budgetPending ? '请先保存项目设置' : manualBudget ? '请先保存新任务' : '根据资源分配与费率计算'}>{amount([t])}</span>
     const column=attributes.byKey.get(key)
     const field=column?.byTask.get(t.id)
     if (field) return <button className="list-attribute-value" aria-label={t.name+'的'+field.name} onClick={()=>openFields(t,{mode:'values',field})}>
@@ -173,6 +182,8 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
       <button disabled={!tasks.length||exporting||(showLiveBudget&&!budgets&&!resource.error)} onClick={()=>void download()}>导出</button>
       <TaskColumnMenu triggerLabel="视图" columns={available} selected={selectedKeys} onChange={showColumns}/>
     </div>
+    {manualBudget && <div className="view-note">{budgetPending ? '保存项目设置后，即可在预算列输入金额。' :
+      '手动预算 · 点击金额修改，按回车或移开焦点保存，按 Esc 取消。'}</div>}
     {exportError&&<div role="alert">{exportError}</div>}
     {resource.error && <div role="alert" className="view-note">预算暂不可用 <button onClick={resource.reload}>重新加载</button></div>}
     {adding && <form className="list-new-task" onSubmit={e=>{e.preventDefault();create()}}>
@@ -209,4 +220,39 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
     {targetTask && fieldTarget && !historical && <EditTaskModal key={targetTask.id} taskId={targetTask.id} projectId={projectId}
       fieldRequest={fieldTarget.request} onFieldsSaved={showNewFields} onClose={()=>setFieldTarget(null)}/>}
   </section>
+}
+
+function BudgetCell({ task, cents, disabled, save }: {
+  task: Task; cents?: number | null; disabled: boolean; save: (amount: number | null) => Promise<boolean>
+}) {
+  const [value, setValue] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const editing = useRef(false)
+  const label = task.name + '的预算'
+  const cancel = () => { editing.current = false; setValue(null); setError('') }
+  const commit = async () => {
+    if (disabled || !editing.current || value === null) return
+    editing.current = false
+    try {
+      const amount = parseBudgetCents(value)
+      if (amount === (cents ?? null) || await save(amount)) { cancel(); return }
+      setError('保存失败，请重试')
+    } catch (e) { setError((e as Error).message) }
+    editing.current = true
+  }
+  if (value == null) return <button type="button" disabled={disabled} className="list-budget-amount"
+    aria-label={label} title="修改预算（元）" onClick={() => {
+      editing.current = true
+      setValue(cents == null ? '' : (cents / 100).toFixed(2))
+    }}>{currency.format((cents ?? 0) / 100)}</button>
+  return <>
+    <input autoFocus inputMode="decimal" className="list-budget-input" aria-label={label + '（元）'}
+      value={value} disabled={disabled} aria-invalid={!!error} placeholder="0.00"
+      onChange={e => { setValue(e.target.value); setError('') }} onFocus={e => e.currentTarget.select()}
+      onBlur={() => void commit()} onKeyDown={e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel() }
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void commit() }
+      }} />
+    {error && <span role="alert" className="list-budget-error">{error}</span>}
+  </>
 }

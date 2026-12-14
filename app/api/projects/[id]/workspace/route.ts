@@ -26,7 +26,9 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (!project) return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 })
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
     const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).map(m=>({id:m.id,username:m.username,role:m.super?'administrator':m.access==='view'?'view':'admin'}))
-    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta: await withResourceNames(pool,id,state?.task_meta ?? {}), resources: state?.resources ?? [], health: project.health_status ?? 'none', members }))
+    const taskMeta = await withResourceNames(pool,id,state?.task_meta ?? {})
+    if (auth.value.shareProjectId) for (const entry of Object.values(taskMeta)) delete entry.budgetCents
+    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
 }
 export async function PATCH(req: NextRequest, { params }: Params) {
@@ -57,7 +59,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // lock order as plan saves and compare the exact percent seen by the editor.
     if (patch?.stage) await lockAndCheckPlan(client, id, req.headers)
     const access = projectAccessSql(auth.value, 2)
-    const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.time_granularity
+    const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.project_settings, p.time_granularity
       FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE`, [id, ...access.values])).rows[0]
     if (!project) { await client.query('ROLLBACK'); return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 }) }
     await client.query('INSERT INTO project_workspace(project_id) VALUES($1) ON CONFLICT DO NOTHING', [id])
@@ -68,6 +70,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       const task = (await client.query(`SELECT id, end_date, percent_done, name, task_code FROM tasks
         WHERE id=$1 AND project_id=$2 AND NOT is_deleted FOR UPDATE`, [body.taskId, id])).rows[0]
       if (!task) { await client.query('ROLLBACK'); return NextResponse.json(failure('请先保存新建任务，或重新加载已删除的任务', 409), { status: 409 }) }
+      if (patch && Object.hasOwn(patch, 'budgetCents') && project.project_settings?.autoBudget !== false) {
+        throw new InputError('当前项目使用自动预算，请先关闭自动预算计算并保存计划。', 409)
+      }
       if (patch?.stage && body.progressMode !== undefined && body.progressMode !== project.progress_mode) {
         throw new InputError('项目的进度模式已更改，请刷新后再更新状态。', 409)
       }

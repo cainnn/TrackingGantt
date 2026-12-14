@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useState } from 'react'
+import { estimatedHours, taskEfforts } from '@/lib/effort'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import type { Task, ProgressMode } from '@/types'
 import { boardStage, TASK_PRIORITIES, type TaskMeta, type TaskPriority } from '@/lib/projectWorkspace'
@@ -66,10 +67,19 @@ export function TaskProgressRow({task,statusDate,mode,summary,progress,reported,
   </div>
 }
 
-export function TaskEstimate({taskId,canUpdate}:{taskId:string;canUpdate:boolean}) {
+export function TaskEstimate({task,canUpdate}:{task:Task;canUpdate:boolean}) {
+  const taskId = task.id
+  const { settings, workspace } = useScheduleOptions()
   const {meta,save,busy}=useContext(TaskDetailWorkspace)
   const effort=meta[taskId]?.effortHours
   const [draft,setDraft]=useState<string|null>(null)
+  const entry=meta[taskId]
+  if (settings && (entry?.people?.length || entry?.labor?.length || settings.workloadMode==='duration' && !entry?.people && task.assignee)) {
+    const hours = [...taskEfforts(task,entry,workspace?.resources ?? []),...(entry?.labor ?? [])]
+      .reduce((sum,p)=>sum+(estimatedHours(task,settings,p)??0),0)
+    return <div className="detail-estimate"><label>估算工时</label>
+      <span title="通过分配人员与资源调整">{Number(hours.toFixed(2))} 小时</span></div>
+  }
   return <div className="detail-estimate">
     <label>估算工时</label>
     {draft===null?<button type="button" aria-label="修改估算工时" disabled={!canUpdate||busy}

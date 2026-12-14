@@ -5,6 +5,11 @@ import type {Task} from '@/types'
 import {taskDays,workingDays,type TaskMeta} from '@/lib/projectWorkspace'
 import {projectCandidates,postTeam,type ProjectCandidate} from '@/lib/client/teamRequest'
 import {useResourceDirectory} from '@/lib/client/useResourceDirectory'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
+import { allocationCalendar, capacityInSpan } from '@/lib/effort'
+import { resourceQuantity } from '@/lib/projectBudget'
+import { workdayCount } from '@/lib/workCalendar'
+import { WORKLOAD_MODES } from '@/lib/projectSettings'
 import {quantityUnit} from '@/lib/teamWorkspace'
 type VirtualSelection={id:string;quantity:number}
 export type Member={id:string;username:string;role:string}
@@ -15,6 +20,8 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   target:AllocationTarget;meta?:TaskMeta;members:Member[];canAdd:boolean;project:string;busy:boolean;error:string
   onSave:(people:Pending[],virtual?:VirtualSelection[],revision?:number)=>Promise<boolean>;onReload:()=>void;onClose:()=>void
 }){
+  const { settings, workspace } = useScheduleOptions()
+  const automatic = settings?.workloadMode === 'duration'
   const initial=members.find(m=>m.username===target.task.assignee)
   const [selected,setSelected]=useState<Pending[]>(()=>meta?.people??(initial?[{userId:initial.id,hours:meta?.effortHours??0}]:[]))
   const [search,setSearch]=useState(''),[extra,setExtra]=useState<ProjectCandidate[]|null>(null),[message,setMessage]=useState(''),[adding,setAdding]=useState(false)
@@ -24,7 +31,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   const resources=[...(directory.data?.resources??[]),...(directory.data?.catalog??[])]
   const dialog=useRef<HTMLDivElement>(null)
   const span=taskDays(target.task)
-  const days=span?(workingDays(span.start,span.end)||span.end-span.start+1):0
+  const legacyDays=span?(workingDays(span.start,span.end)||span.end-span.start+1):0
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.stopPropagation();onClose()}}
     const outside=(e:MouseEvent)=>{if(!dialog.current?.contains(e.target as Node))onClose()}
@@ -50,21 +57,28 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     <div className="view-heading"><strong>人员 · {target.task.name}</strong><button aria-label="关闭分配面板" onClick={onClose}>×</button></div>
     <input type="search" aria-label="搜索项目成员" placeholder="搜索项目成员" value={search} onChange={e=>setSearch(e.target.value)}/>
     <form onSubmit={async e=>{e.preventDefault();if(await onSave(selected.filter(p=>members.some(m=>m.id===p.userId)),virtualDraft??undefined,directory.data?.revision))onClose()}}>
+      {settings && <p className="view-note">{WORKLOAD_MODES[settings.workloadMode]} · {automatic ? '按工作时段与每日容量计算工时' :
+        settings.workloadMode === 'estimate' ? '分配即时保存，排期变化加入计划草稿' : '按总工时分摊每日工作量'}</p>}
       {members.filter(m=>m.username.toLowerCase().includes(search.toLowerCase())).map(m=>{
         const person=selected.find(p=>p.userId===m.id)
-        return <div key={m.id} className="allocation-person"><label><input type="checkbox" checked={!!person} onChange={e=>e.target.checked?setHours(m.id,0):setSelected(prev=>prev.filter(p=>p.userId!==m.id))}/>
+        const member=workspace?.resources.find(r=>r.name===m.username) ?? { name:m.username,hoursPerDay:8 }
+        const days=span && settings ? workdayCount(allocationCalendar(settings,member),span.start,span.end+1) : legacyDays
+        const hours=automatic ? round(capacityInSpan(target.task,settings,member)) : person?.hours ?? 0
+        return <div key={m.id} className="allocation-person"><label><input type="checkbox" checked={!!person} onChange={e=>e.target.checked?setHours(m.id,automatic?Math.min(100000,hours):0):setSelected(prev=>prev.filter(p=>p.userId!==m.id))}/>
           <i>{m.username.slice(0,1).toUpperCase()}</i>{m.username}</label>
-          <label><input aria-label={m.username+'每天工时'} disabled={!person||!days} type="number" min="0" max="24" step=".01" value={days&&person?round(person.hours/days):0}
+          <label><input aria-label={m.username+'每天工时'} disabled={!person||!days||automatic||settings?.workloadMode==='estimate'} type="number" min="0" max="24" step=".01" value={days&&person?round(hours/days):0}
             onChange={e=>setHours(m.id,Number(e.target.value)*days)}/> 小时/天</label>
-          <label><input aria-label={m.username+'总工时'} disabled={!person} type="number" min="0" max={days?Math.min(100000,days*24):100000} step=".01" value={person?.hours??0}
+          <label><input aria-label={m.username+'总工时'} disabled={!person||automatic} type="number" min="0" max={settings||!days?100000:Math.min(100000,days*24)} step=".01" value={person?hours:0}
             onChange={e=>setHours(m.id,Number(e.target.value))}/> 时</label><small>{days?days+' 天':'未排期'}</small></div>
       })}
       {!members.length&&<p>暂无项目成员</p>}
       {resources.length>0&&<fieldset><legend>虚拟资源</legend>{resources.filter(r=>r.name.toLowerCase().includes(search.toLowerCase())).map(r=>{
         const item=virtual.find(v=>v.id===r.id)
+        const calculated=automatic && r.kind==='labor'
+        const quantity=resourceQuantity(r,item?.quantity??1,target.task,settings)
         function change(quantity:number|null){const rest=virtual.filter(v=>v.id!==r.id);setVirtualDraft(quantity===null?rest:[...rest,{id:r.id,quantity}])}
-        return <div className="allocation-person" key={r.id}><label><input type="checkbox" checked={!!item} onChange={e=>change(e.target.checked?1:null)}/>{r.name}</label>
-          <label><input type="number" aria-label={r.name+'分配数量'} min="0" step=".01" disabled={!item} value={item?.quantity??0} onChange={e=>change(Number(e.target.value))}/>{quantityUnit[r.kind]}</label></div>
+        return <div className="allocation-person" key={r.id}><label><input type="checkbox" checked={!!item} onChange={e=>change(e.target.checked?quantity:null)}/>{r.name}</label>
+          <label><input type="number" aria-label={r.name+'分配数量'} min="0" step=".01" disabled={!item||calculated} value={item?quantity:0} onChange={e=>change(Number(e.target.value))}/>{quantityUnit[r.kind]}</label></div>
       })}</fieldset>}
       {directory.error&&<p role="alert">{directory.error} <button type="button" onClick={directory.reload}>重新加载资源</button></p>}
       {available&&<div className="resource-tools">{available.map(m=><button type="button" key={m.id} disabled={adding} onClick={()=>addMember(m)}>添加 {m.username}</button>)}{!available.length&&'全部团队成员均已加入项目'}</div>}

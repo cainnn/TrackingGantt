@@ -1,4 +1,8 @@
 import type { ProgressMode, Task } from '../types'
+import type { ProjectSettings } from './projectSettings'
+import { allocationCalendar, capacityInSpan, capacityPerDay, estimatedHours, taskEfforts } from './effort'
+import { calendarDay } from './workCalendar'
+import { MAX_BUDGET_CENTS } from './projectBudget'
 import { isCalendarDate } from './taskDateFilter'
 import { computeTaskProgress, dueAt, progressWindow } from './projectProgress'
 
@@ -30,6 +34,7 @@ export interface TaskMeta {
   manualStage?: BoardStage | null
   priority?: TaskPriority
   effortHours?: number | null
+  budgetCents?: number | null
 }
 export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
   const people=meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
@@ -41,10 +46,12 @@ export const emptyWorkspace = (): WorkspaceData => ({ revision: 0, taskMeta: {},
 export function validateTaskMeta(value: unknown): TaskMeta {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('任务流程数据无效')
   const v = value as Record<string, unknown>
-  if (Object.keys(v).some(k => !['stage', 'effortHours','color','priority'].includes(k))) throw new Error('不支持的任务流程字段')
+  if (Object.keys(v).some(k => !['stage', 'effortHours','color','priority','budgetCents'].includes(k))) throw new Error('不支持的任务流程字段')
   if (v.priority !== undefined && (typeof v.priority !== 'string' || !Object.hasOwn(TASK_PRIORITIES, v.priority))) throw new Error('任务优先级无效')
   if(v.color!=null && (typeof v.color!=='string'||!/^#[a-f0-9]{6}$/i.test(v.color))) throw new Error('任务颜色无效')
   if (v.stage !== undefined && (typeof v.stage !== 'string' || !Object.hasOwn(BOARD_STAGES, v.stage))) throw new Error('任务流程状态无效')
+  if (v.budgetCents != null && (typeof v.budgetCents !== 'number' || !Number.isSafeInteger(v.budgetCents) ||
+    v.budgetCents < 0 || v.budgetCents > MAX_BUDGET_CENTS)) throw new Error('手动预算须为有效的非负金额，精确到分')
   if (v.effortHours != null && (typeof v.effortHours !== 'number' || !Number.isFinite(v.effortHours) || v.effortHours < 0 || v.effortHours > 100000)) throw new Error('预计工时须为 0–100000 小时')
   return v as TaskMeta
 }
@@ -147,7 +154,46 @@ export function calendarTasks(tasks: Task[], day: number): Task[] {
   return leafTasks(tasks).filter(t => { const span = taskDays(t); return !!span && span.start <= day && span.end >= day })
 }
 export interface LoadCell { taskIds: string[]; hours: number; missingEstimates: number; capacity: number }
-export function workload(tasks: Task[], meta: Record<string, TaskMeta>, resources: Resource[], start: number, days = 14) {
+/** Calculate in project working time when a project has explicit rules.
+ * Distribute fixed estimates at capacity until exhausted. Show any excess on
+ * the last assigned day so under-allocation stays visible. */
+function configuredWorkload(tasks: Task[], meta: Record<string, TaskMeta>, resources: Resource[], start: number, days: number, settings: ProjectSettings) {
+  const assignments = leafTasks(tasks).filter(t => !t.inactive).flatMap(task =>
+    taskEfforts(task, meta[task.id], resources).map(person => ({
+      task, person, span: taskDays(task), total: capacityInSpan(task, settings, person),
+      effort: estimatedHours(task, settings, person),
+    })))
+  const names = [...new Set([...resources.map(r => r.name), ...assignments.map(a => a.person.name)])]
+  return names.sort((a, b) => a.localeCompare(b, 'zh-CN')).map(name => {
+    const person = resources.find(p => p.name === name) ?? {name, hoursPerDay:8}
+    const calendar = allocationCalendar(settings, person)
+    const assigned = assignments.filter(a => a.person.name === name)
+    return { name, cells: Array.from({length: days}, (_, i): LoadCell => {
+      const day = start + i
+      const capacity = name === '未分配' || !calendarDay(calendar,day) ? 0 : capacityPerDay(settings,person)
+      const cell: LoadCell = { capacity, hours:0, taskIds:[], missingEstimates:0 }
+      for (const { task, span, effort, total } of assigned) {
+        if (!span || day < span.start || day > span.end) continue
+        const today = capacityInSpan(task, settings, person, day)
+        if (total && !today) continue
+        let hours = 0
+        if (effort == null) cell.missingEstimates++
+        else if (!total) hours = effort / (span.end - span.start + 1)
+        else if (settings.workloadMode === 'estimate') {
+          const prior = day === span.start ? 0 : capacityInSpan({ ...task, end_date: dayString(day) }, settings, person)
+          const remaining = Math.max(0, effort - prior)
+          if (!remaining && effort > 0) continue
+          hours = prior + today >= total - 1e-8 ? remaining : Math.min(today,remaining)
+        } else hours = effort * today / total
+        cell.taskIds.push(task.id)
+        cell.hours += hours
+      }
+      return cell
+    }) }
+  })
+}
+export function workload(tasks: Task[], meta: Record<string, TaskMeta>, resources: Resource[], start: number, days = 14, settings?: ProjectSettings | null) {
+  if (settings) return configuredWorkload(tasks, meta, resources, start, days, settings)
   const leaves = leafTasks(tasks).filter(t => !t.inactive)
   const spans=leaves.flatMap(task=>{
     const span=taskDays(task),entry=meta[task.id]
@@ -173,7 +219,7 @@ export function workload(tasks: Task[], meta: Record<string, TaskMeta>, resource
 }
 
 // Each project's calendar determines its hours. A shared person's daily capacity is counted once.
-export function combinedWorkload(tasks:Task[],meta:Record<string,TaskMeta>,calendars:Record<string,Resource[]>,start:number,days:number) {
+export function combinedWorkload(tasks:Task[],meta:Record<string,TaskMeta>,calendars:Record<string,Resource[]>,start:number,days:number,settings?:Record<string,ProjectSettings|null|undefined>) {
   const byProject = new Map<string,Task[]>()
   for(const t of tasks){
     const group=byProject.get(t.project_id)
@@ -181,7 +227,7 @@ export function combinedWorkload(tasks:Task[],meta:Record<string,TaskMeta>,calen
   }
   const combined=new Map<string,LoadCell[]>()
   for(const project of new Set([...byProject.keys(),...Object.keys(calendars)])){
-    for(const row of workload(byProject.get(project)??[],meta,calendars[project]??[],start,days)){
+    for(const row of workload(byProject.get(project)??[],meta,calendars[project]??[],start,days,settings?.[project])){
       const existing=combined.get(row.name)
       if(!existing){combined.set(row.name,row.cells);continue}
       row.cells.forEach((cell,i)=>{

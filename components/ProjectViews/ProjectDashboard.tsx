@@ -4,11 +4,14 @@ import {useEffect,useState} from 'react'
 import type {ProgressMode, Task,PlanBaseline} from '@/types'
 import {teamRequest} from '@/lib/client/teamRequest'
 import {computeProjectProgressPercent} from '@/lib/projectProgress'
+import { projectBudget } from '@/lib/projectBudget'
+import { estimatedHours, taskEfforts } from '@/lib/effort'
+import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import {assignedNames,boardStage,workspaceProgress,type WorkspaceData} from '@/lib/projectWorkspace'
 import {LIST_STAGES,listAssignees} from '@/lib/projectTaskList'
 import {taskScheduleVariance} from '@/lib/planBaseline'
 
-type Metrics = {allTime:boolean;costs:Record<string,number>;labor:Record<string,number>;minutes:Record<string,number>;projectMinutes:number}
+type Metrics = {allocations?:import('@/lib/teamWorkspace').VirtualAllocation[];allTime:boolean;costs:Record<string,number>;labor:Record<string,number>;minutes:Record<string,number>;projectMinutes:number}
 export default function Dashboard({settings,meta,tasks,statusDate,progressMode,baseline,onTask,projectId,live,revision}:{
   settings?: import('@/lib/projectSettings').ProjectSettings | null
   meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null; progressMode:ProgressMode;baseline?:PlanBaseline|null;onTask:(id:string)=>void;projectId:string;live:boolean;revision:number
@@ -29,6 +32,8 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
   const progress={waiting:'未开始',active:'进行中',done:'已完成'}
   const groups:{stage:Map<string,Task[]>;owner:Map<string,Task[]>;progress:Map<string,Task[]>}={stage:new Map(),owner:new Map(),progress:new Map()}
   function add(map:Map<string,Task[]>,key:string,t:Task){const group=map.get(key);if(group)group.push(t);else map.set(key,[t])}
+  const {workspace} = useScheduleOptions()
+  const totals = metrics?.allocations ? projectBudget(tasks, meta, settings, metrics.allocations) : metrics
   let budget=0,estimated=0,actual=0,unknown=0
   for(const t of tasks){
     const entry=meta[t.id],p=workspaceProgress(t,meta,statusDate,progressMode)
@@ -36,10 +41,10 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
     add(groups.stage,boardStage(t,meta,statusDate,progressMode),t)
     const owners=assignedNames(t,entry)
     for (const n of owners.length?owners:['未分配']) add(groups.owner,n,t)
-    const hours=entry?.people?.length?entry.people.reduce((sum,p)=>sum+p.hours,0):entry?.effortHours
-    if(hours==null && !metrics?.labor[t.id])unknown++
-    estimated+=(hours??0)+(metrics?.labor[t.id]??0)
-    budget+=metrics?.costs[t.id]??0
+    const effort = taskEfforts(t,entry,workspace?.resources ?? []).map(p => estimatedHours(t,settings,p))
+    if(effort.every(n => n == null) && !totals?.labor[t.id])unknown++
+    estimated+=effort.reduce<number>((sum,n)=>sum+(n??0),0)+(totals?.labor[t.id]??0)
+    budget+=totals?.costs[t.id]??0
     actual+=metrics?.minutes[t.id]??0
   }
   function bars(kind:keyof typeof groups,labels:Record<string,string>){
@@ -76,7 +81,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
       </div>
     </div>
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>重新加载统计</button></p>}
-    {live&&<div className="overview-metrics metrics-resources"><div><span>资源预算</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>
+    {live&&<div className="overview-metrics metrics-resources"><div><span>{settings?.autoBudget === false ? '手动预算' : '资源预算'}</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>
       <div><span>已估算工时</span><strong>{metrics?hours(estimated):'—'}</strong>{metrics&&unknown>0&&<small>{unknown} 项任务待估算</small>}</div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}{date?'截至状态日期的任务工时':'已记录任务工时'}</span><strong>{metrics?hours(actual/60):'—'}</strong></div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}未关联任务的项目工时</span><strong>{metrics?hours(metrics.projectMinutes/60):'—'}</strong></div></div>}
