@@ -11,7 +11,13 @@ export interface ToolbarAction {
   divider?: boolean
 }
 
-export default function ToolbarActionMenu({ label, actions, icon }: { label: string; actions: ToolbarAction[]; icon?: ReactNode }) {
+export default function ToolbarActionMenu({ label, actions, icon, align = 'left', iconOnly = false }: {
+  label: string
+  actions: ToolbarAction[]
+  icon?: ReactNode
+  align?: 'left' | 'right'
+  iconOnly?: boolean
+}) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -36,10 +42,10 @@ export default function ToolbarActionMenu({ label, actions, icon }: { label: str
       onClick={() => setOpen(value => !value)}
       onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}
       className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded border border-gray-300 bg-white px-2.5 text-[13px] text-gray-700 hover:bg-gray-50">
-      {icon}<span className="toolbar-menu-label">{label}</span><span aria-hidden="true" className="text-gray-400">▾</span>
+      {icon}{!iconOnly && <><span className="toolbar-menu-label">{label}</span><span aria-hidden="true" className="text-gray-400">▾</span></>}
     </button>
     {open && <div ref={menu} role="menu" tabIndex={-1} aria-label={label}
-      className="absolute left-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-24px)] rounded-lg border border-gray-200 bg-white py-1.5 shadow-xl"
+      className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full z-50 mt-1 w-64 max-w-[calc(100vw-24px)] rounded-lg border border-gray-200 bg-white py-1.5 shadow-xl`}
       onKeyDown={e => {
         e.stopPropagation()
         if (e.key === 'Escape') { e.preventDefault(); setOpen(false); trigger.current?.focus(); return }

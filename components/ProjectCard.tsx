@@ -14,13 +14,14 @@ import type { Project } from '@/types'
 
 interface ProjectCardProps {
   project: Project
+  starred?: boolean
   canManage?: boolean
   readOnly?: boolean
   selected?: boolean
   onToggleSelect?: () => void
 }
 
-export default function ProjectCard({ project, readOnly, canManage, selected, onToggleSelect }: ProjectCardProps) {
+export default function ProjectCard({ project, starred, readOnly, canManage, selected, onToggleSelect }: ProjectCardProps) {
   const dispatch = useAppDispatch()
   const [healthError, setHealthError] = useState('')
   const [healthSaving, setHealthSaving] = useState(false)
@@ -112,6 +113,7 @@ export default function ProjectCard({ project, readOnly, canManage, selected, on
             <Link href={`/projects/${project.id}`} title={project.name}>
               <span className="project-folder"><WorkspaceIcon name="folder" size={20} /></span>
               <h3>{project.name}</h3>
+              {starred && <span className="project-starred" title="已加星标" aria-label="已加星标" role="img"><WorkspaceIcon name="star" size={15} /></span>}
             </Link>
             {canManage && <div className="project-card-actions">
               <button aria-label="重命名" title="重命名" onClick={handleEdit}><WorkspaceIcon name="edit" size={15} /></button>

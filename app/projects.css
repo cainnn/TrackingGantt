@@ -145,6 +145,8 @@
   overflow:hidden;
 }
 .project-card-head a:hover h3 { color:var(--workspace-accent); }
+.project-starred { flex:none; color:#b77606; }
+.project-starred svg { fill:#ffc84d; }
 .project-card-actions { margin-right:-6px; color:#778da8; }
 .project-card-actions :is(button,label) { display:grid; place-items:center; width:26px; height:28px; border-radius:5px; }
 .project-card-actions button:hover { background:var(--workspace-active); color:var(--workspace-accent); }

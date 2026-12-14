@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { authFetch } from '@/lib/client/authFetch'
+import { useProjectStars } from '@/lib/client/useProjectStars'
 import { PROJECT_HEALTH, type ProjectHealth } from '@/lib/projectWorkspace'
 import { useAppDispatch } from '@/store/hooks'
 import { deleteProject } from '@/store/slices/projectSlice'
@@ -25,6 +26,7 @@ export default function ProjectGallery({ projects, canManage, readOnly, loading,
   const dispatch = useAppDispatch()
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('recent')
+  const { stars } = useProjectStars()
   const [health, setHealth] = useState<ProjectHealth | 'all'>('all')
   const [selecting, setSelecting] = useState(false)
   const query = search.trim().toLocaleLowerCase()
@@ -33,6 +35,7 @@ export default function ProjectGallery({ projects, canManage, readOnly, loading,
     .filter(p => health === 'all' || (p.health_status ?? 'none') === health)
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-CN')
       : sort === 'progress' ? (b.progress ?? 0) - (a.progress ?? 0)
+      : sort === 'starred' && stars.has(a.id) !== stars.has(b.id) ? Number(stars.has(b.id)) - Number(stars.has(a.id))
       : b.created_at.localeCompare(a.created_at))
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -107,6 +110,7 @@ export default function ProjectGallery({ projects, canManage, readOnly, loading,
       <label className="project-sort">
         <select aria-label="项目排序" value={sort} onChange={e => setSort(e.target.value)}>
           <option value="recent">最近创建</option>
+          <option value="starred">星标优先</option>
           <option value="name">项目名称</option>
           <option value="progress">进度从高到低</option>
         </select>
@@ -144,7 +148,7 @@ export default function ProjectGallery({ projects, canManage, readOnly, loading,
       </div>
       : <div className="project-gallery-grid" data-selecting={batch}>
         {visibleProjects.map(p => (
-          <ProjectCard key={p.id} project={p} readOnly={readOnly} canManage={canManage}
+          <ProjectCard key={p.id} project={p} starred={stars.has(p.id)} readOnly={readOnly} canManage={canManage}
             selected={selectedIds.has(p.id)} onToggleSelect={() => toggleSelect(p.id)} />
         ))}
       </div>}

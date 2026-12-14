@@ -4,7 +4,7 @@
 .project-progress-slot [data-toolbar-row=progress],
 .toolbar-save-actions { display:flex; align-items:center; gap:4px; white-space:nowrap; }
 .toolbar-status-link { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:4px; height:30px; color:#536475; font-size:12px; }
-.toolbar-status-link::before { content:""; height:14px; width:3px; border-radius:1px; background:#ce4b55; }
+.toolbar-status-link::before { content:""; height:12px; width:2px; border-radius:1px; background:#ce4b55; }
 .toolbar-status-link:hover:enabled { color:#1765bc; text-decoration:underline; }
 .project-progress-slot input[type=text] { height:28px; font-variant-numeric:tabular-nums; font-size:12px; }
 .project-progress-slot input[aria-invalid=false] { border-color:#e1e6eb; }

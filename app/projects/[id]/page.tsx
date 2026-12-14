@@ -32,7 +32,9 @@ import { useProjectFullscreen } from '@/lib/client/useProjectFullscreen'
 import { useLivePlan } from '@/lib/client/useLivePlan'
 import Link from 'next/link'
 import WorkspaceShell from '@/components/WorkspaceShell'
-import WorkspaceIcon, { type WorkspaceIconName } from '@/components/WorkspaceIcon'
+import WorkspaceIcon from '@/components/WorkspaceIcon'
+import ProjectActions from '@/components/ProjectViews/ProjectActions'
+import { useProjectStars } from '@/lib/client/useProjectStars'
 import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttChart/PeopleAllocationPicker'
 import { TaskDetailWorkspace } from '@/components/GanttChart/TaskDetailWorkspace'
 import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/ProjectViews/ProjectViews'
@@ -59,10 +61,6 @@ const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
 
 function taskColumns(keys: readonly string[]): OptionalCol[] {
   return allocationColumns(keys).filter((key): key is OptionalCol => OPTIONAL_COL_META.some(col => col.key === key))
-}
-
-const viewIcons: Record<ProjectView, WorkspaceIconName> = {
-  gantt:'gantt', board:'board', list:'list', calendar:'calendar', workload:'load', people:'people', dashboard:'chart',
 }
 
 export default function ProjectPage() {
@@ -108,6 +106,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
+  const { stars, toggleStar } = useProjectStars()
+  const starred = stars.has(projectId)
+  const reviewId = viewSnapshot?.statusReview ? viewSnapshot.versionId : undefined
+  useEffect(() => {
+    if (reviewId) setWorkspaceView('gantt')
+  }, [reviewId])
   const { fullscreen, toggleFullscreen } = useProjectFullscreen()
   const [smallScreen, setSmallScreen] = useState(false)
   useEffect(() => {
@@ -119,6 +123,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [])
   const modeInMenu = fullscreen || smallScreen
   const [progressHost, setProgressHost] = useState<HTMLDivElement | null>(null)
+  const [historyHost, setHistoryHost] = useState<HTMLDivElement | null>(null)
   const viewNav = useRef<HTMLElement>(null)
   useEffect(() => {
     const nav = viewNav.current
@@ -412,43 +417,59 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   if (!user) return null
 
+  const healthSelect = !viewSnapshot && <ProjectHealthSelect value={workspace.ready ? workspace.health : currentProject?.health_status}
+    disabled={isViewOnly || workspace.loading || workspace.saving || !workspace.ready} onChange={async health => {
+      if (await workspace.save({ action: 'health', health })) dispatch(setProjectHealth({ projectId, health }))
+    }} />
+  const shared = layouts.readOnly || layouts.loading
+  const openPeople = () => { setResourceTab('people'); setWorkspaceView('people') }
+  const syncLabel = livePlan.checking ? '检查更新中…' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'
+
   return (
     <WorkspaceShell projectFullscreen={fullscreen}
-      projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:()=>{setResourceTab('people');setWorkspaceView('people')}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
+      projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:openPeople}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
     }}>
       <header className="project-workspace-header">
         <div className="project-heading-main">
           <div className="project-title-row">
             <Link className="project-folder-link" href="/dashboard" aria-label="返回所有项目" title="返回所有项目" onClick={e => { if (!confirmLeave()) e.preventDefault() }}>
-              <WorkspaceIcon name="folder" size={20} />
+              <WorkspaceIcon name="project" size={19} />
             </Link>
             <h1 title={currentProject?.name}>{currentProject?.name ?? '加载中…'}</h1>
-            {!viewSnapshot && <ProjectHealthSelect value={workspace.ready ? workspace.health : currentProject?.health_status} disabled={isViewOnly || workspace.loading || workspace.saving || !workspace.ready} onChange={async health => {
-              if (await workspace.save({ action: 'health', health })) dispatch(setProjectHealth({ projectId, health }))
-            }} />}
+            {!shared && <button type="button" className="project-star" aria-label="星标项目" aria-pressed={starred}
+              title={starred ? '取消星标' : '添加星标（仅在此浏览器保存）'} onClick={() => toggleStar(projectId)}>
+              <WorkspaceIcon name="star" size={18} />
+            </button>}
+            {healthSelect}
             {(viewSnapshot || isViewOnly) && <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : '只读项目'}</span>}
           </div>
         </div>
-        {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : currentProject.is_project_manager ? '项目经理' : '项目成员'}</span>}
         {!modeInMenu && modeSwitch}
-        <div className="project-heading-progress" title="叶子任务按工期加权汇总">
-          <span>项目进度 <strong data-project-progress>{projectProgressPct}%</strong></span>
+        <div className="project-heading-progress" title="项目进度，按叶子任务的工期加权汇总">
+          <span className="sr-only">项目进度</span><strong data-project-progress>{projectProgressPct}%</strong>
           <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
         </div>
         {loadedBaseline && <button type="button" aria-label="检查后台更新" disabled={livePlan.checking || draftHistory.saving}
-          title="每 10 秒检查后台更新；切回页面时立即检查。编辑中的内容会保留。" onClick={livePlan.check}
+          title={syncLabel + '。每 10 秒检查后台更新，切回页面时立即检查。编辑中的内容会保留。'} onClick={livePlan.check}
           data-state={livePlan.error ? "error" : livePlan.pending || draftChanged ? "pending" : livePlan.checking ? "checking" : "synced"}
           className={`project-sync ${livePlan.error ? 'text-red-600' : livePlan.pending ? 'text-amber-700' : 'text-gray-500'}`}>
-          {livePlan.checking ? '检查更新中…' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'}
+          <span>{syncLabel}</span>
         </button>}
+        {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : currentProject.is_project_manager ? '项目经理' : '项目成员'}</span>}
+        <div className="project-heading-actions">
+          <div className="project-history-slot" ref={setHistoryHost} />
+          {currentProject?.id === projectId && <ProjectActions projectId={projectId} projectName={currentProject.name}
+            hourly={isMinute} modeSwitch={modeSwitch} healthSelect={healthSelect} progress={projectProgressPct}
+            readOnly={isViewOnly} shared={shared} onPeople={openPeople} onFullscreen={toggleFullscreen}
+            onProjects={() => { if (confirmLeave()) router.push('/dashboard') }} />}
+        </div>
       </header>
       <div className="project-view-bar">
         <nav ref={viewNav} className="project-view-nav scrollbar-hide" aria-label="项目视图">
           {Object.entries(PROJECT_VIEWS).map(([key, label]) => (
             <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined}
               onClick={() => setWorkspaceView(key as ProjectView)}>
-              <WorkspaceIcon name={viewIcons[key as ProjectView]} size={16} />
               {label}
             </button>
           ))}
@@ -458,7 +479,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {workspaceView !== 'gantt' && <span className="project-view-date"><button type="button" title={ordinary ? '定位到今天' : '定位到状态日期'} disabled={!progressStatusDate} onClick={()=>{setWorkspaceView('gantt');setTimelineRequest(prev=>({kind:'status',id:(prev?.id??0)+1}))}}><i />{ordinary ? '今天' : '状态日期'} <strong>{progressStatusDate ? progressStatusDate.slice(0, isMinute && !ordinary ? 16 : 10).replace('T', ' ') : '未设置'}</strong>{!ordinary && previewStatusDate && <em>预览</em>}</button></span>}
           <div className="project-progress-slot" ref={setProgressHost} />
         </div>
-        <ProjectGuide key={workspaceView} view={workspaceView} />
         <button type="button" className="project-fullscreen-toggle" data-action="toggle-fullscreen"
           aria-label={fullscreen ? '退出全屏' : '全屏'} aria-pressed={fullscreen}
           title={fullscreen ? '退出全屏（Esc）' : '全屏'} onClick={toggleFullscreen}>
@@ -470,6 +490,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </svg>
           <span>{fullscreen ? '退出全屏' : '全屏'}</span>
         </button>
+        <ProjectGuide key={workspaceView} view={workspaceView} />
       </div>
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
@@ -529,6 +550,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
         progressHost={progressHost}
+        historyHost={modeInMenu ? null : historyHost}
         initialBaseline={loadedBaseline}
         displayStatusDate={previewStatusDate ?? effectiveStatusDate}
         onZoomChange={width => { setWorkspaceView('gantt'); setColW(clampTimelineZoom(width)) }}
@@ -538,7 +560,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         remotePlan={livePlan.pending}
         projectId={projectId}
         readOnly={isViewOnly}
-        shared={layouts.readOnly || layouts.loading}
+        shared={shared}
         isMinute={isMinute}
         colW={colW}
         onExpandAll={() => setExpandAllSignal(n => n + 1)}

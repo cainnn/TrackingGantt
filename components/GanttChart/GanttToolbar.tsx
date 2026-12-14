@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/client/projectLinks'
 import { TIMELINE_ZOOM, timelineScale } from '@/lib/workspaceFilters'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react'
 import { createPortal } from 'react-dom'
@@ -143,32 +144,12 @@ const IcoCollapseAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="
 const IcoExpandAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4-4 4 4M3 8h10m-9 2 4 4 4-4"/></svg>
 const IcoDelete = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4"/></svg>
 
-async function copyText(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch { /* fall through for HTTP or denied clipboard permission */ }
-  }
-
-  const input = document.createElement('textarea')
-  input.value = text
-  input.setAttribute('readonly', '')
-  input.style.position = 'fixed'
-  input.style.opacity = '0'
-  document.body.appendChild(input)
-  input.select()
-  let copied = false
-  try { copied = document.execCommand('copy') } catch { /* manual copy below */ }
-  document.body.removeChild(input)
-  return copied
-}
-
 const StatusVersionDialog = dynamic(() => import('./StatusVersionDialog'), { ssr: false })
 
 // ── Props ─────────────────────────────────────────────────────────────────
 interface GanttToolbarProps {
   progressHost: HTMLDivElement | null
+  historyHost: HTMLDivElement | null
   projectId: string
   initialBaseline: SaveBaseline
   secondaryView?: boolean
@@ -208,6 +189,7 @@ interface GanttToolbarProps {
 
 export default function GanttToolbar({
   progressHost,
+  historyHost,
   projectId,
   initialBaseline,
   readOnly,
@@ -1284,6 +1266,13 @@ export default function GanttToolbar({
   }, [dispatch, handleCopy, handlePaste, readOnly, secondaryView])
 
   const sep = <span className="toolbar-divider" aria-hidden="true" />
+  const statusVersionButton = statusAllowed && (
+    <button type="button" className="toolbar-status-version" data-action="status-versions"
+      disabled={history.saving} aria-label="状态日期版本" aria-haspopup="dialog" onClick={openStatus}
+      title={canSaveStatus ? '状态日期版本 · 核对到期任务，保存或查看版本' : '查看状态日期版本'}>
+      <WorkspaceIcon name="history" size={18} /><span>状态日期版本</span>
+    </button>
+  )
 
   const criticalPathButton = onToggleCriticalPath && <CriticalPathButton
     active={!!showCriticalPath} analysis={criticalAnalysis} onToggle={onToggleCriticalPath} />
@@ -1483,6 +1472,7 @@ export default function GanttToolbar({
       </div>
 
       {/* The toolbar owns the draft and renders its controls beside the project views. */}
+      {historyHost && createPortal(statusVersionButton, historyHost)}
       {progressHost && (!secondaryView || hasChanges || history.uncertain) && createPortal(
         <div data-toolbar-row="progress" role="group" aria-label="进度与保存">
           {!secondaryView && ordinary && <button type="button" className="toolbar-status-link" data-action="jump-today"
@@ -1521,14 +1511,7 @@ export default function GanttToolbar({
             </div>
           )}
 
-          {!secondaryView && statusAllowed && <button type="button" className="toolbar-status-version"
-            data-action="status-versions" disabled={history.saving} aria-label="状态日期版本" aria-haspopup="dialog"
-            title={canSaveStatus ? (ordinary ? '可选。单独核对并保存状态日期版本，日常填报直接点保存即可' : '核对到期任务，保存或查看状态日期版本') : '查看状态日期版本'} onClick={openStatus}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-              strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2" y="4" width="16" height="14" rx="2"/><path d="M6 2v4m8-4v4M2 8h16M7 13l2 2 4-4"/>
-            </svg><span>状态日期版本</span>
-          </button>}
+          {!historyHost && !secondaryView && statusVersionButton}
 
           {/* Diff filter indicator */}
           {diffFilter && (
