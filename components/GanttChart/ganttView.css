@@ -59,7 +59,8 @@
 .gantt-schedule[data-row-height="44"] .group-add-row :is(input,button) { height:36px; }
 .gantt-schedule[data-row-height="44"] .group-add-row button { padding-inline:7px; }
 .gantt-schedule[data-row-height="44"] .task-row-menu-trigger { min-height:34px; }
-.gantt-schedule[data-row-height="44"] .task-branch-toggle { min-height:32px; }
+.gantt-schedule[data-row-height="44"] .task-branch-toggle { position:relative; }
+.gantt-schedule[data-row-height="44"] .task-branch-toggle::before { content:''; position:absolute; inset:-11px -5px; }
 @media (pointer:coarse) {
   .gv-menu button { min-height:42px; font-size:14px; }
   .gv-skins button { width:38px; }

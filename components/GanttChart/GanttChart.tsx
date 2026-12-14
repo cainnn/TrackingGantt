@@ -4,6 +4,7 @@ import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import { layoutTaskLabel, customBarInk, dateBadges, taskAvatars } from '@/lib/ganttLabels'
 import TaskAvatars from './TaskAvatars'
 import { DEFAULT_GANTT_VIEW, ganttRowSize, type GanttViewOptions } from '@/lib/ganttView'
+import { civilDayNumber, civilOffset, workingDayAxis } from '@/lib/ganttDayAxis'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { DURATION_STEPS } from '@/lib/projectSettings'
@@ -387,11 +388,11 @@ export default function GanttChart({
   const colW = colWProp ?? DEF_COLW
   const { row: ROW_H, bar: BAR_H } = useRowSize(appearance.mode)
   const BAR_TOP = (ROW_H - BAR_H) / 2
-  const showWeekdays = appearance.weekdays && colW >= 14 && colW < 240
+  const dayScale = colW >= 14 && colW < 240
+  const showWeekdays = appearance.weekdays && dayScale
   const HDR_H = HDR_H1 + (showWeekdays ? 32 : 20)
   const dragStep=taskDragStep(colW,isMinute)
   const subdayDrag=dragStep<1440
-  const prevColWRef = useRef(colW)
   const pendingTimelineCenter = useRef<number | null>(null)
 
   // ── Expand/collapse ────────────────────────────────────────────────────
@@ -682,10 +683,6 @@ export default function GanttChart({
     requestAnimationFrame(() => { scrollHLock.current = false })
   }, [measureViewport])
 
-  // ── Zoom: keep viewport center stable ─────────────────────────────────
-  // 用 ref 缓存任务日期范围（天数偏移），避免声明顺序问题
-  const taskRangeRef = useRef<{ minDay: number; maxDay: number; totalDays: number }>({ minDay: 0, maxDay: 60, totalDays: 60 })
-
   // ── Sync scroll: vertical sync between left and right panels ──
   const scrollVLock = useRef(false)
 
@@ -788,7 +785,7 @@ export default function GanttChart({
   }, [tasks])
 
   // ── Date range ──────────────────────────────────────────────────────────
-  const { origin, totalDays } = useMemo(() => {
+  const { origin, totalDays: calendarDays } = useMemo(() => {
     if (!tasks.length) {
       const o=sod(new Date()); o.setDate(o.getDate()-o.getDay())
       return { origin:o, totalDays:isMinute ? MINUTE_TIMELINE_DAYS : 60 }
@@ -808,23 +805,35 @@ export default function GanttChart({
       return { origin: sod(mn), totalDays: Math.max(MINUTE_TIMELINE_DAYS, Math.ceil(diffDays(sod(mn), mx)) + 1) }
     }
     const o=sod(mn); o.setDate(o.getDate()-o.getDay()-60)
-    return { origin:o, totalDays:diffDays(o, addDays(sod(mx),21)) }
+    return { origin:o, totalDays:civilDayNumber(mx) + 21 - civilDayNumber(o) }
   }, [tasks, currentProject?.start_date, currentProject?.end_date, isMinute, statusDate, showComparison, diffFilter, comparisonMap])
 
-  // 像素/分钟：colW 是像素/天，1440 分钟/天。小时级精度由此派生。
+  const workWeek = activeSettings?.calendar
+  const originDay = civilDayNumber(origin)
+  const workAxis = useMemo(() => appearance.daysOff ? null : workingDayAxis(originDay, workWeek),
+    [appearance.daysOff, originDay, workWeek])
+  const axis = dayScale ? workAxis : null
+  const totalDays = axis ? Math.max(1, axis.column(calendarDays)) : calendarDays
+  const tickDate = (column: number) => addDays(origin, axis?.offset(column) ?? column)
   const pxPerMin = colW / 1440
   const dateToX = useCallback((d: Date) => {
-    if (isMinute) return diffMins(origin, d) * pxPerMin
-    const days = (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(origin.getFullYear(), origin.getMonth(), origin.getDate())) / 86400000
-    return (days + (d.getHours() * 60 + d.getMinutes()) / 1440) * colW
-  }, [origin, pxPerMin, colW, isMinute])
+    if (isMinute && !axis) return diffMins(origin, d) * pxPerMin
+    const offset = civilOffset(d, originDay)
+    return (axis?.column(offset) ?? offset) * colW
+  }, [origin, originDay, axis, pxPerMin, colW, isMinute])
+  const slackWidth = (end: string, minutes: number) => {
+    if (minutes <= 0) return 0
+    if (!axis) return minutes * pxPerMin
+    const at = civilOffset(new Date(end), originDay)
+    return (axis.column(at + minutes / 1440) - axis.column(at)) * colW
+  }
   const xToStatusDate = useCallback((x: number) => {
     const rawMins = x / pxPerMin
     const snap = isMinute ? SNAP_MIN : 1440
     const mins = Math.round(rawMins / snap) * snap
-    const d = addMins(origin, mins)
+    const d = addMins(origin, axis ? Math.round(axis.offset(mins / 1440) * 1440) : mins)
     return fmtDt(isMinute ? d : sod(d))
-  }, [origin, pxPerMin, isMinute])
+  }, [origin, axis, pxPerMin, isMinute])
   const initialTaskX = useCallback((reference: Date): number | null => {
     let minTs = Infinity
     let maxTs = -Infinity
@@ -863,20 +872,13 @@ export default function GanttChart({
     Math.round(lag * (isMinute ? 60 : 1440))
   ), [isMinute])
 
-  // ── 更新任务日期范围缓存 + 缩放居中 ────────────────────────────────────
-  useEffect(() => {
-    let mn = Infinity, mx = -Infinity
-    tasks.forEach(t => {
-      if (t.start_date) { const d = diffDays(origin, new Date(t.start_date)); if (d < mn) mn = d }
-      if (t.end_date)   { const d = diffDays(origin, new Date(t.end_date));   if (d > mx) mx = d }
-    })
-    taskRangeRef.current = { minDay: mn === Infinity ? 0 : mn, maxDay: mx === -Infinity ? totalDays : mx, totalDays }
-  }, [tasks, origin, totalDays])
-
-  useEffect(() => {
-    const prev = prevColWRef.current
-    if (prev === colW) return
-    prevColWRef.current = colW
+  // Convert the old center back to a civil date before projecting it on the new
+  // axis. The browser can already have clamped scrollLeft after shrinking.
+  const lastScale = useRef({ axis, colW, originDay })
+  React.useLayoutEffect(() => {
+    const prev = lastScale.current
+    lastScale.current = { axis, colW, originDay }
+    if (prev.colW === colW && prev.axis === axis) return
     const el = rightRef.current
     if (!el) return
     const viewW = el.clientWidth
@@ -886,10 +888,10 @@ export default function GanttChart({
       syncTimelineScrollLeft(Math.max(0, dateToX(new Date(center)) - viewW / 2))
       return
     }
-    // Keep the date under the viewport center fixed while zooming.
-    const centerDay = (el.scrollLeft + viewW / 2) / prev
-    syncTimelineScrollLeft(Math.max(0, centerDay * colW - viewW / 2))
-  }, [colW, dateToX, syncTimelineScrollLeft])
+    const oldCenter = (viewport.left + viewW / 2) / prev.colW
+    const centerDay = (prev.axis?.offset(oldCenter) ?? oldCenter) + (prev.originDay - originDay)
+    syncTimelineScrollLeft(Math.max(0, (axis?.column(centerDay) ?? centerDay) * colW - viewW / 2))
+  }, [colW, axis, originDay, viewport.left, dateToX, syncTimelineScrollLeft])
 
   // ── Initial scroll: center on status date or today ─────────────────────
   const scrolledForProject = useRef<string>('')
@@ -1146,9 +1148,6 @@ export default function GanttChart({
   // are created. This also bounds the hourly grid on long plans.
   const tickIndices = (size: number, count: number) => rangeIndices(viewportRange(count, size, viewport.left, viewport.width, 2))
   const dayTicks = tickIndices(colW, totalDays)
-  const workWeek = activeSettings?.calendar
-  // Use the civil date of the first column. Local timestamps cross DST boundaries.
-  const originDay = Date.UTC(origin.getFullYear(), origin.getMonth(), origin.getDate()) / 86400000
   const restDays = new Set(appearance.daysOff ? dayTicks.filter(d => workWeek
     ? !calendarDay(workWeek, originDay + d)
     : [0, 6].includes((origin.getDay() + d) % 7)) : [])
@@ -1157,11 +1156,12 @@ export default function GanttChart({
   ].filter(([a, b]) => b > a) : []
   const visibleMonths = (() => {
     const months: { label: string; startD: number; endD: number }[] = []
-    const first = addDays(origin, dayTicks[0] ?? 0), last = dayTicks.at(-1) ?? 0
+    const first = tickDate(dayTicks[0] ?? 0), last = tickDate(dayTicks.at(-1) ?? 0)
     let date = new Date(first.getFullYear(), first.getMonth(), 1)
-    while (diffDays(origin, date) <= last) {
+    while (date <= last) {
       const next = new Date(date.getFullYear(), date.getMonth() + 1, 1)
-      months.push({ label: `${date.getFullYear()}年${date.getMonth() + 1}月`, startD: Math.max(0, diffDays(origin, date)), endD: Math.min(totalDays, diffDays(origin, next)) })
+      const startD = Math.max(0, dateToX(date) / colW), endD = Math.min(totalDays, dateToX(next) / colW)
+      if (endD > startD) months.push({ label: `${date.getFullYear()}年${date.getMonth() + 1}月`, startD, endD })
       date = next
     }
     return months
@@ -1296,12 +1296,14 @@ export default function GanttChart({
   const handleStatusDateKey = useCallback((e: React.KeyboardEvent) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || !effectiveChartStatusDate) return
     e.preventDefault(); e.stopPropagation()
-    const minutes = (isMinute ? (e.shiftKey ? 1440 : SNAP_MIN) : (e.shiftKey ? 7 : 1) * 1440) * (e.key === 'ArrowRight' ? 1 : -1)
+    const step = (isMinute ? (e.shiftKey ? 1440 : SNAP_MIN) : (e.shiftKey ? 7 : 1) * 1440) * (e.key === 'ArrowRight' ? 1 : -1)
+    const minutes = axis && !e.shiftKey
+      ? axis.shiftMinutes(civilOffset(new Date(effectiveChartStatusDate), originDay), step) : step
     const date = addMinutesStr(isMinute ? alignHour(effectiveChartStatusDate) : effectiveChartStatusDate, minutes)
     if (!date) return
     if (readOnly || viewSnapshot) { setPreviewStatusDate(date); onStatusDatePreviewChange?.(date) }
     else { dispatch(labelDraftStep('移动状态日期线')); dispatch(setStatusDate({ projectId, statusDate: date })) }
-  }, [isMinute, effectiveChartStatusDate, readOnly, viewSnapshot, dispatch, projectId, onStatusDatePreviewChange])
+  }, [isMinute, effectiveChartStatusDate, axis, originDay, readOnly, viewSnapshot, dispatch, projectId, onStatusDatePreviewChange])
 
   const barDragJustEndedRef = useRef(false)
   const handleBarClick = useCallback((e: React.MouseEvent, taskId: string) => {
@@ -1543,7 +1545,10 @@ export default function GanttChart({
         if (drag.dragging || Math.abs(dx) > 4) {
           setHoverPoint({ x: e.clientX, y: e.clientY })
           const minsRaw = Math.round(dx * 1440 / colW)
-          const mins = Math.round(minsRaw / dragStep) * dragStep
+          const visibleMins = Math.round(minsRaw / dragStep) * dragStep
+          const resizeEnd = drag.mode === 'resize-right'
+          const mins = axis ? axis.shiftMinutes(civilOffset(resizeEnd ? drag.origEnd : drag.origStart, originDay),
+            visibleMins, resizeEnd) : visibleMins
           const days = mins / 1440
           const orig = tasks.find(t => t.id === drag.taskId)
           if (!orig) return
@@ -1711,7 +1716,8 @@ export default function GanttChart({
         const dx = svgX - depDrag.startX
         const rawMinutes = dx * 1440 / colW
         const step = isMinute ? SNAP_MIN : dragStep
-        const deltaLag = Math.round(rawMinutes / step) * step
+        const visibleLag = Math.round(rawMinutes / step) * step
+        const deltaLag = axis ? axis.shiftMinutes(axis.offset(depDrag.startX / colW), visibleLag) : visibleLag
         if (!depDrag.dragging && Math.abs(dx) > 3) {
           setDepDrag(prev => prev ? { ...prev, dragging: true, deltaLag } : null)
         } else if (depDrag.dragging && deltaLag !== depDrag.deltaLag) {
@@ -1721,7 +1727,7 @@ export default function GanttChart({
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [scheduleOptions, scheduleEnabled, drag, tasks, deps, getSvgX, colW, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
+  }, [scheduleOptions, scheduleEnabled, drag, tasks, deps, getSvgX, colW, axis, originDay, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
 
   // ── Global mouseup ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -3023,8 +3029,17 @@ export default function GanttChart({
     const min = Math.min(...starts), max = Math.max(...ends)
     const width = Math.max(160, rightRef.current.clientWidth - 80)
     const days = Math.max(isMinute ? 30 / 1440 : 1, (max - min) / 86400000)
-    const scale = Math.max(0.1, Math.min(isMinute ? 2880 : 56, width / days))
-    const center = (min + max) / 2
+    let scale = Math.max(0.1, Math.min(isMinute ? 2880 : 56, width / days))
+    let center = (min + max) / 2
+    if (workAxis && scale < 240) {
+      const from = workAxis.column(civilOffset(new Date(min), originDay))
+      const to = workAxis.column(civilOffset(new Date(max), originDay))
+      const fitDays = Math.min(isMinute ? 239 : 56, width / Math.max(1, to - from))
+      if (fitDays >= 14) {
+        scale = fitDays
+        center = addDays(origin, workAxis.offset((from + to) / 2)).getTime()
+      }
+    }
     if (kind === 'selection') {
       setExpanded(prev => ({ ...prev, ...Object.fromEntries(tasks.filter(t => selectedIds.some(id => getDescendantIds(t.id, tasks).includes(id))).map(t => [t.id, true])) }))
     }
@@ -3042,17 +3057,21 @@ export default function GanttChart({
   }, [timelineRequest]) // explicit navigation only; editing does not move the viewport
 
   useEffect(() => {
+    function centerTime() {
+      const el = rightRef.current
+      const column = ((el?.scrollLeft ?? 0) + (el?.clientWidth ?? 0) / 2) / colW
+      if (axis) return addDays(origin, axis.offset(column)).getTime()
+      return isMinute ? origin.getTime() + column * 86400000 : addDays(origin, column).getTime()
+    }
     onCaptureReady?.(() => ({
       expanded, filters: Object.fromEntries(Object.entries(colFilters).map(([key, values]) => [key, [...values!]])),
       sortCol, sortDir, widths: colWidthOverrides, nameWidth: nameW, panelWidth: panelW,
       panelCollapsed, rightCollapsed,
-      centerTime: isMinute
-        ? origin.getTime() + ((rightRef.current?.scrollLeft ?? 0) + (rightRef.current?.clientWidth ?? 0) / 2) / colW * 86400000
-        : addMins(origin, ((rightRef.current?.scrollLeft ?? 0) + (rightRef.current?.clientWidth ?? 0) / 2) / colW * 1440).getTime(),
+      centerTime: centerTime(),
       scrollTop: leftRef.current?.scrollTop ?? 0,
     }))
     return () => onCaptureReady?.(null)
-  }, [onCaptureReady, expanded, colFilters, sortCol, sortDir, colWidthOverrides, nameW, panelW, panelCollapsed, rightCollapsed, origin, colW, isMinute])
+  }, [onCaptureReady, expanded, colFilters, sortCol, sortDir, colWidthOverrides, nameW, panelW, panelCollapsed, rightCollapsed, origin, colW, isMinute, axis])
 
   useEffect(() => {
     if (!viewRestore) return
@@ -3883,7 +3902,7 @@ export default function GanttChart({
                       return nodes
                     })()
                   : dayTicks.map(d => {
-                      const date = addDays(origin,d)
+                      const date = tickDate(d)
                       const rest = restDays.has(d)
                       const x    = d*colW
                       return (
@@ -4117,7 +4136,7 @@ export default function GanttChart({
                 const x = d * colW
                 const rest = restDays.has(d)
                 return (
-                  <g key={`bd${d}`} data-grid-date={fmtDate(addDays(origin, d))} data-rest-day={rest || undefined}>
+                  <g key={`bd${d}`} data-grid-date={fmtDate(tickDate(d))} data-rest-day={rest || undefined}>
                     {rest ? <rect x={x} y={0} width={colW} height={plotHeight} fill="#f5f8fc"/> :
                       offHours.map(([a,b]) => <rect key={a} x={x + a * colW / 24} width={(b-a) * colW / 24}
                         height={plotHeight} fill="#f6f8fc" pointerEvents="none" data-rest-hours={a + '-' + b} />)}
@@ -4225,8 +4244,8 @@ export default function GanttChart({
           {(showTotal || showFree) && viewportRows.map(({ row: { task }, index }) => {
             const timing = scheduleAnalysis?.tasks.get(task.id)
             if (!timing || !task.end_date) return null
-            const total = showTotal ? Math.max(0, timing.totalSlack ?? 0) * pxPerMin : 0
-            const free = showFree ? Math.max(0, timing.freeSlack ?? 0) * pxPerMin : 0
+            const total = showTotal ? slackWidth(task.end_date, timing.totalSlack ?? 0) : 0
+            const free = showFree ? slackWidth(task.end_date, timing.freeSlack ?? 0) : 0
             if (!total && !free) return null
             const x = dateToX(new Date(task.end_date))
             const y = index * ROW_H + BAR_TOP
@@ -4238,8 +4257,12 @@ export default function GanttChart({
             </g>
           })}
 
-          {/* Keep the wide drag target behind the interactive bars and links.
-              Draw the visible status line last so it still crosses the bars. */}
+          {/* Fixed guides go behind the task text and assignees. Only the
+              editable cutoff needs to cross the bars while it is moving. */}
+          {calendarToday != null && <line data-calendar-today="body" x1={calendarToday} x2={calendarToday}
+            y1={0} y2={plotHeight} stroke="#e4485c" strokeWidth={1.5} strokeDasharray="5 3" pointerEvents="none" />}
+          {statusMarker && !statusDateDrag && <line x1={statusMarker.x} x2={statusMarker.x} y1={0} y2={plotHeight}
+            data-today-marker={todayMarker ? 'body' : undefined} stroke="#e4485c" strokeWidth={1.5} pointerEvents="none" />}
           {statusMarker && !todayMarker && !viewSnapshot?.statusReview && <line
             x1={statusMarker.x} y1={0} x2={statusMarker.x} y2={plotHeight}
             stroke="transparent" strokeWidth={14}
@@ -4412,7 +4435,7 @@ export default function GanttChart({
             const pct   = Math.max(0, Math.min(1, progress / 100))
             const doneW = w * pct
             const timing = scheduleAnalysis?.tasks.get(t.id)
-            const shadow = Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0) * pxPerMin
+            const shadow = slackWidth(t.end_date, Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0))
             const hovered = hoveredBar === t.id
             const label = layoutTaskLabel(t.name, x, w, viewport, { progress: pct > 0 ? Math.round(pct * 100) : undefined,
               slack: shadow, placement, avatarWidth: avatars?.width })
@@ -4564,24 +4587,14 @@ export default function GanttChart({
             )
           })}
           {/* Status date */}
-          {calendarToday != null && <line data-calendar-today="body" x1={calendarToday} x2={calendarToday}
-            y1={0} y2={plotHeight} stroke="#e4485c" strokeWidth={1.5} strokeDasharray="5 3" pointerEvents="none" />}
-          {statusMarker && (() => {
+          {statusMarker && statusDateDrag && (() => {
             const { x: sx, label } = statusMarker
             const badgeW = Math.max(92, label.length * 7 + 16)
             return (
-              <g>
-                <line x1={sx} y1={0} x2={sx} y2={plotHeight} data-today-marker={todayMarker ? 'body' : undefined}
-                      stroke="#e4485c" strokeWidth={statusDateDrag ? 2.5 : 1.5}
-                      pointerEvents="none" />
-                {statusDateDrag && (
-                  <g pointerEvents="none">
-                    <rect x={sx - badgeW / 2} y={8} width={badgeW} height={24} rx={4}
-                          fill="#ef4444" opacity={0.94} />
-                    <text x={sx} y={24} textAnchor="middle" fontSize={12}
-                          fill="white" fontWeight={700}>{label}</text>
-                  </g>
-                )}
+              <g pointerEvents="none">
+                <line x1={sx} y1={0} x2={sx} y2={plotHeight} stroke="#e4485c" strokeWidth={2.5} />
+                <rect x={sx - badgeW / 2} y={8} width={badgeW} height={24} rx={4} fill="#ef4444" opacity={0.94} />
+                <text x={sx} y={24} textAnchor="middle" fontSize={12} fill="white" fontWeight={700}>{label}</text>
               </g>
             )
           })()}
