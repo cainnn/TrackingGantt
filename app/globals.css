@@ -525,9 +525,37 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
 .list-new-task button,.list-load-more { color:#1661ab; padding:5px 8px; }
 
 .project-view-content { position:absolute; inset:0; }
-.gantt-load-switch { display:flex; justify-content:flex-end; padding:0 18px; border-top:1px solid #dde5eb; background:#fff; }
-.gantt-load-switch button { color:#315f80; font-size:12px; padding:3px 12px; }
-.gantt-load-drawer { position:relative; height:38%; min-height:120px; border-top:1px solid #d9e1e8; }
+.gantt-load-switch {
+  display:flex; flex:none; align-items:center; justify-content:flex-end; gap:12px;
+  padding:2px 14px; border-top:1px solid #dde5eb; background:white; color:#435a70;
+  font-size:12px; white-space:nowrap;
+}
+.gantt-load-switch > button { color:#315f80; padding:4px 7px; border-radius:4px; }
+.chart-zoom, .chart-zoom button { display:flex; align-items:center; justify-content:center; }
+.chart-zoom::before { content:''; height:16px; width:1px; background:#dce3e8; margin-right:14px; }
+.chart-zoom > span { color:#526778; margin-right:8px; }
+.chart-zoom button { height:26px; width:28px; border-radius:4px; color:#345679; }
+.chart-zoom button[data-chart-zoom-reset] {
+  width:50px; font-variant-numeric:tabular-nums; font-weight:550; color:#263e54;
+}
+.chart-zoom svg { fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; }
+.chart-zoom button:disabled { cursor:default; color:#b3bdc5; }
+.gantt-load-switch button:enabled:hover { background:#edf4fb; color:#125bb0; }
+.gantt-load-switch button:focus-visible { outline:2px solid #1764bc; outline-offset:-2px; }
+@media (pointer:coarse), (max-width:540px) {
+  .gantt-load-switch { gap:6px; padding-inline:6px; justify-content:space-between; }
+  .chart-zoom::before { display:none; }
+  .chart-zoom > span { margin-right:3px; }
+  .chart-zoom button { width:34px; height:34px; }
+  .gantt-load-switch > button { padding:6px 4px; }
+}
+@media (max-width:310px) {
+  .chart-zoom > span { display:none; }
+}
+.gantt-load-drawer {
+  position:relative; height:38%; min-height:min(120px, max(0px, 100% - 130px));
+  border-top:1px solid #d9e1e8;
+}
 .view-create-task { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; }
 .view-create-task label { flex-basis:100%; font-size:12px; }
 .view-create-task input { width:100%; margin-top:5px; }

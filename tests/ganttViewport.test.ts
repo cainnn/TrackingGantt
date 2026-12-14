@@ -54,11 +54,12 @@ test('whole chart zoom holds the center date and reverses clamping at either bou
   for (const start of [0, 12, 1444, 2393]) {
     const initial = measureScrollAxis(undefined, start, 607, 3000)
     let axis = initial
-    for (const size of [754, 841, 1456, 326, 607]) {
-      axis = measureScrollAxis(axis, Math.min(axis.position, 3000 - size), size, 3000, true)
+    for (const size of [754, 841, 1456, 3470, 3520, 326, 607]) {
+      const extent = Math.max(3000, size)
+      axis = measureScrollAxis(axis, Math.min(axis.position, extent - size), size, extent, true)
       assert.ok(axis.position >= 0 && axis.position <= axis.limit)
       assert.equal(axis.desired + Math.round(size / 2), start + 304)
-      axis = measureScrollAxis(axis, axis.position, size, 3000)
+      axis = measureScrollAxis(axis, axis.position, size, extent)
     }
     assert.deepEqual(axis, initial)
   }

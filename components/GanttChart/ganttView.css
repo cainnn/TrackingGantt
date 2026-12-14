@@ -40,6 +40,24 @@
 .gv-skins { display:flex; justify-content:space-evenly; padding-inline:6px; }
 .gv-skins button { width:34px; padding:0; justify-content:center; border-radius:4px; }
 
+/* Both scrollers share one logical coordinate space. Clip the unscaled
+   layout box so focus or scrollIntoView cannot move the surrounding app. */
+/* The shared viewport restores both axes after clamping. Browser anchoring
+   can otherwise restore one pane to an intermediate zoom's last row. */
+.gantt-schedule, .gantt-zoom-content [data-gantt-grid], .gantt-zoom-content [data-timeline-scroll] {
+  overflow-anchor:none;
+}
+.gantt-zoom-frame { position:relative; overflow:clip; flex:1; }
+.gantt-zoom-content {
+  display:flex; position:absolute; top:0; left:0; overflow:hidden;
+  transform-origin:top left;
+}
+@container gantt-panel (max-width:180px) {
+  .gantt-task-grid { min-width:calc(190px + var(--extra-fields)); }
+  .group-add-actions { width:180px; transform:none; }
+  .group-add-actions small { display:none; }
+}
+
 /* Only change the table dividers. The widths, chart dates and header hit areas stay fixed. */
 .gantt-schedule:is([data-skin=none],[data-skin=horizontal]) [data-task-row] > * {
   border-right-color:transparent;

@@ -3,7 +3,7 @@ import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { layoutTaskLabel, customBarInk, dateBadges, taskAvatars } from '@/lib/ganttLabels'
 import TaskAvatars from './TaskAvatars'
-import { DEFAULT_GANTT_VIEW, ganttRowSize, type GanttViewOptions } from '@/lib/ganttView'
+import { CHART_ZOOM, DEFAULT_GANTT_VIEW, ganttRowSize, type GanttViewOptions } from '@/lib/ganttView'
 import { civilDayNumber, civilOffset, workingDayAxis } from '@/lib/ganttDayAxis'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
@@ -386,6 +386,8 @@ export default function GanttChart({
   const baselineTaskMap = useMemo(() => new Map(statusBaseline?.tasks.map(t => [t.id, t]) ?? []), [statusBaseline])
 
   const colW = colWProp ?? DEF_COLW
+  const zoom = appearance.chartZoom ?? CHART_ZOOM.normal
+  const scale = zoom / 100
   const { row: ROW_H, bar: BAR_H } = useRowSize(appearance.mode)
   const BAR_TOP = (ROW_H - BAR_H) / 2
   const dayScale = colW >= 14 && colW < 240
@@ -661,7 +663,7 @@ export default function GanttChart({
   const rightRef       = useRef<HTMLDivElement>(null)
   const rightHeaderRef = useRef<HTMLDivElement>(null)
   const scrollHLock    = useRef(false)
-  const { viewport, measureViewport } = useGanttViewport(leftRef, rightRef)
+  const { viewport, measureViewport } = useGanttViewport(leftRef, rightRef, rightHeaderRef, zoom, viewRestore?.id)
 
   // 测量右侧面板水平滚动条高度，用于左侧面板底部补偿
   const [hScrollbarH, setHScrollbarH] = useState(0)
@@ -813,7 +815,12 @@ export default function GanttChart({
   const workAxis = useMemo(() => appearance.daysOff ? null : workingDayAxis(originDay, workWeek),
     [appearance.daysOff, originDay, workWeek])
   const axis = dayScale ? workAxis : null
-  const totalDays = axis ? Math.max(1, axis.column(calendarDays)) : calendarDays
+  // CSS fills any spare space at the current zoom immediately. Keeping the
+  // intrinsic SVG width tied to the plan avoids a second scroll clamp when
+  // a wide screen can show the entire plan. Draw dates in that space too.
+  const planDays = axis ? Math.max(1, axis.column(calendarDays)) : calendarDays
+  const timelineWidth = Math.max(800, planDays * colW)
+  const totalDays = Math.ceil(Math.max(timelineWidth, viewport.width) / colW)
   const tickDate = (column: number) => addDays(origin, axis?.offset(column) ?? column)
   const pxPerMin = colW / 1440
   const dateToX = useCallback((d: Date) => {
@@ -1238,11 +1245,12 @@ export default function GanttChart({
 
 
 
-  // ── SVG mouse position helper ───────────────────────────────────────────
+  // Pointer coordinates and portals use screen pixels. Scroll offsets,
+  // grid cells and the SVG use the unscaled layout coordinates.
   const getSvgX = useCallback((clientX:number) => {
     const rect = svgRef.current?.getBoundingClientRect()
-    return rect ? clientX - rect.left : 0
-  }, [])
+    return rect ? (clientX - rect.left) / scale : 0
+  }, [scale])
 
   // Reveal a hidden issue target before scrolling; consume the request once.
   const pendingFocusTask = useRef<string | null>(null)
@@ -1410,7 +1418,7 @@ export default function GanttChart({
       if (!el) return
       const rect = el.getBoundingClientRect()
       const inside = point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
-      const index = inside ? Math.min(slots.length, Math.max(0, Math.round((point.y - rect.top + el.scrollTop) / ROW_H))) : null
+      const index = inside ? Math.min(slots.length, Math.max(0, Math.round(((point.y - rect.top) / scale + el.scrollTop) / ROW_H))) : null
       rowDropIndex.current = index
       setDropIdx(index)
       setRowDragPoint(point)
@@ -1438,7 +1446,7 @@ export default function GanttChart({
             : point.y > rect.bottom - edge ? Math.ceil((point.y - rect.bottom + edge) / 3) : 0
           if (delta) {
             const before = el.scrollTop
-            el.scrollTop += delta
+            el.scrollTop += delta / scale
             if (before !== el.scrollTop) { onLeftBodyScroll(); locate() }
           }
         }
@@ -1482,7 +1490,7 @@ export default function GanttChart({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', cancel)
     }
-  }, [scheduleOptions, !!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll, ROW_H])
+  }, [scheduleOptions, !!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll, ROW_H, scale])
 
   // ── 节流函数：限制setState频率，trailing 确保最后一帧一定生效 ──────────
   const throttleTimer = useRef<NodeJS.Timeout | null>(null)
@@ -1707,14 +1715,16 @@ export default function GanttChart({
       }
 
       if (splitterDrag) {
-        const newW = Math.max(COL_NUM + COL_CHECK + nameW, Math.min(900, splitterDrag.startW + e.clientX - splitterDrag.startX))
+        const delta = Math.round((e.clientX - splitterDrag.startX) / scale)
+        const newW = Math.max(COL_NUM + COL_CHECK + nameW, Math.min(900, splitterDrag.startW + delta))
         setPanelW(newW)
         if (panelCollapsed) setPanelCollapsed(false)
       }
 
       if (nameDrag) {
-        const delta = e.clientX - nameDrag.startX
-        const maxNameW = (panelCollapsed ? 0 : panelW) - COL_NUM - COL_CHECK - 6
+        const delta = Math.round((e.clientX - nameDrag.startX) / scale)
+        // The splitter sits outside the task panel. Its width is already excluded.
+        const maxNameW = (panelCollapsed ? 0 : panelW) - COL_NUM - COL_CHECK
         setNameW(Math.max(MIN_NAME_W, Math.min(maxNameW, nameDrag.startW + delta)))
       }
 
@@ -1733,7 +1743,7 @@ export default function GanttChart({
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [scheduleOptions, scheduleEnabled, drag, tasks, deps, getSvgX, colW, axis, originDay, splitterDrag, panelCollapsed, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
+  }, [scheduleOptions, scheduleEnabled, drag, tasks, deps, getSvgX, colW, axis, originDay, scale, splitterDrag, panelCollapsed, panelW, nameW, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
 
   // ── Global mouseup ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -2189,7 +2199,7 @@ export default function GanttChart({
         onPointerMove={e => {
           if (connect?.pointerId !== e.pointerId || connect.fromTaskId !== task.id || connect.fromEnd !== end) return
           const rect = svgRef.current?.getBoundingClientRect()
-          if (rect) setConnect({ ...connect, curX: getSvgX(e.clientX), curY: e.clientY - rect.top, target: linkTarget(e.clientX, e.clientY) })
+          if (rect) setConnect({ ...connect, curX: getSvgX(e.clientX), curY: (e.clientY - rect.top) / scale, target: linkTarget(e.clientX, e.clientY) })
         }}
         onPointerUp={e => {
           if (connect?.pointerId !== e.pointerId) return
@@ -2514,8 +2524,6 @@ export default function GanttChart({
     setExpanded(prev=>({ ...prev, [id]:!(prev[id]??true) }))
   }, [])
 
-  const rightW = rightRef.current?.clientWidth ?? 1200
-  const totalW = Math.max(totalDays * colW, rightW + 100)
   const totalH = (slots.length + Number(showRootActions)) * ROW_H
   const plotHeight = Math.max(totalH + 8, viewport.height)
   const statusMarker = effectiveChartStatusDate && (!todayMarker || appearance.today) ? {
@@ -2546,7 +2554,7 @@ export default function GanttChart({
   useEffect(() => {
     if (!colResizeDrag) return
     const onMove = (e: MouseEvent) => {
-      const dx = e.clientX - colResizeDrag.startX
+      const dx = Math.round((e.clientX - colResizeDrag.startX) / scale)
       const newW = Math.max(24, colResizeDrag.startW + dx)
       setColWidthOverrides(p => ({ ...p, [colResizeDrag.col]: newW }))
     }
@@ -2560,7 +2568,7 @@ export default function GanttChart({
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
     return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp) }
-  }, [colResizeDrag, colWidthStorageKey])
+  }, [colResizeDrag, colWidthStorageKey, scale])
 
   // 右折叠时：按内容宽度自动展开左面板列（折叠恢复后回到用户设置）
   const autoFitColWidths = useMemo(() => {
@@ -3121,16 +3129,16 @@ export default function GanttChart({
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div className="gantt-schedule flex flex-col h-full overflow-hidden select-none"
-         data-skin={appearance.skin} data-mode={appearance.mode} data-row-height={ROW_H}
+    <div className="gantt-schedule flex flex-col h-full overflow-x-hidden overflow-y-auto select-none"
+         data-skin={appearance.skin} data-mode={appearance.mode} data-row-height={ROW_H} data-chart-zoom={zoom}
          data-strike={appearance.strikeCompleted || undefined} data-fade={appearance.fadeCompleted || undefined}
          data-gantt-gesture={!!(drag || connect || depDrag || rowDrag || statusDateDrag || splitterDrag || nameDrag || colResizeDrag) || undefined}
          style={{ fontSize:13,
                   cursor: (splitterDrag || nameDrag) ? 'col-resize' : undefined }}>
       {connect?.target && connect.target.taskId !== connect.fromTaskId && svgRef.current && ReactDOM.createPortal(
         <div className="task-link-preview" role="status" style={{
-          left: Math.max(6, Math.min(window.innerWidth - 248, svgRef.current.getBoundingClientRect().left + connect.curX + 14)),
-          top: Math.max(6, Math.min(window.innerHeight - 66, svgRef.current.getBoundingClientRect().top + connect.curY + 14)),
+          left: Math.max(6, Math.min(window.innerWidth - 248, svgRef.current.getBoundingClientRect().left + connect.curX * scale + 14)),
+          top: Math.max(6, Math.min(window.innerHeight - 66, svgRef.current.getBoundingClientRect().top + connect.curY * scale + 14)),
         }}>
           <div>{taskById.get(connect.fromTaskId)?.name}（{connect.fromEnd === 'start' ? '开始' : '完成'}）</div>
           <div>{taskById.get(connect.target.taskId)?.name}（{connect.target.end === 'start' ? '开始' : '完成'}）</div>
@@ -3139,7 +3147,13 @@ export default function GanttChart({
       {gridNotice && <div role="status" className="flex-none bg-blue-50 text-blue-700 text-xs px-3 py-2">{gridNotice}<button className="ml-2" onClick={() => setGridNotice('')}>关闭</button></div>}
       {selectedRect && (selectedRect.bottom > selectedRect.top || selectedRect.right > selectedRect.left) &&
         <div role="status" className="flex-none bg-blue-50 px-3 py-1 text-xs text-blue-700">已选 {selectedRect.bottom - selectedRect.top + 1} 行 × {selectedRect.right - selectedRect.left + 1} 列，可粘贴或向下填充。</div>}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
+      {/* On short landscape screens the date header can scroll out of the
+          way, leaving at least one row accessible even with workload open. */}
+      <div className="gantt-zoom-frame" style={{ minHeight: (HDR_H + MARKER_H + ROW_H) * scale }}>
+      <div className="gantt-zoom-content" style={{
+        width: `${100 / scale}%`, height: `${100 / scale}%`,
+        transform: scale === 1 ? undefined : `scale(${scale})`,
+      }}>
 
       {(drag?.dragging || (tooltipTask && !drag && !connect && !ctxMenu)) && (() => {
         const task = tasks.find(t => t.id === (drag?.taskId ?? tooltipTask))
@@ -3799,6 +3813,7 @@ export default function GanttChart({
 
       {/* ── Splitter ─────────────────────────────────────────────────── */}
       <div
+        data-gantt-splitter=""
         className="flex-none relative flex flex-col items-center justify-center select-none"
         style={{
           width: 6,
@@ -3866,13 +3881,13 @@ export default function GanttChart({
           style={{ height: HDR_H + MARKER_H, minHeight: HDR_H + MARKER_H, flexShrink: 0 }}
         >
           <svg
-            width={Math.max(totalW, 800)}
+            width={timelineWidth}
             height={HDR_H + MARKER_H}
-            style={{ display: 'block', fontFamily: 'system-ui, sans-serif' }}
-            overflow="visible"
+            style={{ display: 'block', minWidth: '100%', fontFamily: 'system-ui, sans-serif' }}
+            overflow="hidden"
           >
-            <rect x={0} y={0} width={Math.max(totalW, 800)} height={HDR_H} fill="#f6f8fc" />
-            <line x1={0} y1={HDR_H} x2={Math.max(totalW, 800)} y2={HDR_H} stroke="#dae3ee" />
+            <rect x={0} y={0} width="100%" height={HDR_H} fill="#f6f8fc" />
+            <line x1={0} y1={HDR_H} x2="100%" y2={HDR_H} stroke="#dae3ee" />
             {colW < 240 ? (
               <>
                 {/* ── 天级项目：月头 + 周/日（保持稳定版样式） ─── */}
@@ -4097,8 +4112,8 @@ export default function GanttChart({
           style={{ cursor: statusDateDrag ? 'col-resize' : drag ? 'ew-resize' : connect ? 'crosshair' : 'default' }}
         >
           <svg ref={svgRef}
-               width={Math.max(totalW,800)} height={plotHeight}
-               style={{ display:'block' }}
+               width={timelineWidth} height={plotHeight}
+               style={{ display:'block', minWidth:'100%' }}
                onClick={() => setSelectedDep(null)}>
           <defs>
             <pattern id="gantt-slack-hatch" width="8" height="8" patternUnits="userSpaceOnUse">
@@ -4168,7 +4183,7 @@ export default function GanttChart({
           {/* Row lines */}
           {viewportSlots.map(({ index: i })=>(
             <line key={`rl${i}`} x1={0} y1={(i+1)*ROW_H}
-                  x2={totalW} y2={(i+1)*ROW_H} stroke="#e8edf4" />
+                  x2="100%" y2={(i+1)*ROW_H} stroke="#e8edf4" />
           ))}
 
           {/* Match the group, selected and hover bands in the task table. */}
@@ -4176,7 +4191,7 @@ export default function GanttChart({
             const selected = selectedIds.includes(row.task.id)
             const hover = hoveredBar === row.task.id
             return selected || row.hasChildren || hover
-              ? <rect key={`sh${i}`} x={0} y={i*ROW_H} width={totalW} height={ROW_H-1} pointerEvents="none"
+              ? <rect key={`sh${i}`} x={0} y={i*ROW_H} width="100%" height={ROW_H-1} pointerEvents="none"
                   fill={selected ? '#cfe5ff' : hover ? '#e9f4ff' : '#eaf0f9'} opacity={selected ? 0.6 : 0.48} />
               : null
           })}
@@ -4616,7 +4631,9 @@ export default function GanttChart({
         </div>
       </div>
 
-      {/* ── Context menu ─────────────────────────────────────────────── */}
+      </div>
+      </div>
+      {/* Menus and dialogs stay in screen coordinates at every zoom level. */}
       {ctxMenu && (() => {
         const task=tasks.find(t=>t.id===ctxMenu.taskId)
         if(!task)return null
@@ -4721,7 +4738,6 @@ export default function GanttChart({
           onClose={() => setEditModalTaskId(null)}
         />
       )}
-      </div>
     </div>
   )
 }

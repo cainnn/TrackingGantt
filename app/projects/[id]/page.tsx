@@ -22,6 +22,7 @@ import PlanningWizard from '@/components/GanttChart/PlanningWizard'
 import { buildDependencyGraph, traceDependencyPath, type TraceMode } from '@/lib/dependencyTrace'
 import { analyzeSchedule } from '@/lib/scheduleAnalysis'
 import GanttToolbar from '@/components/GanttChart/GanttToolbar'
+import ChartZoom from '@/components/GanttChart/ChartZoom'
 import AIChatPanel from '@/components/GanttChart/AIChatPanel'
 import SavedViewsMenu from '@/components/GanttChart/SavedViewsMenu'
 import type { ChartViewState, SavedGanttView } from '@/lib/clientViewState'
@@ -510,7 +511,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
         <button type="button" className="project-fullscreen-toggle" data-action="toggle-fullscreen"
           aria-label={fullscreen ? '退出全屏' : '全屏'} aria-pressed={fullscreen}
-          title={fullscreen ? '退出全屏（Esc）' : '全屏'} onClick={toggleFullscreen}>
+          title={fullscreen ? '退出全屏（Esc）' : '全屏'} onClick={toggleFullscreen}
+          onMouseDown={event => { if (document.activeElement?.closest('[data-gantt-grid]')) event.preventDefault() }}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
             stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d={fullscreen
@@ -690,7 +692,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           />
         )}
       </div>
-      {workspaceView==='gantt'&&loadedBaseline?.projectId===projectId&&<div className="gantt-load-switch"><button aria-expanded={loadDrawer} onClick={()=>setLoadDrawer(v=>!v)}>{loadDrawer?'收起工作负载':'展开工作负载'} {loadDrawer?'⌄':'⌃'}</button></div>}
+      {workspaceView === 'gantt' && loadedBaseline?.projectId === projectId && <div className="gantt-load-switch">
+        <button type="button" aria-expanded={loadDrawer} onClick={() => setLoadDrawer(v => !v)}>
+          {loadDrawer ? '收起工作负载' : '展开工作负载'} {loadDrawer ? '⌄' : '⌃'}
+        </button>
+        {!layouts.loading && <ChartZoom percent={appearance.chartZoom}
+          onChange={chartZoom => handleAppearanceChange({ ...appearance, chartZoom })} />}
+      </div>}
       {(workspaceView!=='gantt'||loadDrawer) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
       <ProjectViews onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
