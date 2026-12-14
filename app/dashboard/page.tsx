@@ -7,6 +7,10 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setProjects, addProject } from '@/store/slices/projectSlice'
 import ProgressModeSwitch from '@/components/ProgressModeSwitch'
 import ProjectGallery from '@/components/ProjectGallery'
+import ArchivedProjects from '@/components/ArchivedProjects'
+import ProjectTemplateDetails from '@/components/ProjectTemplateDetails'
+import type { TemplateSummary } from '@/lib/projectTemplates'
+import { teamRequest } from '@/lib/client/teamRequest'
 import WorkspaceIcon from '@/components/WorkspaceIcon'
 import { logout } from '@/store/slices/authSlice'
 import { authFetch } from '@/lib/client/authFetch'
@@ -29,14 +33,21 @@ export default function DashboardPage() {
   const isAdministrator = user?.role === 'administrator'
   const { projects } = useAppSelector(s => s.project)
   const [activeTab, setActiveTab] = useState<DashboardSection>('projects')
+  const [archived, setArchived] = useState(false)
+  const [refresh, setRefresh] = useState(0)
   function navigate(section:DashboardSection){
+    setArchived(false)
     setActiveTab(section)
     window.history.pushState(null,'',section==='projects'?'/dashboard':'/dashboard?view='+section)
   }
   useEffect(()=>{
     const read=()=>{const params=new URLSearchParams(window.location.search),v=params.get('view')
       setActiveTab(isTeamSection(v)||v==='teams'||v==='portfolios'||v==='users'?v:'projects')
-      if(params.get('create')==='1')setCreating(true)
+      setArchived(params.get('archived') === '1')
+      const create = params.get('create') === '1'
+      setCreating(create)
+      setSource(create && params.get('template') ? 'template:' + params.get('template') : '')
+      setTemplateStart('')
     }
     read();window.addEventListener('popstate',read);return()=>window.removeEventListener('popstate',read)
   },[])
@@ -53,10 +64,38 @@ export default function DashboardPage() {
   const [newGranularity, setNewGranularity] = useState<'day' | 'hour'>('day')
   const [newProgressMode, setNewProgressMode] = useState<'auto'|'manual'>('auto')
   const [useTemplate, setUseTemplate] = useState(false)
-  const [copyFrom, setCopyFrom] = useState('')
+  const [source, setSource] = useState('')
+  const [templates, setTemplates] = useState<TemplateSummary[]>([])
+  const [templateStart, setTemplateStart] = useState('')
+  const [templateError, setTemplateError] = useState('')
+  const [templateLoading, setTemplateLoading] = useState(false)
+  const [templateRefresh, setTemplateRefresh] = useState(0)
+  const templateId = source.startsWith('template:') ? source.slice(9) : ''
+  const template = templates.find(t => t.id === templateId)
+  const copyFrom = templateId ? '' : source
+  const showingArchive = activeTab === 'projects' && isAdministrator && archived
   const [loading, setLoading] = useState(true)
   const [createLoading, setCreateLoading] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!creating || !isAdministrator) return
+    const controller = new AbortController()
+    setTemplates([]); setTemplateError(''); setTemplateLoading(true)
+    teamRequest<TemplateSummary[]>('/api/project-templates', { cache: 'no-store', signal: controller.signal })
+      .then(value => { if (!controller.signal.aborted) setTemplates(value) })
+      .catch(e => { if (!controller.signal.aborted) setTemplateError(e.message) })
+      .finally(() => { if (!controller.signal.aborted) setTemplateLoading(false) })
+    return () => controller.abort()
+  }, [creating, isAdministrator, token, templateRefresh])
+  useEffect(() => {
+    if (template) setNewProgressMode(template.progressMode)
+  }, [template])
+
+  function resetSource() {
+    setSource(''); setTemplateStart(''); setCreateError(null)
+    if (new URLSearchParams(location.search).has('create')) window.history.replaceState(null, '', '/dashboard')
+  }
 
   useEffect(() => {
     if (!user) {
@@ -75,12 +114,12 @@ export default function DashboardPage() {
       .catch(() => current && setLoadError('无法加载项目，请检查网络后刷新重试'))
       .finally(() => current && setLoading(false))
     return ()=>{current=false}
-  }, [user, token, dispatch, router])
+  }, [user, token, dispatch, router, refresh])
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
     setCreateError(null)
-    if (!newProjectName.trim()) return
+    if (!newProjectName.trim() || createLoading || (templateId && !template)) return
 
     setCreateLoading(true)
     try {
@@ -90,17 +129,20 @@ export default function DashboardPage() {
       // 小时级项目默认从今天早上 09:00 开始；天级仍为日期串
       const startDefault = newGranularity === 'hour' ? `${today}T09:00:00` : today
       const payload: Record<string, string | boolean> = {
-        name: newProjectName,
+        name: newProjectName.trim(),
         start_date: startDefault,
         time_granularity: newGranularity,
         progress_mode: newProgressMode,
       }
-      if (copyFrom) payload.copy_from = copyFrom
+      if (copyFrom) {
+        payload.copy_from = copyFrom
+        delete payload.time_granularity
+      }
       else if (useTemplate) payload.use_template = true
-      const res = await authFetch('/api/projects', {
+      const res = await authFetch(template ? '/api/project-templates/' + template.id : '/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(template ? { name: newProjectName.trim(), startDate: templateStart || null, progressMode: newProgressMode } : payload),
       })
       const text = await res.text()
       const data = (text ? JSON.parse(text) : {}) as { ok?: boolean; value?: unknown; error?: string; code?: number }
@@ -116,11 +158,12 @@ export default function DashboardPage() {
 
       dispatch(addProject(data.value as any))
       setNewProjectName('')
-      setCopyFrom('')
+      resetSource()
       setNewGranularity('day')
       setNewProgressMode('auto')
       setUseTemplate(false)
       setCreating(false)
+      if (template) router.push('/projects/' + (data.value as { id: string }).id)
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : '创建失败')
     } finally {
@@ -144,7 +187,7 @@ export default function DashboardPage() {
         <div className="dashboard-title">
           <span>我的工作区</span><WorkspaceIcon name="right" size={15} />
           <h1>{isTeamSection(activeTab) ? TEAM_SECTIONS[activeTab] : activeTab === 'teams' ? '账户设置'
-            : activeTab === 'users' ? '超级管理中心' : activeTab === 'portfolios' ? '项目组合' : '所有项目'}</h1>
+            : activeTab === 'users' ? '超级管理中心' : activeTab === 'portfolios' ? '项目组合' : showingArchive ? '已归档项目' : '所有项目'}</h1>
         </div>
         <div className="dashboard-account">
           <span>{user.username}</span>
@@ -157,6 +200,9 @@ export default function DashboardPage() {
          activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}/>:
          activeTab === 'portfolios' ? <PortfolioManager projects={projects} readOnly={isViewOnly} /> : activeTab === 'users' && isAdministrator ? (
           <UserManagement key={user.teamId} teamId={user.teamId!} teamName={user.teamName || ''} projects={projects.length} onProjects={()=>navigate('projects')} />
+        ) : showingArchive ? (
+          <ArchivedProjects key={user.teamId} onBack={() => navigate('projects')}
+            onRestored={() => { setRefresh(n => n + 1); navigate('projects') }} />
         ) : (
         <>
         {isAdministrator && importing && <ImportWizard onClose={()=>setImporting(false)} onCreated={project=>{
@@ -172,23 +218,37 @@ export default function DashboardPage() {
             </div>
             <div className="project-create-grid">
               <label>项目名称
-                <input autoFocus required type="text" placeholder="项目名称" value={newProjectName}
+                <input autoFocus required type="text" placeholder="项目名称" maxLength={255} value={newProjectName}
                   onChange={e => setNewProjectName(e.target.value)} />
               </label>
-              <label>复制自
-                <select value={copyFrom} onChange={e => setCopyFrom(e.target.value)}>
-                  <option value="">不复制（空项目）</option>
-                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <label>项目来源
+                <select aria-label="项目来源" value={source} disabled={createLoading}
+                  onChange={e => { setSource(e.target.value); setTemplateStart(''); setCreateError(null) }}>
+                  <option value="">空项目或默认模板</option>
+                  {templateId && !template && <option value={source} disabled>{templateLoading ? '正在加载模板…' : '模板不可用'}</option>}
+                  <optgroup label="团队模板">
+                    {templates.map(t => <option key={t.id} value={'template:' + t.id}>模板 · {t.name}</option>)}
+                    {!templates.length && <option disabled>{templateLoading ? '正在加载…' : '暂无可用模板'}</option>}
+                  </optgroup>
+                  <optgroup label="复制自">
+                    {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </optgroup>
                 </select>
               </label>
             </div>
+            {(templateError || (templateId && !template && !templateLoading)) && <p role="alert">{templateError || '该模板已删除或不属于当前团队。'}
+              <button type="button" onClick={() => setTemplateRefresh(n => n + 1)}>刷新模板</button></p>}
             <div className="project-create-mode">
               <ProgressModeSwitch context="create" value={newProgressMode} onChange={setNewProgressMode} />
               <p aria-live="polite">{newProgressMode === 'auto'
                 ? '按状态日期自动计算进度，到期未完成的任务可填写剩余工期。'
                 : '手工填报实际进度，任务状态与完成比例同步。日期到期不会自动完成。'}</p>
             </div>
-            {copyFrom ? <p>将复制所选项目的任务和依赖关系，时间精度与原项目一致。</p> : (
+            {templateId ? template && <ProjectTemplateDetails key={template.id} template={template} start={templateStart}
+              disabled={createLoading} onStart={setTemplateStart} onDelete={() => {
+                setTemplates(rows => rows.filter(t => t.id !== template.id))
+                resetSource()
+              }}/> : copyFrom ? <p>将复制所选项目的任务和依赖关系，时间精度与原项目一致。</p> : (
               <div className="project-create-grid">
                 <fieldset>
                   <legend>时间精度</legend>
@@ -210,9 +270,9 @@ export default function DashboardPage() {
             )}
             {createError && <p role="alert">{createError}</p>}
             <div className="project-create-submit">
-              <button type="button" onClick={() => { setCreating(false); setCopyFrom('') }}>取消</button>
-              <button type="submit" disabled={createLoading || !newProjectName.trim()}>
-                {createLoading ? '创建中...' : '创建'}
+              <button type="button" disabled={createLoading} onClick={() => { setCreating(false); resetSource() }}>取消</button>
+              <button type="submit" disabled={createLoading || !newProjectName.trim() || (!!templateId && !template)}>
+                {createLoading ? '创建中…' : template ? '从模板创建' : '创建'}
               </button>
             </div>
           </form>
@@ -220,6 +280,7 @@ export default function DashboardPage() {
 
         <ProjectGallery key={user.teamId} projects={projects} loading={loading} error={loadError}
           canManage={isAdministrator} readOnly={isViewOnly}
+          onArchived={() => { setArchived(true); window.history.pushState(null, '', '/dashboard?archived=1') }}
           onImport={() => setImporting(true)} onCreate={() => setCreating(true)} />
         </>
         )}

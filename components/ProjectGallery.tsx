@@ -20,9 +20,10 @@ type GalleryProps = {
   error: string
   onImport: () => void
   onCreate: () => void
+  onArchived: () => void
 }
 
-export default function ProjectGallery({ projects, canManage, readOnly, loading, error, onImport, onCreate }: GalleryProps) {
+export default function ProjectGallery({ projects, canManage, readOnly, loading, error, onImport, onCreate, onArchived }: GalleryProps) {
   const dispatch = useAppDispatch()
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('recent')
@@ -120,6 +121,9 @@ export default function ProjectGallery({ projects, canManage, readOnly, loading,
         <button type="button" className="project-batch-toggle" aria-pressed={batch}
           disabled={!batch && !visibleProjects.length} onClick={() => { clearSelect(); setSelecting(!batch) }}>
           <WorkspaceIcon name="select" size={16} />{batch ? '退出选择' : '批量选择'}
+        </button>
+        <button type="button" className="project-archive-link" onClick={onArchived} disabled={bulkDeleting}>
+          <WorkspaceIcon name="archive" size={16} />已归档
         </button>
         <button type="button" className="project-import-action" onClick={onImport}>
           <WorkspaceIcon name="upload" size={16} />导入项目
