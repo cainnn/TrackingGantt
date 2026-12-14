@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { customBarInk, layoutTaskLabel, dateBadges } from '../lib/ganttLabels'
+import { customBarInk, layoutTaskLabel, dateBadges, taskAvatars } from '../lib/ganttLabels'
 
 const view = { left: 300, width: 400 }
 test('today and the editable cutoff have distinct badges even on the same day at a screen edge', () => {
@@ -31,6 +31,28 @@ test('short bars use the side with space, clear the slack and keep whole CJK cha
   const tiny = layoutTaskLabel('采购验收交付', 310, 32, {left:300,width:100})
   assert.ok(tiny?.text.endsWith('…'))
   assert.equal(layoutTaskLabel('验收', 300, 16, view, {milestone:true})?.anchor, 'start')
+})
+test('explicit placement reserves avatar and slack width, fits short bars and hides all chart names', () => {
+  const name = '设备安装与验收'
+  const outside = layoutTaskLabel(name, 310, 154, view, { placement:'right', avatarWidth:52, slack:20 })
+  assert.deepEqual(outside, { x:552, anchor:'start', text:name, inside:false })
+  const inside = layoutTaskLabel(name, 342, 48, view, { placement:'inside' })
+  assert.deepEqual(inside, { x:366, anchor:'middle', text:'设备…', inside:true })
+  assert.equal(layoutTaskLabel(name, 310, 20, view, { placement:'inside' })?.text, '…')
+  assert.equal(layoutTaskLabel(name, 310, 20, view, { placement:'inside', milestone:true })?.inside, false)
+  for (const extra of [{}, {milestone:true}, {summary:true}]) {
+    assert.equal(layoutTaskLabel(name, 310, 200, view, { ...extra, placement:'hidden' }), null)
+  }
+})
+test('avatars deduplicate assignees, handle Unicode and reserve bounded space for a team', () => {
+  assert.equal(taskAvatars('，、 ', 22), null)
+  const group = taskAvatars('苏林、 alex，王乐;苏林,许东,李东', 22)!
+  assert.deepEqual(group.badges.map(x => x.text), ['苏', 'A', '王', '+2'])
+  assert.equal(group.width, 104)
+  const single = taskAvatars('𠮷野', 18)!
+  assert.equal(single.badges[0].text, '𠮷')
+  assert.equal(single.size, 16)
+  assert.equal(taskAvatars('alex', 28)?.badges[0].fill, group.badges[1].fill)
 })
 test('custom task colors use readable text for the base and darker progress fill', () => {
   assert.equal(customBarInk('#ffffff'), '#090f17')

@@ -1,3 +1,5 @@
+import type { GanttViewOptions } from './ganttView'
+
 type Viewport = { left: number; width: number }
 
 /** Keep the two badges separate without moving either line or its hit target. */
@@ -40,18 +42,31 @@ function fit(text: string, width: number, suffix = '') {
  * Short bars borrow space outside, leaving room for the dependency elbows. */
 export function layoutTaskLabel(
   name: string, x: number, width: number, viewport: Viewport,
-  options: { progress?: number; slack?: number; milestone?: boolean; summary?: boolean } = {},
+  options: { progress?: number; slack?: number; milestone?: boolean; summary?: boolean
+    placement?: GanttViewOptions['taskName']; avatarWidth?: number } = {},
 ) {
   const end = viewport.left + viewport.width
   const left = Math.max(x, viewport.left)
   const right = Math.min(x + width, end)
-  if (left >= right) return null
+  if (left >= right || options.placement === 'hidden') return null
 
   const suffix = options.progress == null ? '' : ' · ' + options.progress + '%'
   if (options.summary) {
     return { x: left + 4, anchor: 'start', text: fit(name, end - left - 10, suffix), inside: false } as const
   }
   const space = right - left - 12
+  const after = x + width + (options.slack ?? 0) + 16 + (options.avatarWidth ?? 0)
+  const toRight = end - after - 6
+  if (options.placement === 'right' && toRight >= 12) {
+    const text = fit(name, toRight)
+    if (text) return { x: after, anchor: 'start', text, inside: false } as const
+  }
+  // An explicit inside label stays within the visible segment, even on a
+  // narrow bar. A diamond or a bar smaller than a glyph needs an outside label.
+  if (options.placement === 'inside' && !options.milestone && right - left >= 16) {
+    const text = fit(name, Math.max(12, space), space >= 160 ? suffix : '') || '…'
+    return { x: (left + right) / 2, anchor: 'middle', text, inside: true } as const
+  }
   if (!options.milestone && space >= 24) {
     const text = fit(name, space, space >= 160 ? suffix : '')
     if (text === name || text === name + suffix || space >= 100) {
@@ -60,9 +75,7 @@ export function layoutTaskLabel(
   }
 
   const before = x - 16
-  const after = x + width + (options.slack ?? 0) + 16
   const toLeft = before - viewport.left - 6
-  const toRight = end - after - 6
   const room = Math.max(toLeft, toRight)
   if (space >= room && space > 0) {
     return { x: (left + right) / 2, anchor: 'middle', text: fit(name, space), inside: true } as const
@@ -71,6 +84,21 @@ export function layoutTaskLabel(
   return onLeft
     ? { x: before, anchor: 'end', text: fit(name, toLeft), inside: false } as const
     : { x: after, anchor: 'start', text: fit(name, toRight), inside: false } as const
+}
+
+/** Only the names already available to the task are used, including imported
+ * and virtual resources. Keep the label clear of the badges and separator. */
+export function taskAvatars(assigned: string, barHeight: number) {
+  const names = [...new Set(assigned.split(/[、,，;；\n]/).map(part => part.trim()).filter(Boolean))]
+  if (!names.length) return null
+  const size = Math.min(24, barHeight - 2)
+  const colors = ['#426aa6', '#227875', '#825b9b', '#986138', '#526884', '#9f5061']
+  const badges = names.slice(0, 3).map(name => {
+    const hash = Array.from(name).reduce((acc, char) => (acc * 31 + char.codePointAt(0)!) >>> 0, 0)
+    return { text: Array.from(name)[0].toUpperCase(), fill: colors[hash % colors.length] }
+  })
+  if (names.length > 3) badges.push({ text: names.length > 102 ? '99+' : '+' + (names.length - 3), fill: '#5d697a' })
+  return { names, badges, size, width: badges.length * (size + 2) + 16 }
 }
 
 export function customBarInk(hex: string, progress = false) {

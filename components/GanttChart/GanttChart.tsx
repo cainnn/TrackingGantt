@@ -1,7 +1,8 @@
 'use client'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
-import { layoutTaskLabel, customBarInk, dateBadges } from '@/lib/ganttLabels'
+import { layoutTaskLabel, customBarInk, dateBadges, taskAvatars } from '@/lib/ganttLabels'
+import TaskAvatars from './TaskAvatars'
 import { DEFAULT_GANTT_VIEW, ganttRowSize, type GanttViewOptions } from '@/lib/ganttView'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
@@ -4308,6 +4309,8 @@ export default function GanttChart({
 
             const progress = progressFor(t)
             const inactiveDim = inactiveSet.has(t.id) ? 0.35 : appearance.fadeCompleted && progress >= 100 ? 0.46 : 1
+            const avatars = appearance.avatars && !row.hasChildren ? taskAvatars(assignedLabel(t), BAR_H) : null
+            const placement = appearance.taskName
 
             // 截止日期标记：红色虚线 + 超期时标记超出段
             const deadlineStr = t.deadline ? String(t.deadline).split('T')[0] : null
@@ -4356,7 +4359,7 @@ export default function GanttChart({
 
             if (t.is_milestone) {
               const r=BAR_H/2, cx=x, cy=y+r
-              const label = layoutTaskLabel(t.name, x - r, r * 2, viewport, { milestone: true })
+              const label = layoutTaskLabel(t.name, x - r, r * 2, viewport, { milestone: true, placement, avatarWidth: avatars?.width })
               return (
                 <g key={t.id}
                    style={{ cursor:'pointer', opacity: (isDragging?0.7:1) * inactiveDim }}
@@ -4368,7 +4371,8 @@ export default function GanttChart({
                  onClick={e => handleBarClick(e, t.id)}
                    onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e => onBarMouseDown(e, t)}>
-                  {label && <text x={label.x} y={cy+4} fontSize={12} textAnchor={label.anchor} className="timeline-label" fill="#435d7c" pointerEvents="none">{label.text}</text>}
+                  {avatars && <TaskAvatars avatars={avatars} barEnd={cx+r} cy={cy} separator={label?.anchor === 'start'} />}
+                  {label && <text data-chart-label="outside" x={label.x} y={cy+4} fontSize={12} textAnchor={label.anchor} className="timeline-label" fill="#435d7c" pointerEvents="none">{label.text}</text>}
                   <polygon data-link-body="" points={`${cx},${cy-r} ${cx+r},${cy} ${cx},${cy+r} ${cx-r},${cy}`}
                            fill={traced ? '#a78bfa' : isCritical ? '#e74a32' : customColor??'#fbbf24'}
                            stroke={traced ? '#6d28d9' : isCritical ? '#ac3323' : '#f59e0b'} strokeWidth={1} />
@@ -4382,7 +4386,7 @@ export default function GanttChart({
             if (row.hasChildren) {
               const onPath = critical?.criticalSummaries.has(t.id)
               const sPct = summaryProgressMap.get(t.id) ?? 0
-              const label = layoutTaskLabel(t.name, x, w, viewport, { summary: true, progress: sPct })
+              const label = layoutTaskLabel(t.name, x, w, viewport, { summary: true, progress: sPct, placement })
               const sDoneW = w * Math.max(0, Math.min(1, sPct / 100))
               return (
                 <g key={t.id}
@@ -4396,7 +4400,7 @@ export default function GanttChart({
                    onMouseDown={e=>{ if(e.button!==0)return; onBarMouseDown(e,t) }}
                    style={{ cursor:'grab', opacity: (isDragging?0.7:1) * inactiveDim }}>
                   <rect x={x} y={y} width={w} height={BAR_H} fill="transparent" />
-                  {label && <text x={label.x} y={y+12} fontSize={12} fill={traced ? '#4c1d95' : onPath ? '#982819' : '#256447'}
+                  {label && <text data-chart-label="summary" x={label.x} y={y+BAR_H/2+1} fontSize={12} fill={traced ? '#4c1d95' : onPath ? '#982819' : '#256447'}
                     fontWeight={600} pointerEvents="none">{label.text}</text>}
                   <rect x={x} y={y+BAR_H-4} width={w} height={4} rx={2} fill={traced ? '#c4b5fd' : onPath ? '#ffb9ae' : customColor ?? '#9dd7ba'} />
                   {sDoneW > 0 && <rect x={x} y={y+BAR_H-4} width={sDoneW} height={4} rx={2}
@@ -4410,7 +4414,8 @@ export default function GanttChart({
             const timing = scheduleAnalysis?.tasks.get(t.id)
             const shadow = Math.max(0, showTotal ? timing?.totalSlack ?? 0 : 0, showFree ? timing?.freeSlack ?? 0 : 0) * pxPerMin
             const hovered = hoveredBar === t.id
-            const label = layoutTaskLabel(t.name, x, w, viewport, { progress: pct > 0 ? Math.round(pct * 100) : undefined, slack: shadow })
+            const label = layoutTaskLabel(t.name, x, w, viewport, { progress: pct > 0 ? Math.round(pct * 100) : undefined,
+              slack: shadow, placement, avatarWidth: avatars?.width })
             const barBg = traced ? t.id === traceHighlight?.focusId ? '#a78bfa' : '#ddd6fe' : isCritical ? '#ffcbc1' : customColor ?? '#a4e4e3'
             const barDone = traced ? '#7547d4' : isCritical ? '#f55d46' : customColor ? `color-mix(in srgb, ${customColor} 72%, black)` : '#087b83'
             const ink = traced ? '#301865' : isCritical ? '#35120d' : customColor ? customBarInk(customColor) : '#084951'
@@ -4450,7 +4455,9 @@ export default function GanttChart({
                 {split && <linearGradient id={gradient} gradientUnits="userSpaceOnUse" x1={x} x2={x + w} y1={0} y2={0}>
                   <stop offset={pct} stopColor={doneInk} /><stop offset={pct} stopColor={ink} />
                 </linearGradient>}
-                {label && <text x={label.x} y={y+BAR_H/2+4} fontSize={12} textAnchor={label.anchor} pointerEvents="none"
+                {avatars && <TaskAvatars avatars={avatars} barEnd={x+w+shadow} cy={y+BAR_H/2} separator={label?.anchor === 'start'} />}
+                {label && <text data-chart-label={label.inside ? 'inside' : 'outside'}
+                  x={label.x} y={y+BAR_H/2+4} fontSize={12} textAnchor={label.anchor} pointerEvents="none"
                   className={label.inside ? undefined : 'timeline-label'}
                   fill={!label.inside ? isCritical && !traced ? '#982819' : '#435d7c'
                     : split ? `url(#${gradient})` : pct === 1 ? doneInk : ink}>
