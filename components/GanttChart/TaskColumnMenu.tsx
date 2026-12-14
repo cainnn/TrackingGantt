@@ -32,7 +32,7 @@ export default function TaskColumnMenu<K extends string>({ initialOpen, columns,
   }, [initialOpen, open])
   useEffect(() => {
     if (!position) return
-    if (fieldActions) menu.current?.querySelector('select')?.focus({ preventScroll: true })
+    menu.current?.querySelector('select')?.focus({ preventScroll: true })
     const close = (event: MouseEvent) => { if (!menu.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setPosition(null) }
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { setPosition(null); button.current?.focus() } }
     const resize = () => setPosition(null)

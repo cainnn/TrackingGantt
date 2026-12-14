@@ -428,7 +428,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     }} />
   const shared = layouts.readOnly || layouts.loading
   const openPeople = () => { setResourceTab('people'); setWorkspaceView('people') }
-  const syncLabel = livePlan.checking ? '检查更新中…' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'
+  const syncLabel = livePlan.checking ? '检查中' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'
+  const projectRole = currentProject?.user_id === user.id ? '项目所有者' : user.role === 'administrator' ? '超级管理员'
+    : currentProject?.is_project_manager ? '项目经理' : '项目成员'
 
   return (
     <WorkspaceShell projectFullscreen={fullscreen}
@@ -461,7 +463,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           className={`project-sync ${livePlan.error ? 'text-red-600' : livePlan.pending ? 'text-amber-700' : 'text-gray-500'}`}>
           <span>{syncLabel}</span>
         </button>}
-        {currentProject?.id === projectId && !viewSnapshot && !isViewOnly && <span className="project-role">{user.role === 'administrator' ? '超级管理员' : currentProject.user_id === user.id ? '项目所有者' : currentProject.is_project_manager ? '项目经理' : '项目成员'}</span>}
+        {currentProject?.id === projectId && !isViewOnly && !shared && <span className="project-role"
+          title={user.role === 'administrator' && projectRole === '项目所有者' ? '项目所有者 · 超级管理员' : projectRole}>{projectRole}</span>}
         <div className="project-heading-actions">
           <div className="project-history-slot" ref={setHistoryHost} />
           {currentProject?.id === projectId && <ProjectActions projectId={projectId} projectName={currentProject.name}

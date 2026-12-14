@@ -1353,7 +1353,8 @@ export default function GanttToolbar({
   const exportButton = !shared && currentProject && (
     <button type="button" className="chart-export-button" title="导出" aria-label="导出" aria-haspopup="dialog"
       onClick={() => setExportSource({
-        name: currentProject.name, tasks: viewSnapshot?.tasks ?? tasks, dependencies: viewSnapshot?.dependencies ?? dependencies,
+        name: viewSnapshot ? currentProject.name + ' · ' + viewSnapshot.versionName : currentProject.name,
+        tasks: viewSnapshot?.tasks ?? tasks, dependencies: viewSnapshot?.dependencies ?? dependencies,
         chartRows: getChartRows(), date: displayStatusDate === undefined ? currentProject.status_date : displayStatusDate,
         lines: viewSnapshot ? viewSnapshot.lines ?? [] : projectLines,
         fields: viewSnapshot ? viewSnapshot.customFields ?? [] : currentProject.custom_fields,
