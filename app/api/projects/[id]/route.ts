@@ -1,7 +1,7 @@
 import { invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { confirmedProjectPlan, lockManagedProject, projectAdminApi } from '@/lib/server/projectManagement'
-import { body as readBody } from '@/lib/server/teamApi'
+import { body as readBody, InputError } from '@/lib/server/teamApi'
 import { canRecordStatus } from '@/lib/statusVersion'
 import { SettingsError, validateProjectSettings } from '@/lib/projectSettings'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
@@ -11,7 +11,7 @@ import { getAuthUser, requireProjectWrite, requireAdministrator } from '@/lib/mi
 import { success, failure } from '@/lib/result'
 import { isPlanningStatus } from '@/lib/planningStatus'
 import { normalizeCustomFields, CustomFieldError } from '@/lib/taskCustomFields'
-import { lockAndCheckPlan, readPlanState, planRevisionHeaders, PlanSaveConflict } from '@/lib/server/planRevision'
+import { lockAndCheckPlan, readPlanState, planRevisionHeaders, PlanSaveConflict, PLAN_REVISION_HEADER } from '@/lib/server/planRevision'
 import { makePlanBaseline, makeCurrentPlanBaseline, baselinesEqual } from '@/lib/planBaseline'
 import type { PlanBaseline } from '@/types'
 
@@ -160,9 +160,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   return projectAdminApi(req, async (db, user) => {
     const project = await lockManagedProject(db, user.teamId, (await params).id)
-    // Directory and bulk deletion predate revision-aware confirmation on the project page.
-    if (req.headers.has('x-gantt-plan-revision')) {
+    if (req.headers.has(PLAN_REVISION_HEADER)) {
       await confirmedProjectPlan(db, req, project, (await readBody(req)).projectName)
+    } else {
+      // Only the legacy empty DELETE (no body or {}) is used for bulk removal.
+      // A lost revision header must never downgrade a named confirmation to that path.
+      const payload = (await req.text()).trim()
+      if (payload && !/^\{\s*\}$/.test(payload)) throw new InputError('请先核对最新保存的项目计划', 428)
     }
     await db.query('DELETE FROM projects WHERE id=$1', [project.id])
     return { deleted: true }
