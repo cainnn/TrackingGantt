@@ -15,6 +15,7 @@ export type StatusPlan = SaveBaseline & { revision: string }
 export type StatusStages = Record<string, BoardStage>
 export interface StatusSource {
   plan: StatusPlan
+  workspace?: Pick<WorkspaceData, 'taskMeta' | 'resources'>
   stages: StatusStages
   manualStages?: StatusStages
   assignees?: Record<string, string[]>
@@ -175,7 +176,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
   const unfinished = due.length - request.checks.filter(c => c.completed).length
   const deferred = due.filter(t => drivers.get(t.id)?.deferred).length
   const dependencies = plan.dependencies
-  const conflicts = getNewScheduleConflicts(plan, { tasks, dependencies })
+  const conflicts = getNewScheduleConflicts(plan, { tasks, dependencies, projectSettings: plan.projectSettings })
   const blocking = conflicts.filter(c => c.severity === 'error' || (c.kind === 'constraint' && drivers.has(c.taskId)))
   if (blocking.length) throw new StatusInputError(blocking.slice(0, 4).map(c => c.message).join('。') + '。请调整任务填报或先处理排程冲突。')
   const warnings = conflicts.map(c => c.message)

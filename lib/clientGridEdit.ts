@@ -1,5 +1,7 @@
 import type { Task, Dependency } from '../types'
 import { canEditTaskStart, canEditTaskEnd, buildTaskScheduleEdit, normalizeScheduleDate, scheduleDurationMinutes } from './clientTaskEdit'
+import type { ScheduleOptions } from './effort'
+import { durationValue, minutesPerStep, parseWorkDuration } from './workCalendar'
 import { runFullCascade } from './clientScheduling'
 import { CONSTRAINT_TYPES, CONSTRAINT_NEEDS_DATE } from '../components/GanttChart/constants'
 import { parseDateInput } from './clientDateInput'
@@ -14,10 +16,18 @@ export function gridSelectionRect(rowIds: string[], columns: string[], anchor: G
 }
 
 /** Convert explicit units to the project's input unit without silently rounding. */
-function durationFromClipboard(value: string, isMinute: boolean): string | null {
-  const match = value.normalize('NFKC').match(/^(\d+(?:\.\d+)?)\s*(天|日|d|days?|小时|h|hours?|分钟|分|m|mins?|minutes?)?$/i)
+function durationFromClipboard(value: string, isMinute: boolean, settings?: ScheduleOptions['settings']): string | null {
+  const match = value.normalize('NFKC').match(/^(\d+(?:\.\d+)?)\s*(天|日|d|days?|周|weeks?|月|months?|小时|h|hours?|分钟|分|m|mins?|minutes?)?$/i)
   if (!match) return null
   const unit = (match[2] ?? '').toLowerCase()
+  if (settings) {
+    const step = /^(天|日|d|days?)$/.test(unit) ? 'day' : /^(周|weeks?)$/.test(unit) ? 'week' :
+      /^(月|months?)$/.test(unit) ? 'month' : /^(小时|h|hours?)$/.test(unit) ? 'hour' : settings.durationStep
+    const factor = /^(分钟|分|m|mins?|minutes?)$/.test(unit) ? 1 : minutesPerStep({ ...settings, durationStep: step })
+    const text = String(Number(match[1]) * factor / minutesPerStep(settings))
+    return parseWorkDuration(text, settings, isMinute) == null ? null : text
+  }
+  if (/^(周|weeks?|月|months?)$/.test(unit)) return null
   const factor = /^(天|日|d|days?)$/.test(unit) ? 1440 : /^(小时|h|hours?)$/.test(unit) ? 60 : unit ? 1 : isMinute ? 60 : 1440
   const duration = Number(match[1]) * factor
   const input = duration / (isMinute ? 60 : 1440)
@@ -48,7 +58,8 @@ export function serializeClipboardGrid(rows: string[][]): string {
   return rows.map(row => row.map(value => /[\t\r\n"]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value).join('\t')).join('\r\n')
 }
 
-export function gridCellEditable(task: Task, col: string, tasks: Task[], deps: Dependency[]): boolean {
+export function gridCellEditable(task: Task, col: string, tasks: Task[], deps: Dependency[], options: ScheduleOptions = {}): boolean {
+  if (options.settings?.autoSchedule === false) deps = []
   if (['name', 'assignee'].includes(col)) return true
   if (tasks.some(t => !t.is_deleted && t.parent_id === task.id)) return false
   if (col === 'start') return canEditTaskStart(task, deps)
@@ -61,7 +72,7 @@ export function gridCellEditable(task: Task, col: string, tasks: Task[], deps: D
 }
 
 /** Fill only the rows below the visible top row, using canonical source values. */
-export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: string[], columns: string[], anchor: GridCell, extent: GridCell | null | undefined, isMinute: boolean, contextRowIds: readonly string[] = []) {
+export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: string[], columns: string[], anchor: GridCell, extent: GridCell | null | undefined, isMinute: boolean, contextRowIds: readonly string[] = [], options: ScheduleOptions = {}) {
   const rect = gridSelectionRect(rowIds, columns, anchor, extent ?? anchor)
   if (!rect || rect.top === rect.bottom) throw new Error('请先选中至少两行单元格，首行为来源，其余行向下填充')
   if ((rect.bottom - rect.top + 1) * (rect.right - rect.left + 1) > 5000) throw new Error('一次最多填充 5000 个单元格，请缩小选区')
@@ -73,7 +84,7 @@ export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: str
   const values = columns.slice(rect.left, rect.right + 1).map(col => {
     if (col === 'name') return source.name
     if (col === 'assignee') return source.assignee ?? ''
-    if (col === 'duration') return source.duration == null ? '' : String(source.duration / (isMinute ? 60 : 1440))
+    if (col === 'duration') return options.settings ? durationValue(source, options.settings) : source.duration == null ? '' : String(source.duration / (isMinute ? 60 : 1440))
     if (col === 'start' || col === 'end') return (col === 'start' ? source.start_date : source.end_date)?.slice(0, isMinute ? 16 : 10) ?? ''
     if (col === 'cdate' || col === 'ddate') return (col === 'cdate' ? source.constraint_date : source.deadline)?.slice(0, isMinute ? 16 : 10) ?? ''
     if (col === 'taskType') return source.auto_schedule === false ? '手动' : '自动'
@@ -87,11 +98,11 @@ export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: str
   })
   const start = { taskId: rowIds[rect.top], col: columns[rect.left] }
   const end = { taskId: rowIds[rect.bottom], col: columns[rect.right] }
-  const result = applyGridPaste(tasks, deps, fillRowIds, columns, { ...start, taskId: fillRowIds[1] }, serializeClipboardGrid([values]), isMinute, { ...end, taskId: fillRowIds.at(-1)! })
+  const result = applyGridPaste(tasks, deps, fillRowIds, columns, { ...start, taskId: fillRowIds[1] }, serializeClipboardGrid([values]), isMinute, { ...end, taskId: fillRowIds.at(-1)! }, options)
   return { ...result, selection: { start, end } }
 }
 
-export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string[], columns: string[], anchor: GridCell, text: string, isMinute: boolean, extent?: GridCell | null) {
+export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string[], columns: string[], anchor: GridCell, text: string, isMinute: boolean, extent?: GridCell | null, options: ScheduleOptions = {}) {
   let grid = parseClipboardGrid(text)
   const rect = gridSelectionRect(rowIds, columns, anchor, extent ?? anchor)
   if (!rect) throw new Error('请先选中可见的目标单元格')
@@ -123,14 +134,14 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
         // Explicit pasted dates follow bar movement: pin the user's dates.
         task.auto_schedule = false
       }
-      if (!gridCellEditable(task, col, tasks, nextDeps)) fail('目标为只读或自动计算字段')
+      if (!gridCellEditable(task, col, tasks, nextDeps, options)) fail('目标为只读或自动计算字段')
       if (col === 'name') { if (!value) fail('任务名称不能为空'); task.name = value }
       else if (col === 'assignee') task.assignee = value || null
       else if (['duration', 'start', 'end'].includes(col)) {
         const field = col === 'start' ? 'start_date' : col === 'end' ? 'end_date' : 'duration'
-        const parsed = field === 'duration' ? durationFromClipboard(value, isMinute) : parseDateInput(value, isMinute, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
+        const parsed = field === 'duration' ? durationFromClipboard(value, isMinute, options.settings) : parseDateInput(value, isMinute, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
         if (parsed == null) fail(field === 'duration' ? `工期应为正整数${isMinute ? '小时' : '天'}，也可填写明确单位` : '日期无效，应为年-月-日，可附带 HH:mm')
-        const patch = buildTaskScheduleEdit(task, nextDeps, field, parsed!, isMinute)
+        const patch = buildTaskScheduleEdit(task, nextDeps, field, parsed!, isMinute, options.settings)
         if (!Object.keys(patch).length) fail('日期或工期无效，请检查排程方式')
         Object.assign(task, patch)
       } else if (col === 'taskType') {
@@ -162,7 +173,7 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
     editedIds.push(task.id)
   }
   const next = tasks.map(t => byId.get(t.id)!)
-  for (const task of runFullCascade(next, nextDeps, { isMinute })) byId.set(task.id, task)
+  for (const task of runFullCascade(next, nextDeps, { ...options, isMinute })) byId.set(task.id, task)
   return { tasks: tasks.map(t => byId.get(t.id)!), dependencies: nextDeps, editedIds,
     selection: { start: { taskId: rowIds[startRow], col: columns[startCol] }, end: { taskId: rowIds[startRow + grid.length - 1], col: columns[startCol + Math.max(...grid.map(row => row.length)) - 1] } } }
 }

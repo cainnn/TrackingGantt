@@ -15,7 +15,7 @@ export interface ScheduleIssue {
 }
 
 /** The panel and save gate share exactly the same blocking rules. */
-export function getPlanScheduleIssues(tasks: Task[], dependencies: Dependency[], options: { isMinute?: boolean; anchorDate?: string; includeManualConflicts?: boolean; includeAlignment?: boolean } = {}): ScheduleIssue[] {
+export function getPlanScheduleIssues(tasks: Task[], dependencies: Dependency[], options: import('./effort').ScheduleOptions & { anchorDate?: string; includeManualConflicts?: boolean; includeAlignment?: boolean } = {}): ScheduleIssue[] {
   const all = new Map(tasks.filter(t => !t.is_deleted).map(t => [t.id, t]))
   const byId = new Map(activeScheduleTasks(tasks).map(t => [t.id, t]))
   const summaries = new Set([...all.values()].map(t => t.parent_id).filter(Boolean))
@@ -41,7 +41,7 @@ export function getPlanScheduleIssues(tasks: Task[], dependencies: Dependency[],
     }
     if (ancestor(from.id, to.id) || ancestor(to.id, from.id)) continue
     edges.push(dep)
-    if ((!options.includeManualConflicts && to.auto_schedule === false) || summaries.has(to.id)) continue
+    if (options.settings?.autoSchedule === false || (!options.includeManualConflicts && to.auto_schedule === false) || summaries.has(to.id)) continue
     const type = dep.type ?? 2
     const source = toDateTimeStr(type & 2 ? from.end_date : from.start_date)
     const actual = toDateTimeStr(type & 1 ? to.end_date : to.start_date)
@@ -79,8 +79,8 @@ export function getPlanScheduleIssues(tasks: Task[], dependencies: Dependency[],
     message: `「${byId.get(id)!.name}」存在循环依赖或受循环阻塞`, detail: '请检查前置链并移除循环关系。' })
   // Saved dates are not proof of a valid ASAP schedule. Inspect the whole plan,
   // using the same proposal as save and repair, regardless of draft changes.
-  if (options.includeAlignment === false) return issues
-  const alignment = buildTaskRepair(tasks, dependencies, options.anchorDate, options.isMinute)
+  if (options.includeAlignment === false || options.settings?.autoSchedule === false) return issues
+  const alignment = buildTaskRepair(tasks, dependencies, options.anchorDate, options.isMinute, options)
   const format = (value: string | null) => toDateTimeStr(value)?.slice(0, options.isMinute ? 16 : 10).replace('T', ' ') ?? '—'
   for (const id of alignment.unlinkedTaskIds) {
     const task = byId.get(id)!
@@ -98,6 +98,6 @@ export function getPlanScheduleIssues(tasks: Task[], dependencies: Dependency[],
   return issues
 }
 
-export function findPlanScheduleConflicts(tasks: Task[], dependencies: Dependency[]): string[] {
-  return [...new Set(getPlanScheduleIssues(tasks, dependencies).filter(issue => issue.severity === 'error').map(issue => issue.message))]
+export function findPlanScheduleConflicts(tasks: Task[], dependencies: Dependency[], settings?: import('./projectSettings').ProjectSettings | null): string[] {
+  return [...new Set(getPlanScheduleIssues(tasks, dependencies, { settings, includeAlignment: false }).filter(issue => issue.severity === 'error').map(issue => issue.message))]
 }

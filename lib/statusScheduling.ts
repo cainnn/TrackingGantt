@@ -2,6 +2,9 @@ import type { Dependency, ProgressMode, Task } from '../types'
 import { MIN_PER_DAY, MIN_PER_HOUR, toDateTimeStr } from './clientTime'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
 import type { StatusCheck, StatusSource } from './statusVersion'
+import { moveToWork, startForFinish } from './effort'
+import { spanForWork, workdayMinutes } from './workCalendar'
+import type { WorkCalendar } from './projectSettings'
 import { progressDate, progressWindow } from './projectProgress'
 
 export class StatusInputError extends Error {}
@@ -24,8 +27,13 @@ function stamp(minute: number) {
   return d.toISOString().slice(0, 19)
 }
 
-export function forecastFinish(date: string, remaining: number, hourly: boolean) {
+export function forecastFinish(date: string, remaining: number, hourly: boolean, calendar?: WorkCalendar) {
   if (!Number.isSafeInteger(remaining) || remaining <= 0) throw new StatusInputError('未完成任务必须填写大于零的整数剩余工期')
+  if (calendar) {
+    const span = spanForWork(statusCutoff(date, hourly), remaining * (hourly ? MIN_PER_HOUR : workdayMinutes(calendar)), calendar, hourly)
+    if (!span) throw new StatusInputError('预计完成日期超出允许范围')
+    return span.end_date
+  }
   return stamp(scheduleMinute(statusCutoff(date, hourly))! + remaining * (hourly ? MIN_PER_HOUR : MIN_PER_DAY))
 }
 
@@ -124,6 +132,8 @@ function include(bound: Bound, at: number, name: string, tentative: boolean) {
 export function scheduleStatusTasks(source: StatusSource, date: string, mode: ProgressMode,
   checks: Map<string, StatusCheck>, editing = false) {
   const { hourly } = source
+  const settings = source.plan.projectSettings
+  const options = { isMinute: hourly, settings, workspace: source.workspace }
   const auto = mode === 'auto'
   const unit = hourly ? MIN_PER_HOUR : MIN_PER_DAY
   const cutoff = reviewMinute(statusCutoff(date, hourly), hourly)!
@@ -154,7 +164,7 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
     children.get(t.parent_id)!.push(t)
     link(t.id, t.parent_id)
   }
-  for (const d of source.plan.dependencies) {
+  for (const d of settings?.autoSchedule === false ? [] : source.plan.dependencies) {
     if (d.active === false || !active.has(d.to_task_id) || !active.has(d.from_task_id) || parents.has(d.to_task_id)) continue
     const to = byId.get(d.to_task_id)!
     if (isParent(d.from_task_id, to, byId)) continue
@@ -213,7 +223,17 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
     if (start != null && end != null) {
       const pushStart = begin.at - start, pushFinish = finish.at - end
       const delta = Math.max(0, pushStart, pushFinish)
-      const deferred = auto && end <= cutoff && end + delta > cutoff
+      startAfter = start + delta
+      finishAfter = end + delta
+      if (delta && settings) {
+        const nextStart = pushFinish > pushStart ? startForFinish(task, stamp(finish.at), options) : stamp(startAfter)
+        const span = nextStart && moveToWork(task, stamp(Math.max(scheduleMinute(nextStart)!, begin.at)), options)
+        if (span) {
+          startAfter = scheduleMinute(span.start_date)!
+          finishAfter = scheduleMinute(span.end_date)!
+        }
+      }
+      const deferred = auto && end <= cutoff && finishAfter > cutoff
       const waiting = begin.at > cutoff
       // A second review on the same date still needs to show what is
       // blocking a task, even when its dates are already correctly aligned.
@@ -227,8 +247,6 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
           throw new StatusInputError('「' + task.name + '」受前置「' + predecessors.join('、') + '」影响，已顺延到状态日期之后，不能确认完成。')
         }
       }
-      startAfter = start + delta
-      finishAfter = end + delta
     } else if (begin.at > cutoff && (completed || (end != null && end <= cutoff))) {
       throw new StatusInputError('「' + task.name + '」需等待前置「' + begin.names.join('、') + '」，请先补齐任务起止日期。')
     }
@@ -240,13 +258,14 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
         remaining = 1
         tentative.add(task.id)
       }
-      const estimate = scheduleMinute(forecastFinish(date, remaining, hourly))!
+      const estimate = scheduleMinute(forecastFinish(date, remaining, hourly, settings?.calendar))!
       // A delayed start carries only the estimated work into the new window.
       if (task.is_milestone) {
         startAfter = finishAfter = Math.max(estimate, begin.at, finish.at)
       } else {
         startAfter = Math.max(start ?? scheduleMinute(date)!, begin.at)
-        finishAfter = Math.max(estimate, startAfter + remaining * unit, finish.at)
+        const forecast = settings ? spanForWork(stamp(startAfter), remaining * (hourly ? 60 : workdayMinutes(settings.calendar)), settings.calendar, hourly) : null
+        finishAfter = Math.max(estimate, forecast ? scheduleMinute(forecast.end_date)! : startAfter + remaining * unit, finish.at)
       }
     }
     if (startAfter != null && finishAfter != null && (startAfter !== start || finishAfter !== end)) {

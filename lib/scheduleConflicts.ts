@@ -7,7 +7,7 @@ export interface ScheduleConflict extends ScheduleIssue {
   suggestion: string
   differenceMinutes: number | null
 }
-type Plan = { tasks: Task[]; dependencies: Dependency[] }
+type Plan = { tasks: Task[]; dependencies: Dependency[]; projectSettings?: import('./projectSettings').ProjectSettings | null }
 const constraintNames: Record<string, string> = {
   muststarton: '必须于指定日期开始', mustfinishon: '必须于指定日期完成',
   startnoearlierthan: '不得早于指定日期开始', finishnoearlierthan: '不得早于指定日期完成',
@@ -16,6 +16,7 @@ const constraintNames: Record<string, string> = {
 // Ignore names, progress and other edits that cannot change schedule feasibility.
 function scheduleKey(plan: Plan): string {
   return JSON.stringify([
+    plan.projectSettings?.autoSchedule ?? true,
     plan.tasks.filter(t => !t.is_deleted).map(t => [t.id, t.parent_id, t.start_date, t.end_date, t.auto_schedule !== false,
       !!t.inactive, t.constraint_type, t.constraint_date, t.deadline]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     plan.dependencies.map(d => [d.id, d.from_task_id, d.to_task_id, d.type, d.lag, d.active !== false]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
@@ -24,7 +25,7 @@ function scheduleKey(plan: Plan): string {
 function inspect(plan: Plan) {
   const tasks = new Map(plan.tasks.map(t => [t.id, t]))
   const deps = new Map(plan.dependencies.map(d => [d.id, d]))
-  return getPlanScheduleIssues(plan.tasks, plan.dependencies, { includeManualConflicts: true, includeAlignment: false }).map(issue => {
+  return getPlanScheduleIssues(plan.tasks, plan.dependencies, { settings: plan.projectSettings, includeManualConflicts: true, includeAlignment: false }).map(issue => {
     const task = tasks.get(issue.taskId), dep = issue.dependencyId ? deps.get(issue.dependencyId) : undefined
     const from = dep ? tasks.get(dep.from_task_id) : undefined
     const start = scheduleMinute(task?.start_date), end = scheduleMinute(task?.end_date)

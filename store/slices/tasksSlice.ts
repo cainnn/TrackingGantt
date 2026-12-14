@@ -1,6 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import type { Task, Dependency, ProjectLine, PlanningStatus, TaskCustomField, PlanBaseline } from '@/types'
-import { deletionAnchor, planTaskDeletion } from '../../lib/taskDeletion'
+import { deletionAnchor, planTaskDeletion, type DeletionOptions } from '../../lib/taskDeletion'
 import type { StatusSnapshot } from '../../lib/statusVersion'
 import { uuid } from '../../lib/uuid'
 
@@ -91,11 +91,11 @@ const tasksSlice = createSlice({
       }
     },
     deleteTasks: {
-      prepare(ids: string[], options: { isMinute?: boolean; deletionDate?: string; includeDescendants?: boolean } = {}) {
-        return { payload: { ids, includeDescendants: options.includeDescendants, isMinute: options.isMinute, deletionDate: options.deletionDate ?? deletionAnchor(options.isMinute),
+      prepare(ids: string[], options: DeletionOptions = {}) {
+        return { payload: { ...options, ids, deletionDate: options.deletionDate ?? deletionAnchor(options.isMinute),
           operationId: uuid() } }
       },
-      reducer(state, action: PayloadAction<{ ids: string[]; includeDescendants?: boolean; isMinute?: boolean; deletionDate: string; operationId: string }>) {
+      reducer(state, action: PayloadAction<DeletionOptions & { ids: string[]; deletionDate: string; operationId: string }>) {
         const plan = planTaskDeletion(state.tasks, state.dependencies, action.payload.ids, action.payload)
         state.tasks = plan.tasks
         state.dependencies = plan.dependencies

@@ -1,5 +1,6 @@
 import type { Task, Dependency } from '../types'
 import { addMinutesStr, toDateTimeStr } from './clientTime'
+import { moveToWork, type ScheduleOptions } from './effort'
 import { scheduleDurationMinutes } from './clientTaskEdit'
 import { runFullCascade, snapTaskUpdatesToDayLevel } from './clientScheduling'
 import { getNowYmdHm, getTodayYmd } from './statusDatePolicy'
@@ -8,7 +9,7 @@ import { getNowYmdHm, getTodayYmd } from './statusDatePolicy'
 export function planScheduleCollapse(
   tasks: Task[], dependencies: Dependency[],
   reason: { removedDependencies: Dependency[] } | { changedDependency: Dependency } | { alignUnlinked: true } | { repairDependencies: true },
-  options: { isMinute?: boolean; anchorDate?: string } = {},
+  options: ScheduleOptions & { anchorDate?: string } = {},
 ) {
   const byId = new Map(tasks.filter(t => !t.is_deleted).map(t => [t.id, t]))
   const summaries = new Set([...byId.values()].map(t => t.parent_id).filter(Boolean))
@@ -43,6 +44,7 @@ export function planScheduleCollapse(
   const blocked = new Set([...degree].filter(([, count]) => count > 0).map(([id]) => id))
   const anchor = toDateTimeStr(options.anchorDate ?? (options.isMinute ? `${getNowYmdHm().slice(0, 13)}:00:00` : `${getTodayYmd()}T00:00:00`))
   if (!anchor) throw new Error('无效的排程对齐日期')
+  if (options.settings?.autoSchedule === false) return { tasks, updatedTasks: [] as Task[], anchor, directTaskIds: [] as string[] }
   const repairDependencies = 'repairDependencies' in reason
   const startingTasks = new Set('changedDependency' in reason
     ? [reason.changedDependency].filter(effective).map(d => d.to_task_id)
@@ -73,6 +75,8 @@ export function planScheduleCollapse(
     if (!affected.has(task.id) || !startingTasks.has(task.id) || hasIncoming.has(task.id) || summaries.has(task.id)
       || !task.start_date || !task.end_date || toDateTimeStr(task.start_date)! <= anchor) return task
     // Unlinked future work can start at the anchor; never postpone an existing start.
+    const span = moveToWork(task, anchor, options)
+    if (span) return { ...task, ...span }
     const duration = task.is_milestone ? 0 : Math.max(0, scheduleDurationMinutes(task.start_date, task.end_date, !!options.isMinute) ?? 0)
     return { ...task, start_date: anchor, end_date: addMinutesStr(anchor, duration), duration }
   })

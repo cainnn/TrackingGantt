@@ -1,6 +1,7 @@
 import type { Task, Dependency } from '../types'
 import { addMinutesStr, alignHour, diffMinutesStr } from './clientTime'
 import { runFullCascade } from './clientScheduling'
+import { moveToWork, type ScheduleOptions } from './effort'
 import { hasPastStartDate } from './clientTaskEdit'
 
 export function selectedTreeIds(tasks: Task[], selectedIds: string[]): Set<string> {
@@ -19,7 +20,7 @@ export interface BulkEdit {
   autoSchedule?: boolean
   shiftMinutes?: number
 }
-export function buildBulkEdit(tasks: Task[], deps: Dependency[], ids: string[], edit: BulkEdit, isMinute: boolean, anchor: string, today: string | Date = new Date()): Task[] {
+export function buildBulkEdit(tasks: Task[], deps: Dependency[], ids: string[], edit: BulkEdit, isMinute: boolean, anchor: string, today: string | Date = new Date(), options: ScheduleOptions = {}): Task[] {
   const selected = selectedTreeIds(tasks, ids)
   const summaries = new Set(tasks.filter(t => !t.is_deleted).map(t => t.parent_id))
   const shift = edit.shiftMinutes ?? 0
@@ -37,18 +38,22 @@ export function buildBulkEdit(tasks: Task[], deps: Dependency[], ids: string[], 
         updated.duration = diffMinutesStr(updated.start_date, updated.end_date)
         // Manual movement must survive the next automatic scheduling pass.
         updated.auto_schedule = false
-      } else if (edit.autoSchedule && t.start_date && t.end_date
+        const span = updated.start_date && moveToWork(t, updated.start_date, { ...options, isMinute })
+        if (span && options.settings?.autoSchedule && t.auto_schedule !== false) Object.assign(updated, span)
+      } else if (options.settings?.autoSchedule !== false && edit.autoSchedule && t.start_date && t.end_date
           && !hasPastStartDate(t.start_date, today)
           && !deps.some(d => d.to_task_id === t.id && d.active !== false)
           && (!t.constraint_type || ['asap', 'none'].includes(t.constraint_type))) {
         const parentStart = tasks.find(p => p.id === t.parent_id)?.start_date
         updated.start_date = parentStart && parentStart > anchor ? parentStart : anchor
         updated.end_date = addMinutesStr(updated.start_date, t.duration ?? 0)
+        const span = moveToWork(t, updated.start_date, { ...options, isMinute })
+        if (span) Object.assign(updated, span)
       }
     }
     if (JSON.stringify(updated) !== JSON.stringify(t)) updates.set(t.id, updated)
   }
   const next = tasks.map(t => updates.get(t.id) ?? t)
-  for (const t of runFullCascade(next, deps, { isMinute })) updates.set(t.id, t)
+  for (const t of runFullCascade(next, deps, { ...options, isMinute })) updates.set(t.id, t)
   return [...updates.values()]
 }

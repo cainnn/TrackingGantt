@@ -8,6 +8,8 @@
 import type { Task, Dependency } from '@/types'
 import { toDateTimeStr, addMinutesStr, diffMinutesStr } from './clientTime'
 import { subdayDependencyTasks } from './dependencyPrecision'
+import { moveToWork, startForFinish, type ScheduleOptions } from './effort'
+import { isFullWeek } from './workCalendar'
 import { scheduleDurationMinutes } from './clientTaskEdit'
 
 // 调度内部使用分钟级时间戳；保留旧函数名以减少改动面，但语义改为分钟。
@@ -255,9 +257,12 @@ export function rollupSummaryTasks(allTasks: Task[]): Task[] {
 export function runFullCascade(
   allTasks: Task[],
   deps: Dependency[],
-  opts: { isMinute?: boolean } = {},
+  opts: ScheduleOptions = {},
 ): Task[] {
   if (allTasks.length === 0) return []
+  if (opts.settings?.autoSchedule === false) return rollupSummaryTasks(allTasks)
+  const usesCalendar = opts.settings && (!isFullWeek(opts.settings.calendar) || opts.settings.workloadMode === 'estimate')
+  const original = usesCalendar ? new Map(allTasks.map(t => [t.id, t])) : null
   const precise = opts.isMinute === false ? subdayDependencyTasks(allTasks, deps) : null
   // dependencies.lag is stored in minutes for both day-level and minute-level projects.
   const toScheduleLag = (lag: number | null | undefined): number => lag ?? 0
@@ -341,6 +346,10 @@ export function runFullCascade(
       // across a daylight-saving boundary must not keep growing the duration.
       const dur = Math.max(0, scheduleDurationMinutes(to.start_date, to.end_date, opts.isMinute !== false || !!precise?.has(toId)) ?? 0)
 
+      const task = original?.get(toId)
+      const options = precise?.has(toId) ? { ...opts, isMinute: true } : opts
+      const fromFinish = (end: string | null, floor = true) =>
+        task && end ? startForFinish(task, end, options, floor) : addMinutes(end, -dur)
       let maxRequired: string | null = null
       for (const dep of toDepList) {
         const from = taskMap.get(dep.from_task_id)
@@ -350,8 +359,8 @@ export function runFullCascade(
         let rs: string | null = null
         if (depType === 2) rs = addMinutes(from.end_date, lag)
         else if (depType === 0) rs = addMinutes(from.start_date, lag)
-        else if (depType === 3) rs = addMinutes(from.end_date, lag - dur)
-        else if (depType === 1) rs = addMinutes(from.start_date, lag - dur)
+        else if (depType === 3) rs = fromFinish(addMinutes(from.end_date, lag))
+        else if (depType === 1) rs = fromFinish(addMinutes(from.start_date, lag))
         if (rs && (!maxRequired || rs > maxRequired)) maxRequired = rs
       }
 
@@ -360,13 +369,13 @@ export function runFullCascade(
       const cd = to.constraint_date
       if (ct && cd && ct !== 'asap' && ct !== 'alap' && ct !== 'none') {
         if (ct === 'muststarton') newStart = cd
-        else if (ct === 'mustfinishon') newStart = addMinutes(cd, -dur)
+        else if (ct === 'mustfinishon') newStart = fromFinish(cd, false)
         else if (ct === 'startnoearlierthan') newStart = (maxRequired && maxRequired > cd) ? maxRequired : cd
         else if (ct === 'finishnoearlierthan') {
-          const s = addMinutes(cd, -dur)
+          const s = fromFinish(cd)
           newStart = (maxRequired && s && maxRequired > s) ? maxRequired : s
         }
-        const latestStart = latestStartForConstraint(ct, cd, dur)
+        const latestStart = ct === 'finishnolaterthan' ? fromFinish(cd, false) : latestStartForConstraint(ct, cd, dur)
         if (latestStart) {
           if (maxRequired && maxRequired > latestStart) {
             newStart = maxRequired
@@ -378,6 +387,13 @@ export function runFullCascade(
         }
       }
       if (!newStart) continue
+      if (task) {
+        const span = moveToWork(task, newStart, options)
+        if (!span || (span.start_date === to.start_date && span.end_date === to.end_date && span.duration === to.duration)) continue
+        taskMap.set(toId, { ...to, ...span })
+        changed = true
+        continue
+      }
       if (to.start_date === newStart) continue
       const newEnd = addMinutes(newStart, dur)
       if (!newEnd) continue

@@ -1,3 +1,5 @@
+import type { ProjectSettings } from './projectSettings'
+import { parseWorkDuration, spanForWork, workdayMinutes } from './workCalendar'
 import type { Dependency, Task } from '@/types'
 import { MIN_PER_DAY, MIN_PER_HOUR, SNAP_INTERVAL, alignHour, addMinutesStr, diffMinutesStr, toDateTimeStr } from './clientTime'
 
@@ -25,8 +27,13 @@ export function scheduleDurationMinutes(startDate: string | null, endDate: strin
   return isMinute ? diffMinutesStr(start, end) : calendarSpan(start, end)
 }
 
-export function defaultTaskSchedule(startDate: string | null, isMinute: boolean, isMilestone = false): Pick<Task, 'start_date' | 'end_date' | 'duration'> {
+export function defaultTaskSchedule(startDate: string | null, isMinute: boolean, isMilestone = false, settings?: ProjectSettings | null): Pick<Task, 'start_date' | 'end_date' | 'duration'> {
   const start = isMinute ? alignHour(startDate) : normalizeScheduleDate(startDate, false)
+  if (settings) {
+    const work = isMilestone ? 0 : isMinute ? MIN_PER_HOUR : workdayMinutes(settings.calendar)
+    const span = spanForWork(start, work, settings.calendar, isMinute)
+    if (span) return span
+  }
   const duration = isMilestone ? 0 : isMinute ? MIN_PER_HOUR : MIN_PER_DAY
   return { start_date: start, end_date: addMinutesStr(start, duration), duration }
 }
@@ -73,12 +80,21 @@ export function buildTaskScheduleEdit(
   field: 'duration' | 'start_date' | 'end_date',
   value: string,
   isMinute: boolean,
+  settings?: ProjectSettings | null,
 ): Partial<Task> {
+  if (settings?.autoSchedule === false) deps = []
   const depType = deps.find(d => d.active !== false && d.to_task_id === task.id)?.type ?? -1
   const anchoredToEnd = task.auto_schedule !== false && (depType === 3 || depType === 1)
   const normalizeDate = (date: string | null) => normalizeScheduleDate(date, isMinute)
 
   if (field === 'duration') {
+    if (settings) {
+      const work = parseWorkDuration(value, settings, isMinute)
+      if (work == null) return {}
+      const edge = anchoredToEnd ? task.end_date : task.start_date
+      const span = spanForWork(edge, work, settings.calendar, isMinute, anchoredToEnd)
+      return span && span.duration <= 2147483647 ? span : {}
+    }
     const input = Number(value)
     if (!Number.isFinite(input) || !Number.isInteger(input) || input <= 0) return {}
     const duration = input * (isMinute ? MIN_PER_HOUR : MIN_PER_DAY)

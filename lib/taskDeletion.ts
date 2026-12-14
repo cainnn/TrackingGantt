@@ -1,13 +1,13 @@
 import type { Task, Dependency } from '../types'
 import { taskBranchIds } from './taskTree'
 import { addMinutesStr, diffMinutesStr, toDateTimeStr } from './clientTime'
+import { moveToWork, type ScheduleOptions } from './effort'
 import { runFullCascade, wouldCreateCycle } from './clientScheduling'
 import { getNowYmdHm, getTodayYmd } from './statusDatePolicy'
 import { uuid } from './uuid'
 
-export interface DeletionOptions {
+export interface DeletionOptions extends ScheduleOptions {
   includeDescendants?: boolean
-  isMinute?: boolean
   deletionDate?: string
   operationId?: string
 }
@@ -162,7 +162,9 @@ export function planTaskDeletion(tasks: Task[], dependencies: Dependency[], requ
     for (const target of next) if (target && !affected.has(target)) { affected.add(target); queue.push(target) }
   }
   const anchored = remainingTasks.map(task => {
-    if (!lostIncoming.has(task.id) || hasIncoming.has(task.id) || summaries.has(task.id) || inactive(task.id, remainingById)) return task
+    if (options.settings?.autoSchedule === false || !lostIncoming.has(task.id) || hasIncoming.has(task.id) || summaries.has(task.id) || inactive(task.id, remainingById)) return task
+    const span = moveToWork(task, anchor, options)
+    if (span) return { ...task, ...span }
     const duration = task.is_milestone ? 0 : task.start_date && task.end_date
       ? Math.max(0, diffMinutesStr(task.start_date, task.end_date)) : Math.max(0, task.duration ?? 0)
     return { ...task, start_date: anchor, end_date: addMinutesStr(anchor, duration), duration }

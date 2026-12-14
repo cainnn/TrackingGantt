@@ -56,7 +56,8 @@ export async function prepareStatus(client: PoolClient, id: string, hourly: bool
   const latest = (await client.query(`SELECT id, version_number FROM project_status_versions
     WHERE project_id = $1 ORDER BY version_number DESC LIMIT 1`, [id])).rows[0]
   const source: StatusSource = {
-    plan, hourly, stages: {}, assignees: {}, workspaceRevision: workspace?.revision ?? 0, latestId: latest?.id ?? null,
+    plan, hourly, ...(plan.projectSettings?.workloadMode === 'estimate' && { workspace: { taskMeta: names, resources: workspace?.resources ?? [] } }),
+    stages: {}, assignees: {}, workspaceRevision: workspace?.revision ?? 0, latestId: latest?.id ?? null,
   }
   const manualStages: StatusSource['stages'] = {}
   let separateStages = false

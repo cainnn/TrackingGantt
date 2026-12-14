@@ -22,6 +22,8 @@ export interface TaskMeta {
   frozenPercent?: number
   color?: string | null
   virtualNames?: string[]
+  /** Derived from project labor assignments, never accepted from workspace patches. */
+  labor?: import('./effort').EffortAssignment[]
   people?: PersonAllocation[]
   stage?: BoardStage
   /** Before automatic tracking updated the board. Null means the manual stage follows reported progress. */

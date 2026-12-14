@@ -1,8 +1,9 @@
 import type { Task } from '../types'
 import { toDateTimeStr } from './clientTime'
+import { defaultTaskSchedule } from './clientTaskEdit'
 import { uuid } from './uuid'
 
-export function newRootTask(projectId: string, tasks: Task[], statusDate: string | null, isMinute: boolean, name: string): Task {
+export function newRootTask(projectId: string, tasks: Task[], statusDate: string | null, isMinute: boolean, name: string, settings?: import('./projectSettings').ProjectSettings | null): Task {
   const fmtD = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
   const statusDateStr = toDateTimeStr(statusDate)
   const startD = statusDateStr ? new Date(statusDateStr) : new Date()
@@ -28,7 +29,9 @@ export function newRootTask(projectId: string, tasks: Task[], statusDate: string
     parent_id: null,
     assignee: null,
     start_date: startStr, end_date: endStr,
-    duration: isMinute ? 60 : 1440, duration_unit: isMinute ? 'minute' : 'day',
+    duration: isMinute ? 60 : 1440,
+    ...(settings ? defaultTaskSchedule(startStr, isMinute, false, settings) : {}),
+    duration_unit: isMinute ? 'minute' : 'day',
     percent_done: 0, is_milestone: false, note: null,
     order_index: nextIndex,
     auto_schedule: true,

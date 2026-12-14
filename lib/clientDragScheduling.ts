@@ -1,4 +1,5 @@
 import type { Task, Dependency } from '../types'
+import type { ScheduleOptions } from './effort'
 import { runFullCascade } from './clientScheduling'
 
 /** Cascade a bar gesture through its successors, without moving manual tasks.
@@ -10,6 +11,7 @@ export function cascadeDragSuccessors(
   dependencies: Dependency[],
   directUpdates: Record<string, Task>,
   successorIds: string[],
+  options: ScheduleOptions = {},
 ): Record<string, Task> {
   const updates = { ...directUpdates }
   const byId = new Map(tasks.filter(t => !t.is_deleted).map(task => [task.id, directUpdates[task.id] ?? task]))
@@ -44,7 +46,7 @@ export function cascadeDragSuccessors(
     // Freeze direct gestures and unrelated tasks only inside the calculation;
     // their stored manual/automatic flags remain unchanged.
     const seeded = current.map(t => affected.has(t.id) && !directUpdates[t.id] && !inactive(t.id) ? t : { ...t, auto_schedule: false })
-    const cascaded = runFullCascade(seeded, dependencies).filter(t => affected.has(t.id) && !directUpdates[t.id])
+    const cascaded = runFullCascade(seeded, dependencies, options).filter(t => affected.has(t.id) && !directUpdates[t.id])
     if (!cascaded.length) break
     const currentById = new Map(current.map(t => [t.id, t]))
     for (const task of cascaded) updates[task.id] = { ...currentById.get(task.id)!,

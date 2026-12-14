@@ -3,10 +3,14 @@ import type {TaskMeta} from '../projectWorkspace'
 import {id,amount,InputError} from './teamApi'
 
 export async function withResourceNames(db:Pick<PoolClient,'query'>,project:string,meta:Record<string,TaskMeta>) {
-  const rows=await db.query(`SELECT a.task_id,array_agg(r.name ORDER BY r.name,r.id) AS names FROM virtual_assignments a
-    JOIN team_resources r ON r.id=a.resource_id WHERE a.project_id=$1 GROUP BY a.task_id`,[project])
+  const rows = await db.query(`SELECT a.task_id,array_agg(r.name ORDER BY r.name,r.id) AS names,
+    jsonb_agg(jsonb_build_object('name', r.name, 'hours', a.quantity, 'hoursPerDay', x.capacity,
+      'workdays', r.workdays) ORDER BY r.id) FILTER (WHERE x.kind = 'labor') AS labor
+    FROM virtual_assignments a JOIN team_resources r ON r.id=a.resource_id
+    JOIN project_resources x ON x.project_id=a.project_id AND x.resource_id=a.resource_id
+    WHERE a.project_id=$1 GROUP BY a.task_id`, [project])
   const result={...meta}
-  for(const row of rows.rows) result[row.task_id]={...meta[row.task_id],virtualNames:row.names}
+  for(const row of rows.rows) result[row.task_id]={...meta[row.task_id],virtualNames:row.names,...(row.labor && {labor:row.labor})}
   return result
 }
 export async function saveTaskResources(db:PoolClient,project:string,task:string,revision:unknown,values:unknown) {
