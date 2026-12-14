@@ -28,6 +28,18 @@ test('Gantt appearance roundtrips independently from the saved plan, including a
   assert.deepEqual(normalizeSavedView(view()), view())
 })
 
+test('whole chart zoom survives saved and quick layouts without replacing the timeline scale', () => {
+  for (let chartZoom = 50; chartZoom <= 200; chartZoom += 10) {
+    const appearance = { ...DEFAULT_GANTT_VIEW, chartZoom }
+    const saved = { ...view(), colW: 56, appearance }
+    assert.deepEqual(normalizeSavedView(saved), saved)
+    assert.deepEqual(readQuickView(JSON.stringify({ revision: 4, appearance }), 4), appearance)
+  }
+  for (const chartZoom of [NaN, null, [], true, '120', 0, 40, 99, 125.5, 210, Infinity]) {
+    assert.equal(normalizeSavedView({ ...view(), appearance: { ...DEFAULT_GANTT_VIEW, chartZoom } }), null)
+  }
+})
+
 test('appearance validation rejects unrecognized values and never reuses stale quick changes', () => {
   const pref = { revision: 4, appearance: DEFAULT_GANTT_VIEW }
   assert.deepEqual(readQuickView(JSON.stringify(pref), 4), DEFAULT_GANTT_VIEW)

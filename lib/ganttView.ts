@@ -1,6 +1,7 @@
 export const NAME_PLACEMENTS = ['right', 'inside', 'hidden'] as const
 export const GRID_SKINS = ['horizontal', 'none', 'vertical', 'grid'] as const
 export const VIEW_MODES = ['auto', 'compact', 'touch'] as const
+export const CHART_ZOOM = { min: 50, max: 200, step: 10, normal: 100 } as const
 
 export interface GanttViewOptions {
   taskName: typeof NAME_PLACEMENTS[number]
@@ -13,6 +14,8 @@ export interface GanttViewOptions {
   weekdays: boolean
   skin: typeof GRID_SKINS[number]
   mode: typeof VIEW_MODES[number]
+  /** Percent for the complete grid and timeline. Older layouts imply 100%. */
+  chartZoom?: number
 }
 
 export const DEFAULT_GANTT_VIEW: GanttViewOptions = {
@@ -24,12 +27,15 @@ export const DEFAULT_GANTT_VIEW: GanttViewOptions = {
 /** Project only known presentation fields. Layout JSON is shared with the preferences API. */
 export function normalizeGanttView(value: unknown): GanttViewOptions | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const { taskName, strikeCompleted, fadeCompleted, avatars, today, daysOff, advanced, weekdays, skin, mode } = value as Partial<GanttViewOptions>
+  const { taskName, strikeCompleted, fadeCompleted, avatars, today, daysOff, advanced, weekdays, skin, mode, chartZoom } = value as Partial<GanttViewOptions>
   if (!taskName || !NAME_PLACEMENTS.includes(taskName) || !skin || !GRID_SKINS.includes(skin)
     || !mode || !VIEW_MODES.includes(mode) || typeof strikeCompleted !== 'boolean' || typeof fadeCompleted !== 'boolean'
     || typeof avatars !== 'boolean' || typeof today !== 'boolean' || typeof daysOff !== 'boolean'
     || typeof advanced !== 'boolean' || typeof weekdays !== 'boolean') return null
-  return { taskName, strikeCompleted, fadeCompleted, avatars, today, daysOff, advanced, weekdays, skin, mode }
+  if (chartZoom !== undefined && (!Number.isInteger(chartZoom) || chartZoom < CHART_ZOOM.min
+    || chartZoom > CHART_ZOOM.max || chartZoom % CHART_ZOOM.step !== 0)) return null
+  return { taskName, strikeCompleted, fadeCompleted, avatars, today, daysOff, advanced, weekdays, skin, mode,
+    ...(chartZoom !== undefined ? { chartZoom } : {}) }
 }
 
 /** A local change is newer than the saved layout only until a new revision arrives. */

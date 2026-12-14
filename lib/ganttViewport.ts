@@ -5,12 +5,18 @@ export type ScrollAxis = { size: number; limit: number; desired: number; positio
 /** A larger viewport can clamp the scroll offset at the last row or date.
  * Keep the original offset across resizes until the user scrolls or the
  * scrollable content changes independently of the viewport. */
-export function measureScrollAxis(previous: ScrollAxis | undefined, current: number, size: number, extent: number): ScrollAxis {
+export function measureScrollAxis(previous: ScrollAxis | undefined, current: number, size: number, extent: number, keepCenter = false): ScrollAxis {
   const limit = Math.max(0, extent - size)
   const sameContent = previous && (previous.limit + previous.size === extent
     || (previous.size !== size && (limit === 0 || previous.limit === 0)))
-  const desired = sameContent && current === Math.min(previous.position, limit) ? previous.desired : current
-  return { size, limit, desired, position: Math.min(desired, limit) }
+  // A chart zoom changes the number of visible dates, even when the browser
+  // clamps the scroll position. Round each half separately for exact undo.
+  const zoom = keepCenter && previous && size > 0 && previous.size > 0
+  const unchanged = previous && Math.abs(current - Math.min(previous.position, limit)) < 1
+  const desired = zoom && unchanged
+    ? previous.desired + Math.round(previous.size / 2) - Math.round(size / 2)
+    : sameContent && unchanged ? previous.desired : current
+  return { size, limit, desired, position: Math.max(0, Math.min(desired, limit)) }
 }
 
 /** Half-open indices into the complete row/tick list. Coordinates stay global. */

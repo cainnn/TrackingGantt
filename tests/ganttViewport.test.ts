@@ -50,6 +50,24 @@ test('fullscreen returns to the original task or date after one or more viewport
   assert.deepEqual(measureScrollAxis(fits, 0, 660, 1800), initial)
 })
 
+test('whole chart zoom holds the center date and reverses clamping at either boundary', () => {
+  for (const start of [0, 12, 1444, 2393]) {
+    const initial = measureScrollAxis(undefined, start, 607, 3000)
+    let axis = initial
+    for (const size of [754, 841, 1456, 326, 607]) {
+      axis = measureScrollAxis(axis, Math.min(axis.position, 3000 - size), size, 3000, true)
+      assert.ok(axis.position >= 0 && axis.position <= axis.limit)
+      assert.equal(axis.desired + Math.round(size / 2), start + 304)
+      axis = measureScrollAxis(axis, axis.position, size, 3000)
+    }
+    assert.deepEqual(axis, initial)
+  }
+  const start = measureScrollAxis(undefined, 5, 600, 1800)
+  const zoomed = measureScrollAxis(start, 5, 1200, 1800, true)
+  const moved = measureScrollAxis(zoomed, 80, 1200, 1800)
+  assert.equal(measureScrollAxis(moved, 80, 600, 1800, true).position, 380)
+})
+
 test('fullscreen respects manual scrolling, filtering and changes to the timeline scale', () => {
   const initial = measureScrollAxis(undefined, 500, 500, 1000)
   const wide = measureScrollAxis(initial, 300, 700, 1000)
