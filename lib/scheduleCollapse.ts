@@ -53,14 +53,20 @@ export function planScheduleCollapse(
       && (repairDependencies || toDateTimeStr(t.start_date)! > anchor) && scheduleDurationMinutes(t.start_date, t.end_date, !!options.isMinute) != null
       && scheduleDurationMinutes(t.start_date, t.end_date, !!options.isMinute)! >= 0).map(t => t.id))
   const affected = new Set<string>()
+  const rollupParents = new Set<string>()
   const queue = [...startingTasks]
   for (let index = 0; index < queue.length; index++) {
     const id = queue[index]
     const task = byId.get(id)
-    // A manual activity does not move, so its downstream branch need not be recalculated.
-    if (!task || affected.has(id) || inactive(id) || blocked.has(id) || task.auto_schedule === false) continue
+    // Manual tasks block dependency propagation. A parent reached through a
+    // changed child still derives its dates from the group, even in manual mode.
+    if (!task || affected.has(id) || inactive(id) || blocked.has(id)
+      || (task.auto_schedule === false && !rollupParents.has(id))) continue
     affected.add(id)
-    if (task.parent_id) queue.push(task.parent_id)
+    if (task.parent_id) {
+      rollupParents.add(task.parent_id)
+      queue.push(task.parent_id)
+    }
     queue.push(...(successors.get(id) ?? []))
   }
   let finalTasks = tasks.map(task => {

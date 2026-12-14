@@ -37,6 +37,27 @@ for (const minute of [false, true]) {
     assert.equal(JSON.stringify({ tasks, dependencies }), before, 'preview never mutates inputs')
     assert.deepEqual(planUnlinkedTaskStarts(plan.tasks, dependencies, options).updatedTasks, [], 'confirmation does not prompt twice')
   })
+  test(`a new automatic child updates nested manual summaries without rescheduling manual leaves (${minute})`, () => {
+    const { task, at, unit, options } = fixture(minute)
+    const manual = { auto_schedule: false }
+    const tasks = [task('root', 3, 5, manual), task('group', 7, 1, { ...manual, parent_id: 'root' }),
+      task('existing', 7, 0, { ...manual, parent_id: 'group', is_milestone: true }),
+      task('added', 7, 1, { parent_id: 'group' }), task('fixed', 3, 1, { ...manual, parent_id: 'root' }),
+      task('next', 8, 1), task('unrelated', 11, 1, manual)]
+    const deps = [dep('root', 'next'), dep('added', 'fixed')]
+    const plan = planUnlinkedTaskStarts(tasks, deps, options)
+    assert.deepEqual(plan.directTaskIds, ['added'])
+    for (const id of ['root', 'group']) {
+      const parent = plan.tasks.find(t => t.id === id)!
+      assert.equal(parent.auto_schedule, false)
+      assert.equal(parent.start_date, at(0))
+      assert.equal(parent.end_date, at(7))
+      assert.equal(parent.duration, 7 * unit)
+    }
+    for (const id of ['fixed', 'existing', 'unrelated']) assert.equal(plan.tasks.find(t => t.id === id), tasks.find(t => t.id === id))
+    assert.equal(plan.tasks.find(t => t.id === 'next')?.start_date, at(7))
+    assert.deepEqual(planUnlinkedTaskStarts(plan.tasks, deps, options).updatedTasks, [])
+  })
   test(`manual, inactive, inherited-inactive, date-constrained and historical roots are preserved (${minute})`, () => {
     const { task, options } = fixture(minute)
     const tasks = [task('past', -2, 1), task('today', 0, 1), task('manual', 5, 1, { auto_schedule: false }),
