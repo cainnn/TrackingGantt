@@ -458,7 +458,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </div>
         </div>
         {!modeInMenu && modeSwitch}
-        <div className="project-heading-progress" title="项目进度，按叶子任务的工期加权汇总">
+        <div className="project-heading-progress" title={activeSettings?.progressWeight === 'count' ? '项目进度，按叶子任务的完成比例取平均' : '项目进度，按叶子任务的工期加权汇总'}>
           <span className="sr-only">项目进度</span><strong data-project-progress>{projectProgressPct}%</strong>
           <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
         </div>

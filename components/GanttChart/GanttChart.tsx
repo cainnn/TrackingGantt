@@ -5,7 +5,7 @@ import { layoutTaskLabel, customBarInk } from '@/lib/ganttLabels'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { DURATION_STEPS } from '@/lib/projectSettings'
-import { durationValue } from '@/lib/workCalendar'
+import { calendarDay, durationValue } from '@/lib/workCalendar'
 import { moveToWork } from '@/lib/effort'
 import { planScheduleCollapse } from '@/lib/scheduleCollapse'
 import DependencyLagDialog from './DependencyLagDialog'
@@ -1110,6 +1110,15 @@ export default function GanttChart({
   // are created. This also bounds the hourly grid on long plans.
   const tickIndices = (size: number, count: number) => rangeIndices(viewportRange(count, size, viewport.left, viewport.width, 2))
   const dayTicks = tickIndices(colW, totalDays)
+  const workWeek = activeSettings?.calendar
+  // Use the civil date of the first column. Local timestamps cross DST boundaries.
+  const originDay = Date.UTC(origin.getFullYear(), origin.getMonth(), origin.getDate()) / 86400000
+  const restDays = new Set(dayTicks.filter(d => workWeek
+    ? !calendarDay(workWeek, originDay + d)
+    : [0, 6].includes((origin.getDay() + d) % 7)))
+  const offHours = workWeek && isMinute && colW >= 48 ? [
+    [0, workWeek.startHour], [workWeek.breakStart ?? 0, workWeek.breakEnd ?? 0], [workWeek.endHour, 24],
+  ].filter(([a, b]) => b > a) : []
   const visibleMonths = (() => {
     const months: { label: string; startD: number; endD: number }[] = []
     const first = addDays(origin, dayTicks[0] ?? 0), last = dayTicks.at(-1) ?? 0
@@ -3830,17 +3839,16 @@ export default function GanttChart({
                     })()
                   : dayTicks.map(d => {
                       const date = addDays(origin,d)
-                      const dow  = date.getDay()
-                      const wknd = dow===0||dow===6
+                      const rest = restDays.has(d)
                       const x    = d*colW
                       return (
                         <g key={`hd${d}`}>
-                          {wknd && (
+                          {rest && (
                             <rect x={x} y={HDR_H1} width={colW} height={HDR_H - HDR_H1} fill="#eaf0f7" />
                           )}
                           <line x1={x} y1={HDR_H1} x2={x} y2={HDR_H} stroke="#e8edf4" />
                           <text x={x+colW/2} y={HDR_H - 6} fontSize={colW >= 24 ? 12 : 10} textAnchor="middle"
-                                fill={wknd ? '#7589a4' : '#344a65'} fontWeight={600}>
+                                fill={rest ? '#7589a4' : '#344a65'} fontWeight={600}>
                             {date.getDate()}
                           </text>
                         </g>
@@ -3855,7 +3863,7 @@ export default function GanttChart({
                   const WEEKDAY_CN = ['日', '一', '二', '三', '四', '五', '六']
                   const date = addDays(origin, d)
                   const dow = date.getDay()
-                  const wknd = dow === 0 || dow === 6
+                  const rest = restDays.has(d)
                   const x = d * colW
                   const wd = WEEKDAY_CN[dow]
                   const pad = (n: number) => String(n).padStart(2, '0')
@@ -3870,14 +3878,14 @@ export default function GanttChart({
                   const monthBoundary = prevDate && prevDate.getMonth() !== date.getMonth()
                   return (
                     <g key={`htd${d}`}>
-                      {wknd && (
+                      {rest && (
                         <rect x={x} y={0} width={colW} height={HDR_H1} fill="#f3f4f6" opacity={0.4} />
                       )}
                       <line x1={x} y1={0} x2={x} y2={HDR_H1}
                             stroke={monthBoundary ? '#9ca3af' : '#e5e7eb'} />
                       {colW >= 7 && (
                         <text x={x + colW / 2} y={HDR_H1 - 8} fontSize={11} textAnchor="middle"
-                              fill={wknd ? '#7589a4' : '#344a65'} fontWeight={600}>
+                              fill={rest ? '#7589a4' : '#344a65'} fontWeight={600}>
                           {label}
                         </text>
                       )}
@@ -4049,15 +4057,15 @@ export default function GanttChart({
                 }
                 return nodes
               })()
-            : /* 日视图：每天画线 + 周末底色 */
+            : /* 日视图：项目休息日、非工作时段与日期分隔线 */
               dayTicks.map(d => {
-                const date = addDays(origin,d)
-                const dow  = date.getDay()
-                const wknd = dow===0||dow===6
-                const x    = d*colW
+                const x = d * colW
+                const rest = restDays.has(d)
                 return (
-                  <g key={`bd${d}`}>
-                    {wknd && <rect x={x} y={0} width={colW} height={plotHeight} fill="#f5f8fc"/>}
+                  <g key={`bd${d}`} data-grid-date={fmtDate(addDays(origin, d))} data-rest-day={rest || undefined}>
+                    {rest ? <rect x={x} y={0} width={colW} height={plotHeight} fill="#f5f8fc"/> :
+                      offHours.map(([a,b]) => <rect key={a} x={x + a * colW / 24} width={(b-a) * colW / 24}
+                        height={plotHeight} fill="#f6f8fc" pointerEvents="none" data-rest-hours={a + '-' + b} />)}
                     <line x1={x} y1={0} x2={x} y2={plotHeight} stroke="#e8edf4" />
                   </g>
                 )

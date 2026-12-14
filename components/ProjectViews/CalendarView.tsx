@@ -2,12 +2,15 @@
 import { useMemo, useState } from 'react'
 import type { Task } from '@/types'
 import { assignedNames, calendarTasks, dayNumber, dayString, type WorkspaceData } from '@/lib/projectWorkspace'
+import { calendarDay } from '@/lib/workCalendar'
+import type { WorkCalendar } from '@/lib/projectSettings'
 import { calendarWeeks } from '@/lib/calendarWeeks'
 import { getTodayYmd } from '@/lib/statusDatePolicy'
 import type { TaskTarget } from '@/lib/client/useCreateProjectTask'
 import CreateViewTask from './CreateViewTask'
 
-export default function CalendarView({meta,tasks,statusDate,disabled,onTask,create,todayMarker}:{
+export default function CalendarView({calendar,meta,tasks,statusDate,disabled,onTask,create,todayMarker}:{
+  calendar?:WorkCalendar
   todayMarker:boolean
   meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null;disabled:boolean
   onTask:(id:string)=>void;create:(name:string,target:TaskTarget)=>void
@@ -41,7 +44,8 @@ export default function CalendarView({meta,tasks,statusDate,disabled,onTask,crea
         return <div key={firstDay} className="calendar-week-row">
           {Array.from({length:7},(_,i)=>{
             const n=firstDay+i,dateText=dayString(n),more=bars.filter(b=>b.lane>=limit&&b.left<=i&&b.right>=i).length
-            return <button key={n} className={'calendar-cell'+(dateText===reference&&statusDate?' status-day':'')+(dateText.slice(0,7)!==date.slice(0,7)?' other-month':'')}
+            const rest = calendar && !calendarDay(calendar, n)
+            return <button key={n} data-rest-day={rest || undefined} title={rest ? dateText + ' · 项目休息日' : undefined} className={'calendar-cell'+(dateText===reference&&statusDate?' status-day':'')+(dateText.slice(0,7)!==date.slice(0,7)?' other-month':'')}
               aria-label={dateText+' 当日任务'} aria-pressed={day===n} style={{gridColumn:i+1,gridRow:'1'}} onClick={()=>{setDay(n);setAdding(false)}}>
               {Number(dateText.slice(8))}{dateText===reference&&statusDate&&<small>{todayMarker?'今天':'状态日期'}</small>}{more>0&&<small>＋{more}</small>}</button>
           })}

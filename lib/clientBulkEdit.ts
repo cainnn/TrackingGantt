@@ -36,8 +36,8 @@ export function buildBulkEdit(tasks: Task[], deps: Dependency[], ids: string[], 
         updated.start_date = addMinutesStr(isMinute ? alignHour(t.start_date) : t.start_date, shift)
         updated.end_date = t.is_milestone ? updated.start_date : addMinutesStr(isMinute ? alignHour(t.end_date, 'end') : t.end_date, shift)
         updated.duration = diffMinutesStr(updated.start_date, updated.end_date)
-        // Manual movement must survive the next automatic scheduling pass.
-        updated.auto_schedule = false
+        // Pin a manual move only when the current plan would immediately reschedule it.
+        if (options.settings?.autoSchedule !== false) updated.auto_schedule = false
         const span = updated.start_date && moveToWork(t, updated.start_date, { ...options, isMinute })
         if (span && options.settings?.autoSchedule && t.auto_schedule !== false) Object.assign(updated, span)
       } else if (options.settings?.autoSchedule !== false && edit.autoSchedule && t.start_date && t.end_date

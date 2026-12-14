@@ -541,6 +541,7 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
 .calendar-cell { min-height:32px; text-align:left; align-self:start; padding:5px 8px; font-size:13px; font-weight:550; }
 .calendar-cell small { margin-left:3px; font-size:10px; }
 .calendar-cell.other-month { color:#81919f; }
+.calendar-cell[data-rest-day] { background:#f3f6fa; color:#63758c; }
 .calendar-cell:hover,.calendar-cell[aria-pressed=true] { background:var(--workspace-active); color:var(--workspace-accent); }
 .calendar-cell.status-day { background:#ffeded; color:#bf334c; box-shadow:inset 0 2px #da4358; }
 .calendar-span { text-align:left; margin:1px 3px; padding:3px 6px; background:#def5f4; color:#146067; border-left:3px solid #32a9a8; border-radius:5px; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

@@ -131,8 +131,8 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
         const parsed = parseDateInput(value, isMinute, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
         if (!parsed) fail('日期无效，应为年-月-日，可附带 HH:mm')
         if (normalizeScheduleDate(parsed, isMinute) === normalizeScheduleDate(task[field], isMinute)) continue
-        // Explicit pasted dates follow bar movement: pin the user's dates.
-        task.auto_schedule = false
+        // Like dragging, temporarily disabling project scheduling must retain the task's own mode.
+        if (options.settings?.autoSchedule !== false) task.auto_schedule = false
       }
       if (!gridCellEditable(task, col, tasks, nextDeps, options)) fail('目标为只读或自动计算字段')
       if (col === 'name') { if (!value) fail('任务名称不能为空'); task.name = value }

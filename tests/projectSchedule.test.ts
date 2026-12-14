@@ -5,6 +5,7 @@ import { fullWeek, projectSettings } from '../lib/projectSettings'
 import { projectScheduleProposal } from '../lib/projectSchedule'
 import { defaultTaskSchedule, buildTaskScheduleEdit } from '../lib/clientTaskEdit'
 import { runFullCascade } from '../lib/clientScheduling'
+import { buildBulkEdit } from '../lib/clientBulkEdit'
 import { applyGridPaste } from '../lib/clientGridEdit'
 import { cascadeDragSuccessors } from '../lib/clientDragScheduling'
 import { planDependencyRemoval } from '../lib/dependencyRemoval'
@@ -44,6 +45,16 @@ test('turning off project scheduling preserves dependencies and dates across edi
   const [group] = runFullCascade([a, {...b,parent_id:'p'},parent], [link], off)
   assert.equal(group.id, 'p')
   assert.equal(group.start_date, b.start_date)
+})
+
+test('a paused project retains each task’s own schedule setting on bulk movement and paste', () => {
+  const manual = { ...a, auto_schedule: false }
+  const moved = buildBulkEdit([manual, b], [link], ['a','b'], {shiftMinutes:1440}, false,date(10),date(10),off)
+  assert.deepEqual(moved.map(t=>[t.id, t.auto_schedule, t.start_date]), [['a',false,date(12)],['b',true,date(11)]])
+  const pasted = applyGridPaste([manual,b],[link],['a','b'],['start'],{taskId:'b',col:'start'},'2026-12-09',false,null,off)
+  assert.equal(pasted.tasks[1].start_date, date(9))
+  assert.equal(pasted.tasks[1].auto_schedule,true)
+  assert.deepEqual(pasted.dependencies,[link])
 })
 
 test('automatic links skip nights, weekends and lunch while respecting all four relation types', () => {
