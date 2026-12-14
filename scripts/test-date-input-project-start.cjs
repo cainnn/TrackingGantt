@@ -124,7 +124,10 @@ async function main() {
   await api(`/tasks/${project.id}`, 'DELETE', { ids: [first] });
   assert.equal((await api(`/projects/${project.id}`)).start_date, '2026-08-14T00:00:00');
   pass('status-date text entry also normalizes once, and moving/deleting the earliest task resynchronizes the project');
-  await page.click('a[href="/dashboard"]'); await page.waitForSelector('.workspace-sidebar')
+  await page.click('a[href="/dashboard"]')
+  // The project and directory both have sidebars. Wait for the directory's own button.
+  await page.waitForSelector('.workspace-sidebar button[title="所有项目"]', { visible: true })
+  assert.equal(new URL(page.url()).pathname, '/dashboard')
   await click('所有项目','.workspace-sidebar'); await page.waitForSelector(`a[href="/projects/${minute.id}"]`);
   await page.click(`a[href="/projects/${minute.id}"]`); await page.waitForSelector('[data-task-row]'); await columns();
   await editDate(minuteTask, 'start', '260814 10:00'); await save();

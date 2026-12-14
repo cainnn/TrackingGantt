@@ -49,7 +49,9 @@ export default function YmdDateInput({
     : 'pl-2 pr-7 h-8 text-[13px]'
   const [draft, setDraft] = useState(dispVal)
   const [invalid, setInvalid] = useState(false)
-  useEffect(() => { onValidityChange?.(!invalid) }, [invalid, onValidityChange])
+  // A click on Submit blurs this field first. Notify the form before that click
+  // can submit the previously accepted date while the current draft is invalid.
+  useLayoutEffect(() => { onValidityChange?.(!invalid) }, [invalid, onValidityChange])
   useEffect(() => { setDraft(dispVal); setInvalid(false) }, [dispVal])
 
   const emit = (next: string) => {
