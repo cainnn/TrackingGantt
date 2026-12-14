@@ -5,6 +5,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 export interface ToolbarAction {
   label: string
   onSelect: () => void
+  icon?: ReactNode
+  help?: { label: string; onSelect: () => void }
+  className?: string
   disabled?: boolean
   shortcut?: string
   danger?: boolean
@@ -22,11 +25,14 @@ export default function ToolbarActionMenu({ label, actions, icon, align = 'left'
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  const visibleButtons = () => Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+    .filter(button => button.getClientRects().length > 0)
+  const select = (action: () => void) => { setOpen(false); trigger.current?.focus(); action() }
   useEffect(() => {
     if (!open) return
     const frame = requestAnimationFrame(() => {
       // With no task selected, every action can be disabled. Keep the menu keyboard-accessible.
-      const target = menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? menu.current
+      const target = visibleButtons()[0] ?? menu.current
       target?.focus()
     })
     const outside = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
@@ -52,18 +58,22 @@ export default function ToolbarActionMenu({ label, actions, icon, align = 'left'
         if (e.key === 'Tab') { setOpen(false); return }
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
         e.preventDefault()
-        const buttons = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+        const buttons = visibleButtons()
+        if (!buttons.length) return
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
         const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
           : (index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
         buttons[next]?.focus()
       }}>
-      {actions.map(action => <div key={action.label} className={action.divider ? 'mt-1 border-t border-gray-100 pt-1' : ''}>
+      {actions.map(action => <div key={action.label} className={`${action.className ?? ''} ${action.divider ? 'mt-1 border-t border-gray-100 pt-1' : ''}`}
+        data-divider={action.divider || undefined}>
         <button type="button" role="menuitem" tabIndex={-1} disabled={action.disabled}
-          onClick={() => { setOpen(false); trigger.current?.focus(); action.onSelect() }}
+          data-danger={action.danger || undefined} onClick={() => select(action.onSelect)}
           className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[13px] outline-none hover:bg-blue-50 focus:bg-blue-50 disabled:text-gray-300 ${action.danger ? 'text-red-600' : 'text-gray-700'}`}>
-          <span>{action.label}</span>{action.shortcut && <span className="text-[11px] text-gray-400">{action.shortcut}</span>}
+          {action.icon}<span>{action.label}</span>{action.shortcut && <span className="text-[11px] text-gray-400">{action.shortcut}</span>}
         </button>
+        {action.help && <button type="button" role="menuitem" className="toolbar-action-help" tabIndex={-1}
+          aria-label={action.help.label} title={action.help.label} onClick={() => select(action.help!.onSelect)}><span>?</span></button>}
       </div>)}
     </div>}
   </div>

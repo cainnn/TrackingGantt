@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import './globals.css'
 import './workspace.css'
 import './projects.css'
+import './project-actions.css'
+import { Toaster } from 'sonner'
 import { StoreProvider } from '@/store/provider'
 
 export const metadata: Metadata = {
@@ -21,6 +23,7 @@ export default function RootLayout({
     <html lang="zh-CN">
       <body>
         <StoreProvider>{children}</StoreProvider>
+        <Toaster position="bottom-right" />
       </body>
     </html>
   )

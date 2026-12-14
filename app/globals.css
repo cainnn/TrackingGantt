@@ -337,7 +337,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .project-star[aria-pressed=true] { color:#b77606; }
 .project-star[aria-pressed=true] svg { fill:#ffc84d; }
 .project-folder-link svg, .project-star svg, .project-heading-actions svg { stroke-width:1.5; }
-.project-heading-actions [aria-label="更多项目操作"] svg { stroke-width:3.5; }
+.project-heading-actions button[aria-label="更多项目操作"] svg { stroke-width:3.5; }
 .project-folder-link:hover, .project-star:hover, .project-heading-actions :is(.toolbar-status-version:enabled:hover,.project-settings-trigger:hover,button[aria-haspopup=menu]:hover,button[aria-expanded=true]) {
   color:#135fab; background:#edf4fb;
 }

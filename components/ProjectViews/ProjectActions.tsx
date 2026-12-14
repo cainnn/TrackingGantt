@@ -3,27 +3,43 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyProjectLink } from '@/lib/client/projectLinks'
-import ToolbarActionMenu from '../GanttChart/ToolbarActionMenu'
+import { useAppSelector } from '@/store/hooks'
+import ToolbarActionMenu, { type ToolbarAction } from '../GanttChart/ToolbarActionMenu'
 import WorkspaceIcon from '../WorkspaceIcon'
 import ProjectSettingsPanel, { type SettingsProps } from './ProjectSettingsPanel'
+import ProjectCommandDialog, { type ProjectCommand } from './ProjectCommandDialog'
 
 interface Props extends SettingsProps {
   onFullscreen: () => void
   onProjects: () => void
+  inGantt: boolean
 }
 
-export default function ProjectActions({ onFullscreen, onProjects, ...props }: Props) {
+export default function ProjectActions({ onFullscreen, onProjects, inGantt, ...props }: Props) {
   const [open, setOpen] = useState(false)
+  const [command, setCommand] = useState<ProjectCommand | null>(null)
+  const admin = useAppSelector(s => s.auth.user?.role === 'administrator')
+  const manage = admin && !props.readOnly && !props.shared
+  const actions: ToolbarAction[] = manage ? [
+    { label: '另存为模板', icon: <WorkspaceIcon name="template" size={16} />, onSelect: () => setCommand('template'),
+      help: { label: '另存为模板帮助', onSelect: () => setCommand('help') } },
+    { label: '归档项目', divider: true, icon: <WorkspaceIcon name="archive" size={16} />, onSelect: () => setCommand('archive') },
+    { label: '删除项目', danger: true, icon: <WorkspaceIcon name="trash" size={16} />, onSelect: () => setCommand('delete') },
+  ] : []
+  // Narrow headers move settings and navigation here when their dedicated controls disappear.
+  const compact = manage ? 'project-compact-option' : undefined
+  actions.push({ label: '项目设置', icon: <WorkspaceIcon name="settings" size={16} />, onSelect: () => setOpen(true), className: compact, divider: manage })
+  if (!props.shared) actions.push({ label: '复制项目链接', icon: <WorkspaceIcon name="link" size={16} />,
+    className: inGantt ? compact : undefined, divider: manage && !inGantt, onSelect: () => void copyProjectLink(props.projectId) })
+  actions.push({ label: '全屏', icon: <WorkspaceIcon name="fullscreen" size={16} />, className: compact, onSelect: onFullscreen },
+    { label: '返回所有项目', icon: <WorkspaceIcon name="folder" size={16} />, divider: !manage, className: compact, onSelect: onProjects })
   return <>
     <button className="project-settings-trigger" type="button" aria-label="项目设置" title="项目设置"
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><WorkspaceIcon name="settings" size={19} /></button>
     <ToolbarActionMenu label="更多项目操作" align="right" iconOnly icon={<WorkspaceIcon name="more" size={18} />}
-      actions={[
-        { label: '项目设置', onSelect: () => setOpen(true) },
-        ...(!props.shared ? [{ label: '复制项目链接', onSelect: () => void copyProjectLink(props.projectId) }] : []),
-        { label: '全屏', onSelect: onFullscreen },
-        { label: '返回所有项目', divider: true, onSelect: onProjects },
-      ]} />
+      actions={actions} />
     {open && createPortal(<ProjectSettingsPanel {...props} onClose={() => setOpen(false)} />, document.body)}
+    {command && manage && createPortal(<ProjectCommandDialog command={command} projectId={props.projectId}
+      projectName={props.projectName} workspaceReady={props.workspaceReady} onClose={() => setCommand(null)} />, document.body)}
   </>
 }
