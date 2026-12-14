@@ -53,6 +53,8 @@ import { taskMatchesDateRange, type TaskDateRange } from '@/lib/taskDateFilter'
 import type { TraceHighlight } from '@/lib/dependencyTrace'
 import { dependencyRoute, downstreamLookup, rangeIndices, routeIntersects, viewportRange } from '@/lib/ganttViewport'
 import { useGanttViewport } from './useGanttViewport'
+import { ganttDropTarget, ganttRowLayout, nextChildOrder } from '@/lib/ganttGroupRows'
+import GroupAddRow, { type GroupEditor } from './GroupAddRow'
 
 // ─── Layout constants ──────────────────────────────────────────────────────
 const ROW_H    = 32
@@ -221,6 +223,7 @@ interface Props {
   statusDate?: string | null
   colW?: number
   taskPredicate?: (task: Task) => boolean
+  workspaceFiltered?: boolean
   searchQuery?: string
   dateRange?: TaskDateRange | null
   traceHighlight?: TraceHighlight | null
@@ -248,6 +251,7 @@ export default function GanttChart({
   statusDate,
   colW: colWProp,
   taskPredicate,
+  workspaceFiltered = false,
   searchQuery = '',
   dateRange = null,
   traceHighlight = null,
@@ -268,6 +272,8 @@ export default function GanttChart({
   const assignedLabel=useCallback((task:Task)=>task.imported?.assignments ? task.assignee ?? '' : assignedNames(task, assignmentMeta?.[task.id]).join('、'),[assignmentMeta])
   const dispatch    = useAppDispatch()
   const realTasks   = useAppSelector(s => s.tasks.tasks)
+  const draftBusy = useAppSelector(s => s.draft.saving || s.draft.uncertain || !!s.draft.pendingScheduleEdit)
+  const [groupEditor, setGroupEditor] = useState<GroupEditor | null>(null)
   const realDeps    = useAppSelector(s => s.tasks.dependencies)
   const viewSnapshot = useAppSelector(s => s.tasks.viewSnapshot)
   const tasks       = viewSnapshot?.tasks ?? realTasks
@@ -328,6 +334,7 @@ export default function GanttChart({
   }, [statusDate, todayMarker, viewSnapshot?.versionId, onStatusDatePreviewChange])
   useEffect(() => {
     if (discardSignal === 0) return
+    setGroupEditor(null)
     setPreviewStatusDate(null)
     pendingStatusPreview.current = null
     if (statusPreviewRaf.current != null) {
@@ -886,7 +893,7 @@ export default function GanttChart({
     [viewSnapshot, analysisTasks, progressAt, progressMode]
   )
 
-  const { displayRows, includedTaskIds } = useMemo(() => {
+  const { displayRows, includedTaskIds, chartFiltered } = useMemo(() => {
     const withPreview = Object.keys(previewMap).length
       ? flatRows.map(r => previewMap[r.task.id] ? { ...r, task: previewMap[r.task.id] } : r)
       : flatRows
@@ -1014,15 +1021,20 @@ export default function GanttChart({
       rows = rebuilt
     }
 
-    return { displayRows: rows, includedTaskIds }
+    const chartFiltered = !!(dateRange || searchQuery || activeFilterEntries.length || diffFilter?.taskCodes?.length || traceHighlight?.onlyPath)
+    return { displayRows: rows, includedTaskIds, chartFiltered }
   }, [flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
 
-  const rowDropTarget = useCallback((index: number | null) => {
-    if (index === null || !displayRows.length) return null
-    const target = displayRows[Math.min(index, displayRows.length - 1)]?.task
-    return target ? { target, position: index < displayRows.length ? 'before' as const : 'after' as const } : null
-  }, [displayRows])
+  // Only offer creation when the result can stay visible in its group.
+  const showGroupActions = !readOnly && !viewSnapshot && !workspaceFiltered && !chartFiltered
+  const { slots, taskPositions: rowIdx, addPositions } = useMemo(
+    () => ganttRowLayout(displayRows, showGroupActions), [displayRows, showGroupActions])
+  const editorPosition = groupEditor ? addPositions.get(groupEditor.parentId) : undefined
+  useEffect(() => {
+    if (groupEditor && editorPosition === undefined) setGroupEditor(null)
+  }, [groupEditor, editorPosition])
+  const rowDropTarget = useCallback((index: number | null) => ganttDropTarget(slots, index), [slots])
   const movingRows = useMemo(() => taskMoveSelection(tasks, rowDrag?.taskIds ?? []), [tasks, rowDrag?.taskIds])
   const movingRowIds = useMemo(() => new Set(movingRows.ids), [movingRows])
   const rowDrop = useMemo(() => {
@@ -1040,21 +1052,18 @@ export default function GanttChart({
     return map
   }, [tasks])
 
-  // ── Row index map (based on displayed rows for arrow positioning) ────────
-  const rowIdx = useMemo(() => {
-    const m: Record<string,number>={}
-    displayRows.forEach((r,i)=>{ m[r.task.id]=i })
-    return m
-  }, [displayRows])
-
-  const rowWindow = viewportRange(displayRows.length, ROW_H, viewport.top, viewport.height, 6)
-  const viewportRows = useMemo(() => rangeIndices(rowWindow).map(i => ({ row: displayRows[i], index: i })), [displayRows, rowWindow.start, rowWindow.end])
+  const rowWindow = viewportRange(slots.length, ROW_H, viewport.top, viewport.height, 6)
+  const viewportSlots = useMemo(() => rangeIndices(rowWindow).map(i => slots[i]), [slots, rowWindow.start, rowWindow.end])
+  const viewportRows = useMemo(() => viewportSlots.filter(slot => slot.kind === 'task'), [viewportSlots])
   // Keep an active input mounted while it scrolls out of view, so scrolling
   // cannot lose its value or accidentally commit an edit through unmount/blur.
-  const renderedRows = useMemo(() => rangeIndices(rowWindow, [editId, cellEdit?.taskId, activeEditor?.taskId]
-    .flatMap(id => id && rowIdx[id] !== undefined ? [rowIdx[id]] : []))
-    .map(i => ({ row: displayRows[i], index: i })), [displayRows, rowWindow.start, rowWindow.end, editId, cellEdit?.taskId, activeEditor?.taskId, rowIdx])
-  useEffect(() => { measureViewport() }, [displayRows.length, measureViewport])
+  const renderedSlots = useMemo(() => {
+    const pinned = [editId, cellEdit?.taskId, activeEditor?.taskId]
+      .flatMap(id => id && rowIdx[id] !== undefined ? [rowIdx[id]] : [])
+    if (editorPosition !== undefined) pinned.push(editorPosition)
+    return pinned.length ? rangeIndices(rowWindow, pinned).map(i => slots[i]) : viewportSlots
+  }, [slots, viewportSlots, rowWindow.start, rowWindow.end, editId, cellEdit?.taskId, activeEditor?.taskId, editorPosition, rowIdx])
+  useEffect(() => { measureViewport() }, [slots.length, measureViewport])
 
   const dependencyGeometry = useMemo(() => {
     const resolveRow = (id: string) => {
@@ -1071,7 +1080,7 @@ export default function GanttChart({
     return deps.flatMap(dep => {
       const fi = resolveRow(dep.from_task_id), ti = resolveRow(dep.to_task_id)
       if (fi === undefined || ti === undefined || fi === ti) return []
-      const from = displayRows[fi].task, to = displayRows[ti].task
+      const from = slots[fi].row.task, to = slots[ti].row.task
       if (!from.start_date || !from.end_date || !to.start_date || !to.end_date) return []
       const fromStart = dateToX(new Date(from.start_date)), toStart = dateToX(new Date(to.start_date))
       const fromEnd = Math.max(fromStart, dateToX(new Date(from.end_date))), toEnd = Math.max(toStart, dateToX(new Date(to.end_date)))
@@ -1080,7 +1089,7 @@ export default function GanttChart({
       const y1 = fi * ROW_H + ROW_H / 2, y2 = ti * ROW_H + ROW_H / 2
       return [{ dep, x1, x2, y1, y2, ...dependencyRoute(x1, y1, x2, y2, type) }]
     })
-  }, [deps, displayRows, includedTaskIds, rowIdx, taskById, dateToX])
+  }, [deps, slots, includedTaskIds, rowIdx, taskById, dateToX])
   const visibleDependencies = useMemo(() => dependencyGeometry.filter(item => item.dep.id === selectedDep || item.dep.id === depDrag?.depId || routeIntersects(item.points, {
     left: viewport.left - 160, right: viewport.left + viewport.width + 160,
     top: rowWindow.start * ROW_H, bottom: rowWindow.end * ROW_H,
@@ -1337,7 +1346,7 @@ export default function GanttChart({
       if (!el) return
       const rect = el.getBoundingClientRect()
       const inside = point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
-      const index = inside ? Math.min(displayRows.length, Math.max(0, Math.round((point.y - rect.top + el.scrollTop) / ROW_H))) : null
+      const index = inside ? Math.min(slots.length, Math.max(0, Math.round((point.y - rect.top + el.scrollTop) / ROW_H))) : null
       rowDropIndex.current = index
       setDropIdx(index)
       setRowDragPoint(point)
@@ -1409,7 +1418,7 @@ export default function GanttChart({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', cancel)
     }
-  }, [!!rowDrag, readOnly, tasks, deps, displayRows.length, rowDropTarget, dispatch, onLeftBodyScroll])
+  }, [!!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll])
 
   // ── 节流函数：限制setState频率，trailing 确保最后一帧一定生效 ──────────
   const throttleTimer = useRef<NodeJS.Timeout | null>(null)
@@ -2143,7 +2152,7 @@ export default function GanttChart({
   ): Task | null => {
     const schedule = defaultTaskSchedule(extra.start_date !== undefined ? extra.start_date : defaultStart, isMinute, extra.is_milestone)
 
-    const siblings = tasks.filter(t => t.parent_id === parent_id && t.order_index >= order_index)
+    const siblings = tasks.filter(t => !t.is_deleted && t.parent_id === parent_id && t.order_index >= order_index)
     if (siblings.length > 0) {
       const shifted = siblings.map(t => ({ ...t, order_index: t.order_index + 1 }))
       dispatch(updateTasks(shifted))
@@ -2186,6 +2195,47 @@ export default function GanttChart({
     dispatch(markDirty([newTask.id]))
     return newTask
   }, [tasks, dispatch, projectId, defaultStart, isMinute])
+
+  const createdChild = useRef<string | null>(null)
+  useEffect(() => {
+    const taskId = createdChild.current
+    if (!taskId) return
+    createdChild.current = null
+    // A column sort may place the new child away from the add row.
+    revealCell({ taskId, col: 'name' })
+    leftRef.current?.focus({ preventScroll: true })
+  }, [rowIdx])
+
+  function createGroupChild(name: string) {
+    if (!groupEditor || draftBusy || rowDrag || editorPosition === undefined) return
+    const { parentId, milestone } = groupEditor
+    const parent = taskById.get(parentId)
+    if (!parent || parent.is_deleted || parent.is_milestone || !name.trim()) return
+    dispatch(labelDraftStep(milestone ? '添加里程碑' : '添加任务'))
+    const child = addTask(name.trim(), parentId, nextChildOrder(tasks, parentId), {
+      start_date: parent.start_date ?? defaultStart, is_milestone: milestone,
+    })
+    if (!child) return
+    // A group containing only milestones can grow when its first task is added.
+    const ancestors = new Set<string>()
+    let current: Task | undefined = parent
+    while (current && !ancestors.has(current.id)) {
+      ancestors.add(current.id)
+      current = current.parent_id ? taskById.get(current.parent_id) : undefined
+    }
+    const summaries = rollupSummaryTasks([...tasks, child]).filter(task => ancestors.has(task.id))
+    if (summaries.length) {
+      dispatch(updateTasks(summaries))
+      dispatch(markDirty(summaries.map(task => task.id)))
+    }
+    createdChild.current = child.id
+    selectionAnchor.current = child.id
+    dispatch(setSelectedIds([child.id]))
+    setSelectedDep(null)
+    setSelectedCell({ taskId: child.id, col: 'name' })
+    setCellRangeEnd(null)
+    setGroupEditor(null)
+  }
 
   // ── Context menu: action handlers ────────────────────────────────────────
   const handleCtxDeleteTask = useCallback((taskId: string) => {
@@ -2233,8 +2283,7 @@ export default function GanttChart({
     setCtxMenu(null)
     const t = tasks.find(x => x.id === taskId)
     if (!t) return
-    const childCount = tasks.filter(x => x.parent_id === taskId).length
-    addTask('New Sub-task', taskId, childCount, { start_date: t.start_date ?? defaultStart })
+    addTask('New Sub-task', taskId, nextChildOrder(tasks, taskId), { start_date: t.start_date ?? defaultStart })
     setExpanded(prev => ({ ...prev, [taskId]: true }))
   }, [tasks, addTask, defaultStart])
 
@@ -2387,7 +2436,7 @@ export default function GanttChart({
 
   const rightW = rightRef.current?.clientWidth ?? 1200
   const totalW = Math.max(totalDays * colW, rightW + 100)
-  const totalH = displayRows.length * ROW_H
+  const totalH = slots.length * ROW_H
   const plotHeight = Math.max(totalH + 8, viewport.height)
   const statusMarker = effectiveChartStatusDate ? {
     x: dateToX(new Date(effectiveChartStatusDate)),
@@ -2677,7 +2726,10 @@ export default function GanttChart({
     if (e.button !== 0 || (e.target as HTMLElement).closest('input,textarea,select,button,[contenteditable=true]')) return
     cellRangeClickHandled.current = false
     const element = (e.target as HTMLElement).closest<HTMLElement>('[data-task-cell]')
-    const col = element?.dataset.col as OptionalCol | undefined
+    const col = element?.dataset.col as OptionalCol | 'name' | undefined
+    // Dismissing the range banner here moves the rows between mousedown and
+    // mouseup. Keep the name under the pointer until its click is delivered.
+    if (col === 'name') return
     if (!element?.dataset.taskCell || !col || !['duration', 'start', 'end', 'cdate', 'ddate'].includes(col) || e.ctrlKey || e.metaKey) {
       setCellRangeEnd(null); return
     }
@@ -2748,6 +2800,7 @@ export default function GanttChart({
     } catch (err) { setGridNotice(''); setGridError(err instanceof Error ? err.message : String(err)) }
   }
   const handleGridKey = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest('[data-group-add]')) return
     if (!selectedCell || e.nativeEvent.isComposing) return
     const editing = !!(editId || cellEdit || activeEditor)
     if (drag || connect || statusDateDrag || depDrag || rowDrag) return
@@ -3015,7 +3068,7 @@ export default function GanttChart({
 
       {/* Keep the splitter and timeline reachable on narrow screens without
           changing the panel width saved for the user's larger workspace. */}
-      <div className={`${rightCollapsed ? 'flex-1' : 'flex-none'} bg-white`}
+      <div className={`${rightCollapsed ? 'flex-1' : 'flex-none'} gantt-task-panel bg-white`}
            style={{ width: rightCollapsed ? undefined : effectivePanelW,
                     maxWidth: rightCollapsed ? undefined : 'max(60%, calc(100% - 184px))',
                     minWidth: 0, overflowX: 'scroll', overflowY: 'hidden', transition: splitterDrag || restoringView ? undefined : 'width 0.15s ease' }}>
@@ -3070,7 +3123,7 @@ export default function GanttChart({
         </div>
 
         {/* Rows */}
-        <div ref={leftRef} data-gantt-grid data-row-count={displayRows.length} data-rendered-row-count={renderedRows.length} data-project-id={projectId} data-grid-range={selectedRect ? `${selectedRect.top},${selectedRect.bottom},${selectedRect.left},${selectedRect.right}` : undefined} tabIndex={0} onKeyDownCapture={handleGridKey} onCopy={handleGridCopy} onPaste={handleGridPaste}
+        <div ref={leftRef} data-gantt-grid data-row-count={displayRows.length} data-rendered-row-count={renderedSlots.filter(s => s.kind === 'task').length} data-project-id={projectId} data-grid-range={selectedRect ? `${selectedRect.top},${selectedRect.bottom},${selectedRect.left},${selectedRect.right}` : undefined} tabIndex={0} onKeyDownCapture={handleGridKey} onCopy={handleGridCopy} onPaste={handleGridPaste}
              onMouseDownCapture={handleCellRangeStart} onMouseMoveCapture={handleCellRangeMove}
              onClickCapture={event => { if (cellRangeClickHandled.current) { cellRangeClickHandled.current = false; event.preventDefault(); event.stopPropagation(); leftRef.current?.focus({ preventScroll: true }) } }}
              onDoubleClickCapture={() => { cancelEditorRef.current = false; cellCommittedRef.current = false }}
@@ -3079,8 +3132,13 @@ export default function GanttChart({
              style={{ cursor: rowDrag?.dragging ? 'grabbing' : undefined }}>
           {(tasks.length > 0 || dateRange || traceHighlight?.onlyPath) && displayRows.length === 0 && <p role="status" className="px-4 py-8 text-center text-sm text-gray-500">没有符合当前筛选条件的任务</p>}
           <div style={{ position: 'relative', height: totalH + 8 }}>
-          {renderedRows.map(({ row, index: i }) => {
+          {renderedSlots.map(({ kind, row, index, taskIndex: i }) => {
             const t = row.task
+            if (kind === 'add') return <GroupAddRow key={'add-' + t.id} parent={t} level={row.level}
+              top={index * ROW_H} height={ROW_H} sequence={seqMap.get(t.id) ?? i + 1} disabled={draftBusy}
+              adjacent={slots[index - 1]?.kind === 'add' || slots[index + 1]?.kind === 'add'}
+              editor={groupEditor?.parentId === t.id ? groupEditor : null}
+              onEdit={setGroupEditor} onCreate={createGroupChild} />
             const sel = selectedIds.includes(t.id)
             const isEditing = editId === t.id
             const isDraggingThis = rowDrag?.dragging && movingRowIds.has(t.id)
@@ -3103,13 +3161,17 @@ export default function GanttChart({
               if (selectedRect && i >= selectedRect.top && i <= selectedRect.bottom && column >= selectedRect.left && column <= selectedRect.right) return 'ring-1 ring-inset ring-blue-400 bg-blue-100'
               return selectedCell?.taskId === t.id && selectedCell?.col === col ? 'ring-2 ring-inset ring-blue-500' : ''
             }
-            const pickCell = (col: OptionalCol | 'name') => () => { setSelectedCell({ taskId: t.id, col }); leftRef.current?.focus({ preventScroll: true }) }
+            const pickCell = (col: OptionalCol | 'name') => () => {
+              if (col === 'name') setCellRangeEnd(null)
+              setSelectedCell({ taskId: t.id, col })
+              leftRef.current?.focus({ preventScroll: true })
+            }
             return (
               <React.Fragment key={t.id}>
                 <div
                   className={`flex border-b border-gray-100 cursor-pointer
                     ${traceHighlight?.taskIds.has(t.id) ? t.id === traceHighlight.focusId ? 'bg-violet-100' : 'bg-violet-50' : sel ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
-                  style={{ position: 'absolute', top: i * ROW_H, left: 0, right: 0, height: ROW_H, opacity: isDraggingThis ? 0.35 : 1 }}
+                  style={{ position: 'absolute', top: index * ROW_H, left: 0, right: 0, height: ROW_H, opacity: isDraggingThis ? 0.35 : 1 }}
                   data-task-row={t.id}
                   data-group-row={row.hasChildren || undefined}
                   aria-selected={sel}
@@ -3973,7 +4035,7 @@ export default function GanttChart({
             </g>)}
 
           {/* Row lines */}
-          {viewportRows.map(({ index: i })=>(
+          {viewportSlots.map(({ index: i })=>(
             <line key={`rl${i}`} x1={0} y1={(i+1)*ROW_H}
                   x2={totalW} y2={(i+1)*ROW_H} stroke="#e8edf4" />
           ))}

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from 'react-dom'
 import type { Task } from '@/types'
 import { assignedNames, BOARD_STAGES } from '@/lib/projectWorkspace'
-import { emptyFilters, type WorkspaceFilters } from '@/lib/workspaceFilters'
+import { emptyFilters, workspaceFilterCount, type WorkspaceFilters } from '@/lib/workspaceFilters'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
 import TaskDateFilterControls from '@/components/GanttChart/TaskDateFilterControls'
 export default function WorkspaceFilter({tasks,meta,value,onChange,query,onQuery,dateFilter,onDateFilter,today}: { tasks:Task[];meta:Record<string,import('@/lib/projectWorkspace').TaskMeta>;value:WorkspaceFilters;onChange:(v:WorkspaceFilters)=>void;query:string;onQuery:(s:string)=>void;dateFilter:TaskDateFilter|null;onDateFilter:(d:TaskDateFilter|null)=>void;today:string }) {
@@ -75,7 +75,7 @@ export default function WorkspaceFilter({tasks,meta,value,onChange,query,onQuery
       document.removeEventListener('keydown', escape)
     }
   }, [open])
-  const count = [query, dateFilter, value.assignee, value.stage, value.type !== 'all', value.progress !== 'all', value.criticalOnly].filter(Boolean).length
+  const count = workspaceFilterCount(value) + Number(!!query) + Number(!!dateFilter)
   return <div className="workspace-filter"><button ref={trigger} aria-haspopup="dialog" type="button" aria-expanded={open} aria-controls="workspace-filter-panel" className={count?'filter-active':''} onClick={()=>setOpen(v=>!v)} title="筛选器" aria-label={count ? '筛选器，已启用' + count + '项' : '筛选器'}>
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4h14M4 8h8m-6 4h4"/></svg>
     <span>筛选器</span>{count>0&&<b>{count}</b>}

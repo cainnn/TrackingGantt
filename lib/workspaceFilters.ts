@@ -8,6 +8,9 @@ export interface WorkspaceFilters {
   criticalOnly?: boolean
 }
 export const emptyFilters = (): WorkspaceFilters => ({ assignee: '', stage: '', type: 'all', progress: 'all' })
+export function workspaceFilterCount(value: WorkspaceFilters) {
+  return [value.assignee, value.stage, value.type !== 'all', value.progress !== 'all', value.criticalOnly].filter(Boolean).length
+}
 export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', criticalTasks?: ReadonlySet<string>): boolean {
   if (task.is_deleted) return false
   if (filters.criticalOnly && !criticalTasks?.has(task.id)) return false

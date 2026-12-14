@@ -42,7 +42,7 @@ import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
 import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
-import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom } from '@/lib/workspaceFilters'
+import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, workspaceFilterCount } from '@/lib/workspaceFilters'
 import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
 import { computeProjectProgressPercent, progressDate } from '@/lib/projectProgress'
@@ -600,6 +600,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             colW={colW}
             searchQuery={searchQuery}
             taskPredicate={taskPredicate}
+            workspaceFiltered={workspaceFilterCount(filters) > 0}
             dateRange={dateRange}
             traceHighlight={traceHighlight}
             expandAllSignal={expandAllSignal}
