@@ -22,7 +22,8 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
   const [name, setName] = useState('')
   const row = useRef<HTMLDivElement>(null)
   const kind = editor?.milestone ? '里程碑' : '任务'
-  const owner = parent?.name ?? '当前项目'
+  // Nested groups can end together and even share a name.
+  const owner = parent && adjacent && sequence ? `${sequence} ${parent.name}` : parent?.name ?? '当前项目'
   function open(milestone: boolean) {
     setName('')
     onEdit({ parentId: parent?.id ?? null, milestone })
@@ -63,7 +64,7 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
       <span aria-hidden="true" />
       <button type="button" data-add-kind="milestone" disabled={disabled} onClick={() => open(true)}
         title={`在「${owner}」中添加里程碑`}>添加里程碑</button>
-      {parent && <small title={parent.name} data-number={sequence ?? undefined} data-adjacent={adjacent || undefined} aria-hidden="true">{parent.name}</small>}
+      {parent && <small title={owner} data-number={sequence ?? undefined} data-adjacent={adjacent || undefined} aria-hidden="true">{owner}</small>}
     </div>}
   </div>
 }
