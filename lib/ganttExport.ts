@@ -3,6 +3,7 @@ import type { ExportPayload } from './asposeTasksRunner'
 import { computeTaskProgress, ganttProgressOverrides, progressDate } from './projectProgress'
 import { waitingForPredecessors } from './statusScheduling'
 import { toDateTimeStr } from './clientTime'
+import { buildTaskOutline } from './taskOutline'
 
 export interface GanttExportSource {
   name: string
@@ -47,7 +48,7 @@ export function prepareGanttExport(source: GanttExportSource, scope: 'all' | 'ch
     }
   })
   const dependencies = source.dependencies.filter(d => ids.has(d.from_task_id) && ids.has(d.to_task_id))
-  return { ...source, tasks, dependencies, summaryIds }
+  return { ...source, tasks, dependencies, summaryIds, taskNumbers: buildTaskOutline(live).numbers }
 }
 
 /** Project files use task codes instead of the database IDs in the editor. */

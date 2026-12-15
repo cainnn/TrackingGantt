@@ -2,6 +2,7 @@
 
 import ExcelJS from 'exceljs'
 import { saveAs } from 'file-saver'
+import { buildTaskOutline } from '../taskOutline'
 import type { Task, Dependency, ProjectLine, TaskCustomField, PlanBaseline } from '@/types'
 import { prepareTaskAttributeTransfer, TASK_FIELDS_SHEET } from '../taskAttributeTransfer'
 import { CUSTOM_FIELDS_SHEET, customFieldExportColumns } from '../taskCustomFields'
@@ -27,7 +28,7 @@ function buildStatusText(
   allTasks: Task[],
   deps: Dependency[],
   planBaseline?: PlanBaseline | null,
-  seqMap?: Map<string, number>,
+  seqMap?: ReadonlyMap<string, string>,
   isMinute = false,
   progressMode?: import('../../types').ProgressMode,
   settings?: import('../projectSettings').ProjectSettings | null,
@@ -171,7 +172,7 @@ function buildRowData(
   allTasks: Task[],
   statusDate: Date | null,
   planBaseline?: PlanBaseline | null,
-  seqMap?: Map<string, number>,
+  seqMap?: ReadonlyMap<string, string>,
   isMinute: boolean = false,
   progressMode?: import('../../types').ProgressMode,
   settings?: import('../projectSettings').ProjectSettings | null,
@@ -259,7 +260,7 @@ function populateSheet(
   allTasks: Task[],
   statusDate: Date | null,
   planBaseline?: PlanBaseline | null,
-  seqMap?: Map<string, number>,
+  seqMap?: ReadonlyMap<string, string>,
   isMinute: boolean = false,
   customFields: TaskCustomField[] = [],
   progressMode?: import('../../types').ProgressMode,
@@ -326,6 +327,7 @@ export async function buildExcelFile(
     isMinute?: boolean
     customFields?: TaskCustomField[]
     summaryIds?: ReadonlySet<string>
+    taskNumbers?: ReadonlyMap<string, string>
   },
 ) {
   const isMinute = options?.isMinute === true
@@ -346,28 +348,9 @@ export async function buildExcelFile(
   const taskMap = new Map<string, Task>()
   tasksWithBaseline.forEach(t => taskMap.set(t.id, t))
 
-  // 构建 seq（DFS 序号），与左侧"编号"列一致
-  const seqMap = new Map<string, number>()
-  {
-    const kids: Record<string, Task[]> = {}
-    tasksWithBaseline.forEach(t => {
-      const k = t.parent_id ?? '__root__'
-      if (!kids[k]) kids[k] = []
-      kids[k].push(t)
-    })
-    let counter = 0
-    const visited = new Set<string>()
-    const walk = (pid: string | null) => {
-      const key = pid ?? '__root__'
-      ;(kids[key] ?? []).slice().sort((a, b) => a.order_index - b.order_index).forEach(t => {
-        if (visited.has(t.id)) return
-        visited.add(t.id)
-        seqMap.set(t.id, ++counter)
-        walk(t.id)
-      })
-    }
-    walk(null)
-  }
+  // Use the original outline for status explanations even when exporting filtered rows.
+  // Task codes and predecessor references remain the stable spreadsheet identifiers.
+  const seqMap = options?.taskNumbers ?? buildTaskOutline(tasksWithBaseline).numbers
 
   const wb = new ExcelJS.Workbook()
   wb.creator = projectName

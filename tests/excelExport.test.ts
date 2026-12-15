@@ -11,6 +11,7 @@ import * as excelCustomFields from '../lib/client/excelCustomFields'
 import { projectSettings, type ProjectSettings } from '../lib/projectSettings'
 import * as clientTime from '../lib/clientTime'
 import * as taskStatus from '../lib/taskStatus'
+import * as taskOutline from '../lib/taskOutline'
 import * as planBaseline from '../lib/planBaseline'
 import * as taskCustomFields from '../lib/taskCustomFields'
 import * as taskAttributeTransfer from '../lib/taskAttributeTransfer'
@@ -26,7 +27,7 @@ function loadExporter() {
   }).outputText
   const output: { exportToExcel?: (
     tasks: Task[], deps: Dependency[], name: string, statusDate?: string | null,
-    lines?: [], options?: { settings?:ProjectSettings; isMinute?: boolean; customFields?: TaskCustomField[]; planBaseline?: PlanBaseline | null },
+    lines?: [], options?: { settings?:ProjectSettings; isMinute?: boolean; customFields?: TaskCustomField[]; planBaseline?: PlanBaseline | null; taskNumbers?: ReadonlyMap<string, string> },
   ) => Promise<void> } = {}
   const requireActual = createRequire(__filename)
   runInNewContext(compiled, {
@@ -40,6 +41,7 @@ function loadExporter() {
       if (name === '../taskCustomFields') return taskCustomFields
       if (name === '../taskAttributeTransfer') return taskAttributeTransfer
       if (name === '../taskStatus') return taskStatus
+      if (name === '../taskOutline') return taskOutline
       if (name === '../planBaseline') return planBaseline
       return requireActual(name)
     },
@@ -198,6 +200,23 @@ test('large task attribute schemas span metadata cells without Excel truncation'
   assert.deepEqual(parsed.tasks[0].custom_fields, fields)
 })
 
+
+test('filtered Excel refers to the original outline in delay reasons while keeping task codes for import', async () => {
+  const { exportToExcel, saved } = loadExporter()
+  const original = [task('10',4320),task('49',4320),task('50',4320,'49'),task('60',4320,'49'),task('61',4320,'49')]
+  const baseline = planBaseline.makeCurrentPlanBaseline(original, 'a'.repeat(64), 'b', '批准', '2026-06-01T00:00:00')
+  const { numbers } = taskOutline.buildTaskOutline(original)
+  const visible = original.slice(3).map(t => ({ ...t, parent_id:null, end_date:'2026-06-05T00:00:00',duration:5760 }))
+  const dep = { id:'link', project_id:'excel-test', from_task_id:'60', to_task_id:'61', type:2, lag:0 } as Dependency
+  await exportToExcel(visible, [dep], '当前图表', '2026-06-02', [], { planBaseline:baseline, taskNumbers:numbers })
+  const wb = XLSX.read(await saved[0].arrayBuffer())
+  for (const name of ['任务','张三']) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[name])
+    assert.deepEqual(rows.map(row=>String(row['任务编码'])), ['60','61'])
+    assert.equal(rows[1]['前置依赖'], '60FS')
+    assert.match(String(rows[1]['状态']), /上游「2\.2 任务60」/)
+  }
+})
 
 test('Excel status and three schedule variances use the fixed baseline, never legacy last-edit dates', async () => {
   const { exportToExcel, saved } = loadExporter()

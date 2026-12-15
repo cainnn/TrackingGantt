@@ -22,7 +22,7 @@ async function download(plan: ReturnType<typeof prepareGanttExport>, format: For
   if (format === 'xlsx') {
     const { exportToExcel } = await import('@/lib/client/excelExport')
     await exportToExcel(plan.tasks, plan.dependencies, plan.name, plan.date, plan.lines, {
-      customFields: plan.fields, planBaseline: plan.baseline, progressMode: plan.mode, settings: plan.settings, isMinute: plan.hourly, summaryIds: plan.summaryIds,
+      customFields: plan.fields, planBaseline: plan.baseline, progressMode: plan.mode, settings: plan.settings, isMinute: plan.hourly, summaryIds: plan.summaryIds, taskNumbers: plan.taskNumbers,
     })
   } else if (format === 'mpp' || format === 'xml') {
     const result = await authFetch('/api/mpp/build?format=' + format, {
