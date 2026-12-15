@@ -155,6 +155,7 @@ async function run(){
   assert.equal((await get()).summary.plan,'enterprise')
   await api(token,'/projects/'+project)
   await change(token,(await get()).revision,'restore',{},403)
+  if(process.argv.includes('--benefits'))await benefitChecks({token,owner,guest,project,get,change,dir,advanced,business,enterprise})
   // Simulate a migrated license on this isolated fixture only.
   await db.query("UPDATE team_subscriptions SET legacy_eligible=true,legacy_limit=NULL WHERE team_id=$1",[team])
   await change(token,(await get()).revision,'restore')
@@ -169,6 +170,69 @@ async function run(){
   assert.equal((await get()).seats.seat_limit,7)
   assert.equal((await get(admin.token)).queue.filter(q=>q.teamId===team).length,0)
   console.log('Membership API, expiry, seat races and renewal checks passed',checked,process.argv.slice(2))
+}
+async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,business,enterprise}){
+  const urlProject='/projects/'+project, work=urlProject+'/workspace', tasks='/tasks/'+project
+  const set=async choice=>change(token,(await get()).revision,'activate',choice)
+  const core={plan:'core',seats:5,cycle:'monthly',totalCents:4500,autoRenew:false}
+  const field={id:randomUUID(),name:'合同编号',type:'text'}
+  const properties={custom_fields:[field],custom_values:{[field.id]:'GX-2026'}}
+  const t={id:randomUUID(),task_code:'1',name:'设备到货',parent_id:null,start_date:'2026-12-08T00:00:00',end_date:'2026-12-11T00:00:00',duration:4320,auto_schedule:false,...properties}
+  await api(token,urlProject,'PUT',{custom_fields:[field]})
+  await api(token,tasks,'POST',[t],201)
+  const managerCalendar={action:'calendar',member:owner.user.id,revision:0,calendar:{hoursPerDay:6,workdays:[1,2,3,4,5]}}
+  const paths=['/portfolios','/workspace/overview?view=reports','/workspace/overview?view=load','/workspace/activity?kind=time']
+  const grantTime={project,kind:'time',task:t.id,minutes:35,date:'2026-12-10',note:'核实到货'}
+  const entry=await api(token,'/workspace/activity','POST',grantTime)
+  const getRev=async()=>(await api(token,work)).revision
+  await set(core)
+  for(const path of [...paths,'/project-templates'])await api(token,path,'GET',undefined,403)
+  await api(token,'/workspace/activity','POST',grantTime,403)
+  await api(token,'/workspace/activity','POST',{action:'remove',project,id:entry.id},403)
+  await api(token,'/workspace/overview?view=mine')
+  await api(token,'/workspace/activity?kind=file')
+  assert.deepEqual((await api(token,urlProject,'PUT',{custom_fields:[]})).custom_fields,[field])
+  await api(token,urlProject,'PUT',{custom_fields:[{...field,archived:true}]},403)
+  await api(guest,urlProject,'PUT',{custom_fields:[{...field,name:'修改字段'}]},403)
+  await api(token,tasks,'POST',[{...t,id:randomUUID(),task_code:'2'}],403)
+  await api(token,tasks,'PUT',[{id:t.id,custom_values:{[field.id]:'更改'}}],403)
+  await api(token,tasks,'PUT',[{id:t.id,name:'设备到货复核',...properties}])
+  assert.equal((await api(token,tasks)).tasks.find(row=>row.id===t.id).custom_values[field.id],'GX-2026')
+  await api(token,tasks,'POST',[{...t,id:randomUUID(),task_code:'2',custom_fields:[],custom_values:{}}],201)
+  await dir(managerCalendar,403)
+  await dir({action:'convert',project,resource:randomUUID()},403)
+  await dir({action:'resource',kind:'labor',name:'无账号施工队',rate:0,capacity:8,workdays:[1,2,3,4,5]})
+  await dir({action:'resource',kind:'labor',name:'施工队计费',rate:300,capacity:8,workdays:[1,2]},403)
+  assert.equal((await get()).virtual,1)
+  assert.equal((await get()).seats.active,2)
+  const revision=await getRev()
+  await api(token,work,'PATCH',{action:'task',patch:{budgetCents:100},taskId:t.id,revision},403)
+  await api(token,work,'PATCH',{action:'task',patch:{effortHours:5},taskId:t.id,revision},403)
+  await api(token,work,'PATCH',{action:'task',patch:{priority:'high'},taskId:t.id,revision})
+  assert.equal((await api(token,'/workspace/dashboard?project='+project)).showCost,false)
+  assert.equal((await api(token,'/workspace/resources?project='+project)).canConvert,false)
+  await set(advanced)
+  await api(token,'/project-templates')
+  await api(token,tasks,'PUT',[{id:t.id,custom_values:{[field.id]:'ADC'}}])
+  for(const path of paths)await api(token,path,'GET',undefined,403)
+  await set(business)
+  await dir(managerCalendar)
+  for(const path of [...paths,'/project-templates'])await api(token,path)
+  const dashboard=await api(token,'/workspace/dashboard?project='+project)
+  assert.equal(dashboard.showCost,true)
+  assert.equal(dashboard.minutes[t.id],35)
+  await api(token,work,'PATCH',{action:'task',patch:{effortHours:5},taskId:t.id,revision:await getRev()})
+  assert.equal((await api(token,'/workspace/resources?project='+project)).canConvert,false)
+  await dir({action:'convert',project,resource:randomUUID()},403)
+  await set(enterprise)
+  assert.equal((await api(token,'/workspace/resources?project='+project)).canConvert,true)
+  assert.equal((await api(token,tasks)).tasks.find(row=>row.id===t.id).custom_values[field.id],'ADC')
+  for(let i=0;i<6;i++)await change(owner.token,(await get()).revision,'renewal',{autoRenew:i%2===1})
+  assert.equal((await get()).more,true)
+  const latest=(await get()).events
+  const older=(await api(owner.token,'/subscription?before='+latest.at(-1).id)).events
+  assert.ok(older.length && !older.some(e=>latest.some(o=>e.id===o.id)))
+  await api(owner.token,'/subscription?before=NaN','GET',undefined,400)
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
   if(browser)await browser.close()
