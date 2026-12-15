@@ -14,7 +14,7 @@ import { isHourlyProject } from '@/lib/projectPrecision'
 import { progressDate } from '@/lib/projectProgress'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
 
-import {saveTaskResources,withResourceNames} from '@/lib/server/taskResourceAssignments'
+import {dailySplit,saveTaskResources,withResourceNames} from '@/lib/server/taskResourceAssignments'
 import {InputError} from '@/lib/server/teamApi'
 
 import {projectMembers} from '@/lib/server/projectMembers'
@@ -136,18 +136,20 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       current.task_meta[body.taskId] = { ...entry, ...patch }
     }
     if(body.action==='people'){
-      const task=await client.query(`SELECT id FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted
+      const task=await client.query(`SELECT id,start_date,end_date,is_milestone FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted
         AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=$1 AND NOT c.is_deleted) FOR SHARE`,[body.taskId,id])
       const allowed=new Map((await projectMembers(client,id)).map(m=>[m.id,m.username]))
       if(!task.rowCount||body.people.some((p:{userId:string})=>!allowed.has(p.userId))){
         await client.query('ROLLBACK')
         return NextResponse.json(failure('请选择已保存的叶子任务和本项目成员',409),{status:409})
       }
-      if(body.virtual!==undefined) await saveTaskResources(client,id,body.taskId,body.resourceRevision,body.virtual)
+      const automatic=project.project_settings?.workloadMode==='duration'
+      if(body.virtual!==undefined) await saveTaskResources(client,id,task.rows[0],body.resourceRevision,body.virtual,automatic)
       const previous:PersonAllocation[]=current.task_meta[body.taskId]?.people??[]
-      const people=body.people.map((p:{userId:string;hours:number})=>{
+      const people=body.people.map((p:{userId:string;hours:number;dailyHours?:unknown})=>{
+        const dailyHours=dailySplit(p.dailyHours,p.hours,task.rows[0],automatic)
         const cost=previous.find(v=>v.userId===p.userId)?.convertedCostCents
-        return {userId:p.userId,username:allowed.get(p.userId),hours:p.hours,...(cost!==undefined && {convertedCostCents:cost})}
+        return {userId:p.userId,username:allowed.get(p.userId),hours:p.hours,...(dailyHours&&{dailyHours}),...(cost!==undefined && {convertedCostCents:cost})}
       })
       current.task_meta[body.taskId]={...current.task_meta[body.taskId],people}
     }

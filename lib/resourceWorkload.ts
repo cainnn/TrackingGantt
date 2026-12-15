@@ -88,6 +88,23 @@ export function assignedDays(task:Task,resource:Resource,hours:number|null,daily
   return result
 }
 
+export function automaticSplit(task:Task,person:Resource,hours:number,settings?:ProjectSettings|null):DailyHours {
+  const span=taskDays(task)
+  if(!span||!hours)return {}
+  const plan=assignedDays(task,person,hours,undefined,settings,span.start,span.end-span.start+1)
+  const result:DailyHours={}
+  let precise=0,rounded=0
+  // Carry the rounding remainder, e.g. 1h / 3 = 0.33, 0.34, 0.33.
+  plan.byDay.forEach((value,i)=>{
+    if(!value)return
+    precise+=value
+    const next=Math.round(precise*100)
+    if(next>rounded)result[dayString(span.start+i)]=(next-rounded)/100
+    rounded=next
+  })
+  return result
+}
+
 const makeCells=(days:number,capacity:(i:number)=>number):LoadCell[]=>Array.from({length:days},(_,i)=>({
   hours:0,taskIds:[],capacity:capacity(i),missingEstimates:0,
 }))

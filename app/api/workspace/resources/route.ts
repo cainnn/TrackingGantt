@@ -13,7 +13,7 @@ export function GET(req: NextRequest) {
       ORDER BY r.name,r.id`,[project,user.teamId])
     const resources = await db.query(`SELECT r.id,r.name,r.workdays,x.kind,x.rate::float8,x.capacity::float8 FROM project_resources x
       JOIN team_resources r ON r.id=x.resource_id WHERE x.project_id=$1 ORDER BY r.name`,[project])
-    const assignments = await db.query(`SELECT a.resource_id,a.task_id,a.quantity::float8 FROM virtual_assignments a
+    const assignments = await db.query(`SELECT a.resource_id,a.task_id,a.quantity::float8,a.daily_hours AS "dailyHours" FROM virtual_assignments a
       JOIN tasks t ON t.id=a.task_id AND NOT t.is_deleted WHERE a.project_id=$1`,[project])
     const {rows:[{resource_revision:revision}]} = await db.query('SELECT resource_revision FROM projects WHERE id=$1',[project])
     const showCost = canSeeBudget(grant.project_right)
@@ -70,7 +70,8 @@ export function POST(req: NextRequest) {
         SELECT x.project_id,x.resource_id,t.id,$4 FROM project_resources x JOIN tasks t ON t.project_id=x.project_id
         WHERE x.project_id=$1 AND x.resource_id=$2 AND t.id=$3 AND NOT t.is_deleted AND NOT EXISTS(
           SELECT 1 FROM tasks c WHERE c.parent_id=t.id AND NOT c.is_deleted)
-        ON CONFLICT(project_id,resource_id,task_id) DO UPDATE SET quantity=excluded.quantity`,[project,resource,task,amount(data.quantity)])
+        ON CONFLICT(project_id,resource_id,task_id) DO UPDATE SET quantity=excluded.quantity,
+          daily_hours=CASE WHEN virtual_assignments.quantity=excluded.quantity THEN virtual_assignments.daily_hours END`,[project,resource,task,amount(data.quantity)])
       if (!added.rowCount) throw new InputError('请先保存任务，并选择本项目的叶子任务及资源',409)
     } else throw new InputError('未知操作')
     return true
