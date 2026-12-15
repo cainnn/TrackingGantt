@@ -1,3 +1,5 @@
+import { allowed, deniedBenefit } from '@/lib/server/benefits'
+import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { applyImportedDetails } from '@/lib/server/importWorkspace'
 import { InputError } from '@/lib/server/teamApi'
@@ -294,6 +296,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
 
       const ownFields = submittedTaskCustomFields(task, {}, customFields)
+      if (ownFields.length && !allowed(auth.value,'customFields')) {
+        await client.query('ROLLBACK')
+        return deniedBenefit('customFields')
+      }
       const r = await client.query(
         `INSERT INTO tasks
            (id, project_id, parent_id, task_code, name, assignee, start_date, end_date,
@@ -544,6 +550,11 @@ export async function PUT(req: NextRequest, { params }: Params) {
       const hasPB = 'project_boundary' in task
       const hasBE = 'baseline_end_date' in task
       const ownFields = submittedTaskCustomFields(t, old, customFields)
+      if (!allowed(auth.value,'customFields') && (!customFieldsEqual(ownFields,taskCustomFields(old,customFields)) ||
+        (Object.hasOwn(t,'custom_values') && !isDeepStrictEqual(normalizeCustomValues(t.custom_values??{},ownFields),old.custom_values??{})))) {
+        await client.query('ROLLBACK')
+        return deniedBenefit('customFields')
+      }
       const r = await client.query(
         `UPDATE tasks SET
            name         = COALESCE($1, name),

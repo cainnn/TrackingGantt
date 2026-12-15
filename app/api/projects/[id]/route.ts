@@ -1,17 +1,19 @@
+import { allowed, deniedBenefit } from '@/lib/server/benefits'
+import { isDeepStrictEqual } from 'node:util'
 import { publicProject } from '@/lib/server/scopedProject'
 import { invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { confirmedProjectPlan, lockManagedProject, projectAdminApi } from '@/lib/server/projectManagement'
 import { body as readBody, InputError } from '@/lib/server/teamApi'
 import { canRecordStatus } from '@/lib/statusVersion'
-import { SettingsError, validateProjectSettings } from '@/lib/projectSettings'
+import { SettingsError, validateProjectSettings, projectSettings } from '@/lib/projectSettings'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
 import { getAuthUser, requireProjectWrite, requireAdministrator } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { isPlanningStatus } from '@/lib/planningStatus'
-import { normalizeCustomFields, CustomFieldError } from '@/lib/taskCustomFields'
+import { normalizeCustomFields, CustomFieldError, customFieldsEqual } from '@/lib/taskCustomFields'
 import { lockAndCheckPlan, readPlanState, planRevisionHeaders, PlanSaveConflict, PLAN_REVISION_HEADER } from '@/lib/server/planRevision'
 import { makePlanBaseline, makeCurrentPlanBaseline, baselinesEqual } from '@/lib/planBaseline'
 import type { PlanBaseline } from '@/types'
@@ -88,6 +90,23 @@ export async function PUT(req: NextRequest, { params }: Params) {
       return NextResponse.json(failure(precisionError, 400), { status: 400 })
     }
     const fields = Object.hasOwn(body, 'custom_fields') ? normalizeCustomFields(body.custom_fields, existing.rows[0].custom_fields ?? []) : null
+    if (fields && !allowed(auth.value,'customFields') && !customFieldsEqual(fields,existing.rows[0].custom_fields??[])) {
+      await client.query('ROLLBACK')
+      return deniedBenefit('customFields')
+    }
+    if (changeSettings) {
+      const before=projectSettings(existing.rows[0].project_settings), after=projectSettings(settings)
+      if (!allowed(auth.value,'exceptions') && !isDeepStrictEqual(before.calendar.exceptions,after.calendar.exceptions)) {
+        await client.query('ROLLBACK')
+        return deniedBenefit('exceptions')
+      }
+      const required=before.autoBudget!==after.autoBudget?'budget':before.resourceCalendar!==after.resourceCalendar
+        ?'personalCalendar':before.workloadMode!==after.workloadMode?'workload':null
+      if (required && !allowed(auth.value,required)) {
+        await client.query('ROLLBACK')
+        return deniedBenefit(required)
+      }
+    }
     let baseline: PlanBaseline | null = existing.rows[0].plan_baseline ?? null
     if (Object.hasOwn(body, 'plan_baseline')) {
       if (!req.headers.get('x-gantt-plan-revision')) {

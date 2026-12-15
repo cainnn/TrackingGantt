@@ -79,7 +79,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (body.reportPercent!==undefined && project.progress_mode!=='manual') throw new InputError('自动进度由状态日期计算，不能手动填写比例',409)
     if(patch && Object.hasOwn(patch,'budgetCents'))requireBenefit(auth.value,'budget')
     if(patch && Object.hasOwn(patch,'effortHours'))requireBenefit(auth.value,'time')
-    if(body.action==='resources')requireBenefit(auth.value,'workload')
+    if(body.action==='resources' || (Array.isArray(body.people) && body.people.some((v:PersonAllocation)=>v?.dailyHours!=null)) ||
+      (Array.isArray(body.virtual)&&body.virtual.some((v:PersonAllocation)=>v?.dailyHours!=null)))requireBenefit(auth.value,'workload')
     if (!canSeeBudget(project.project_right) && (body.action==='resources'||body.virtual!==undefined||patch && Object.hasOwn(patch,'budgetCents'))) {
       throw new InputError('此角色不能修改资源与成本',403)
     }

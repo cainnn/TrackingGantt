@@ -1,3 +1,4 @@
+import { requireBenefit } from '@/lib/server/benefits'
 import { importScheduleIssues } from '@/lib/importSchedule'
 import { createHash, randomUUID } from 'node:crypto'
 import type { NextRequest } from 'next/server'
@@ -91,6 +92,7 @@ export function POST(req: NextRequest) {
     let tasks: ReturnType<typeof readTask>[]
     try { tasks = input.tasks.map(readTask) }
     catch(e) { if (e instanceof CustomFieldError) throw new InputError(e.message); throw e }
+    if(tasks.some(t=>t.custom_fields.length))requireBenefit(user,'customFields')
     const deps:ImportDep[] = input.dependencies.map(readLink)
     const lines = (input.projectLines ?? []).map(readLine)
     const [invalid] = validateImportData(tasks,deps)

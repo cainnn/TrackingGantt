@@ -1,3 +1,4 @@
+import { allowed, deniedBenefit } from '@/lib/server/benefits'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { lockPlan } from '@/lib/server/planRevision'
@@ -391,6 +392,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json(failure('No tasks to import', 400), { status: 400 })
   }
 
+  if (!allowed(auth.value,'customFields') && (body.custom_fields?.length ||
+    importTasks.some(t=>t.custom_fields?.length || Object.keys(t.custom_values??{}).length)))return deniedBenefit('customFields')
   const codes = importTasks.map(t => t.task_code)
   const uniqueCodes = new Set(codes)
   if (uniqueCodes.size !== codes.length) {
