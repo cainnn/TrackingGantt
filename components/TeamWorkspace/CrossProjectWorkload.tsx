@@ -74,6 +74,7 @@ export default function CrossProjectWorkload({projects,tasks,allocations,refresh
     return next
   },[people,start,hasHours,over,keys,query])
   const projectCount=keys||query||active||over?new Set(rows.flatMap(r=>r.projects.map(p=>p.id))).size:allowed.length
+  const legacy=people.filter(p=>p.kind==='legacy'&&(p.nearest!==undefined||p.projects.some(g=>g.tasks.length)))
   const allOpen=rows.length>0&&rows.every(r=>expanded.has(r.key))
   const selectedPerson=selected&&rows.find(p=>p.key===selected.key)
   const reset=()=>{setQuery('');setProjectIds(null);setKeys(null);setActive(false);setOver(false)}
@@ -140,6 +141,15 @@ export default function CrossProjectWorkload({projects,tasks,allocations,refresh
     </div>
     {error&&<p className="wl-hint" role="alert">{error}</p>}
     {totalDays>windowDays&&<p className="wl-hint">当前显示 {dayString(start)} 至 {dayString(start+days-1)}，使用日期两侧的箭头查看更多。导出范围与当前表格一致。</p>}
+    {!!legacy.length&&!keys&&!query&&!over&&<details className="wl-legacy-guide">
+      <summary>部分任务只记录了负责人姓名，如何关联到同一成员？</summary>
+      <div>未关联的姓名按项目单独统计。请将同一工作区成员加入各项目，再由项目编辑者点击任务名，选中对应账号并保存。
+        <button type="button" className="wl-link" onClick={()=>{
+          const list=legacy.map(r=>r.key)
+          setKeys(list);setActive(false);setExpanded(new Set(list))
+        }}>查看未关联姓名</button>
+      </div>
+    </details>}
     <div className="wl-overview">
       <div aria-live="polite">
         <b>{projectCount}</b> 个项目<span/>

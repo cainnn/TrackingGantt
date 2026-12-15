@@ -4,7 +4,8 @@ import {periodTotal,taskPeriod,type LoadPeriod,type PeriodTotal,type PersonLoad,
 export type LoadMetric='hours'|'percent'|'tasks'
 export const kindTitles={member:'团队成员',virtual:'虚拟资源',legacy:'未关联姓名',unassigned:'未分配'}
 export const prettyHours=(value:number)=>Math.round(value*100)/100
-export const taskHref=(task:{project_id:string;id:string})=>'/projects/'+task.project_id+'?task='+task.id
+export const taskHref=(task:{project_id:string;id:string},legacy=false)=>
+  '/projects/'+task.project_id+'?task='+task.id+(legacy?'&allocate=legacy':'')
 export function dateCaption(start:number,period:LoadPeriod,full=false) {
   const format=(offset:number)=>dayString(start+offset).slice(full?0:5)
   return period.to===period.from+1 ? format(period.from) : format(period.from)+' 至 '+format(period.to-1)

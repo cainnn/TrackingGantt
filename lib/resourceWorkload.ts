@@ -12,6 +12,7 @@ export interface LoadProject {
   name:string
   members?:LoadMember[]
   resources?:Resource[]|null
+  project_access?:'edit'|'view'
   project_settings?:ProjectSettings|null
   task_meta?:Record<string,TaskMeta>|null
 }
@@ -25,7 +26,7 @@ export interface TaskLoad {
   stale:boolean
 }
 export interface ProjectLoad {
-  id:string; name:string; cells:LoadCell[]; tasks:TaskLoad[]
+  id:string; name:string; cells:LoadCell[]; tasks:TaskLoad[]; canAllocate:boolean
 }
 export type LoadKind='member'|'virtual'|'legacy'|'unassigned'
 export interface PersonLoad {
@@ -150,7 +151,7 @@ export function resourceWorkload({projects,tasks,allocations=[],start,days,scope
       const capacity=settings?capacityPerDay(settings,person):person.hoursPerDay
       const cells=makeCells(days,i=>kind!=='unassigned' &&
         (calendar?calendarDay(calendar,start+i):workday(start+i,person.workdays)) ? capacity:0)
-      const group:ProjectLoad={id,name:project.name,cells,tasks:[]}
+      const group:ProjectLoad={id,name:project.name,cells,tasks:[],canAllocate:project.project_access==='edit'}
       let row=rows.get(key)
       if(!row) {
         const summary=makeCells(days,i=>scope==='workspace'&&availability?

@@ -1,5 +1,5 @@
 'use client'
-import {Fragment,useState} from 'react'
+import {Fragment,memo,useState} from 'react'
 import Link from 'next/link'
 import {dayNumber,dayString} from '@/lib/workloadDays'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
@@ -33,7 +33,7 @@ function Header({start,periods,weekly,today}:{start:number;periods:LoadPeriod[];
   </thead>
 }
 
-function Cells({row,periods,start,metric,select,group,task,today}:{
+const Cells=memo(function Cells({row,periods,start,metric,select,group,task,today}:{
   row:PersonLoad;periods:LoadPeriod[];start:number;metric:LoadMetric;select:(s:LoadSelectionDetail)=>void
   group?:ProjectLoad;task?:TaskLoad;today:number
 }){
@@ -61,12 +61,43 @@ function Cells({row,periods,start,metric,select,group,task,today}:{
       </button>
     </td>
   })}</>
-}
+})
 
 interface Props {
   rows:PersonLoad[];periods:LoadPeriod[];weekly:boolean;metric:LoadMetric;start:number
   expanded:Set<string>;toggle:(id:string)=>void;select:(d:LoadSelectionDetail)=>void
 }
+const taskBatch=50
+function ProjectTasks({row,group,shared}:{
+  row:PersonLoad;group:ProjectLoad;shared:Pick<Props,'start'|'periods'|'metric'|'select'>&{today:number}
+}){
+  const [visible,show]=useState(taskBatch)
+  const linkAccount=row.kind==='legacy'&&group.canAllocate
+  return <>
+    {group.tasks.slice(0,visible).map(t=>
+      <tr key={t.task.id} className="wl-task-row" data-load-task={t.task.id}>
+        <th scope="row" className="wl-name">
+          <Link href={taskHref(t.task,linkAccount)} title={t.task.name} className="wl-task"
+            target={linkAccount?'_blank':undefined} rel="noopener" prefetch={false}>
+            <b>{t.task.name}</b>
+            {linkAccount?<small className="wl-connect">关联 ↗</small>:
+              (!t.byDay.length||t.stale||t.manual)&&<small>{!t.byDay.length?'未排期':t.stale?'待核对':'按天'}</small>}
+          </Link>
+        </th>
+        <Cells {...shared} row={row} group={group} task={t}/>
+      </tr>
+    )}
+    {group.tasks.length>visible&&<tr className="wl-more">
+      <th className="wl-name">
+        <button type="button" onClick={()=>show(n=>n+taskBatch)} aria-label={'显示更多'+group.name+'的任务'}>
+          更多任务 · {visible}/{group.tasks.length}
+        </button>
+      </th>
+      <td colSpan={shared.periods.length+1}>小计与导出包含全部 {group.tasks.length} 项任务</td>
+    </tr>}
+  </>
+}
+
 export default function WorkloadMatrix({rows,periods,weekly,metric,start,expanded,toggle,select}:Props){
   const [closed,setClosed]=useState<Set<string>>(new Set())
   const today=dayNumber(getTodayYmd())!
@@ -110,16 +141,7 @@ export default function WorkloadMatrix({rows,periods,weekly,metric,start,expande
                 </th>
                 <Cells {...shared} group={g} row={row}/>
               </tr>
-              {!closed.has(key)&&g.tasks.map(t=>
-                <tr key={t.task.id} className="wl-task-row" data-load-task={t.task.id}>
-                  <th scope="row" className="wl-name">
-                    <Link href={taskHref(t.task)} title={t.task.name} className="wl-task">
-                      <b>{t.task.name}</b>{(!t.byDay.length||t.stale||t.manual)&&<small>{!t.byDay.length?'未排期':t.stale?'待核对':'按天'}</small>}
-                    </Link>
-                  </th>
-                  <Cells {...shared} row={row} group={g} task={t}/>
-                </tr>
-              )}
+              {!closed.has(key)&&<ProjectTasks row={row} group={g} shared={shared}/>}
             </Fragment>
           })}
         </Fragment>

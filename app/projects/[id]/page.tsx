@@ -302,11 +302,23 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const openedTask=useRef('')
   useEffect(()=>{
     if(layouts.loading || loadedBaseline?.projectId!==projectId) return
-    const id=new URLSearchParams(window.location.search).get('task')
-    if(!id || openedTask.current===id || !tasks.some(t=>t.id===id))return
+    const params=new URLSearchParams(window.location.search)
+    const id=params.get('task')
+    if(!id||openedTask.current===id)return
+    const task=tasks.find(t=>t.id===id&&!t.is_deleted)
+    if(!task)return
+    if(params.get('allocate')==='legacy'&&!isViewOnly&&!layouts.readOnly&&
+        currentProject?.id===projectId&&currentProject.project_access==='edit'){
+      if(!workspace.ready&&!workspace.error)return
+      if(workspace.ready&&task.assignee?.trim()&&!workspace.data.taskMeta[id]?.people&&
+          !tasks.some(t=>t.parent_id===id&&!t.is_deleted)){
+        setAllocation({task,left:(window.innerWidth-554)/2,bottom:Math.min(window.innerHeight/6,120)})
+      }
+    }
     openedTask.current=id;setFilters(emptyFilters());setDateFilter(null);setSearchQuery('')
     dispatch(setSelectedIds([id]));setExpandAllSignal(n=>n+1);setFocusSignal(n=>n+1)
-  },[projectId,tasks,loadedBaseline,layouts.loading,dispatch])
+  },[projectId,tasks,loadedBaseline,layouts.loading,layouts.readOnly,dispatch,isViewOnly,
+    currentProject,workspace.ready,workspace.error,workspace.data])
 
   const livePlan = useLivePlan(projectId, loadedBaseline?.projectId === projectId && !layouts.loading,
     restoring || showAI, plan => {

@@ -305,3 +305,16 @@
 
 .workspace-table .roster-load-link {display:block;width:max-content;max-width:100%;color:#175abc;line-height:1.65;font-size:12px;white-space:nowrap;margin-top:4px}
 .workspace-table .roster-load-link:hover {text-decoration:underline}
+
+.wl-legacy-guide {font-size:12px;line-height:1.6;color:#48698e;background:#f3f7ff;border-top:1px solid #e3eaf5;padding:8px 16px}
+.wl-legacy-guide summary {width:fit-content;cursor:pointer;color:#29598e}
+.wl-legacy-guide>div {padding:4px 0 0 13px}
+.wl-legacy-guide .wl-link {font-size:12px}
+.wl-grid .wl-task small.wl-connect,.wl-grid .wl-more button {color:#1d60bf}
+.wl-grid .wl-more button {font-size:12px;padding:8px 3px}
+.wl-grid .wl-more button:hover {text-decoration:underline}
+.wl-grid .wl-more td {font-size:12px;text-align:left;color:var(--wl-muted);padding-inline:12px}
+@container workload (max-width:600px){
+  .wl-legacy-guide {font-size:11px;padding:6px 10px}
+  .wl-grid .wl-more td {font-size:11px}
+}

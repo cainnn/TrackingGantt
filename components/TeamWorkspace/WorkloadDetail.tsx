@@ -49,7 +49,8 @@ export default function WorkloadDetail({item,person,start,close}:{
           {g.tasks.map(load=>{
             const contribution=subtotal(person,period,g,load)
             if(!contribution.taskIds.length)return null
-            return <Link key={load.task.id} href={taskHref(load.task)} className="wl-detail-task">
+            return <Link key={load.task.id} href={taskHref(load.task,person.kind==='legacy'&&g.canAllocate)}
+              target={person.kind==='legacy'&&g.canAllocate?'_blank':undefined} rel="noopener" className="wl-detail-task">
               <span>{load.task.name}
                 <small>{load.manual?'按天分配':load.stale?'排期已变，当前自动分摊':'自动分摊'}{load.total!=null?' · 任务总计 '+prettyHours(load.total)+' 小时':''}</small>
                 {weekly&&<small>{load.byDay.slice(period.from,period.to).map((v,i)=>v==null?'':dayString(start+period.from+i).slice(5)+' '+prettyHours(v)+'h').filter(Boolean).join('　')}</small>}

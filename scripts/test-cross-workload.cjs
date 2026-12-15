@@ -137,7 +137,7 @@ async function run(){
   assert.equal((await teamInfo()).seats.active,seats)
   console.log('PASS one member, two grants, distinct and shared resources, daily validation, calendars, scopes and portfolio',checked,'API requests')
   if(process.argv.includes('--browser')){
-    await testUI({token,member,a,b,c,first,second,hidden,crew,different,uid,monday,tuesday,work,directory,load})
+    await testUI({token,member,a,b,c,first,second,hidden,crew,different,uid,monday,tuesday,work,directory,load,createTask})
     console.log('PASS workload UI and persisted daily allocation',checked,'API requests including browser fixtures')
   }
   const fixed={calendar:{weekdays:[1,2,3,4,5],startHour:9,endHour:17,breakStart:null,breakEnd:null,exceptions:[]},
@@ -163,7 +163,7 @@ async function run(){
   assert.equal((await teamInfo()).seats.active,seats)
   console.log('PASS fixed duration and project-specific transfer preserve daily hours',checked,'total API requests')
 }
-async function testUI({token,member,a,b,c,first,second,hidden,crew,different,uid,monday,tuesday,work,directory,load}){
+async function testUI({token,member,a,b,c,first,second,hidden,crew,different,uid,monday,tuesday,work,directory,load,createTask}){
   const puppeteer=require('puppeteer')
   const fs=require('node:fs'),path=require('node:path')
   const preview=process.env.WORKLOAD_PREVIEW_DIR
@@ -353,6 +353,18 @@ async function testUI({token,member,a,b,c,first,second,hidden,crew,different,uid
       await page.waitForSelector('.wl-filter-menu[open]',{hidden:true})
     }
   }
+  await page.setViewport({width:1440,height:900,deviceScaleFactor:1})
+  await page.click('.wl-legacy-guide summary')
+  await page.click('.wl-legacy-guide .wl-link')
+  assert.equal(await page.$$eval('[data-load-key]',rows=>rows.length),1)
+  const legacyLink=await page.$eval('[data-load-task="'+hidden+'"] a',el=>el.getAttribute('href'))
+  assert.equal(legacyLink,'/projects/'+a+'?task='+hidden+'&allocate=legacy')
+  const legacyPage=await open(token,legacyLink)
+  await legacyPage.waitForSelector('[aria-label="保留历史责任人"]',{visible:true})
+  assert.ok(await legacyPage.$eval('[aria-label="保留历史责任人"]',el=>el.checked))
+  assert.equal(await legacyPage.$$eval('.allocation-person input:checked',els=>els.length),0)
+  await shot(legacyPage,'legacy')
+  await close(legacyPage)
   await close(page)
   const limited=await open(member.token,'/dashboard?view=load')
   await range(limited)
@@ -522,6 +534,19 @@ async function testUI({token,member,a,b,c,first,second,hidden,crew,different,uid
   await scoped.waitForFunction(s=>document.querySelector(s)?.value==='6.5',{},localCapacity)
   assert.equal(await scoped.$(resetCalendar),null)
   await close(scoped)
+  for(let i=2;i<=55;i++)await createTask(c,i,'分组检查 '+i)
+  const large=await open(token,'/dashboard?view=load')
+  await range(large)
+  await set(large,'[aria-label="搜索资源"]','未分配')
+  await large.select(metric,'tasks')
+  const pending='[data-load-key="unassigned"]'
+  await large.click(pending+' .wl-person')
+  assert.equal(await large.$eval(pending+dayCell,b=>b.querySelector('span').innerText),'54')
+  assert.equal(await large.$$eval('[data-load-task]',rows=>rows.length),50)
+  await large.click('.wl-more button')
+  assert.equal(await large.$$eval('[data-load-task]',rows=>rows.length),54)
+  assert.equal(await large.$('.wl-more button'),null)
+  await close(large)
   assert.deepEqual(errors,[])
   assert.deepEqual(denied,[])
 }
