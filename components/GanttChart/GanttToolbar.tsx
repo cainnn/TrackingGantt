@@ -3,7 +3,7 @@ import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
-import { copyProjectLink, copyText } from '@/lib/client/projectLinks'
+import GanttLinks from './GanttLinks'
 import type { GanttExportSource } from '@/lib/ganttExport'
 import GanttExportDialog from './GanttExportDialog'
 import TimelineZoom from './TimelineZoom'
@@ -30,6 +30,7 @@ import ToolbarMoreTools from './ToolbarMoreTools'
 import CriticalPathButton from './CriticalPathButton'
 import type { ScheduleAnalysis } from '@/lib/scheduleAnalysis'
 import './ganttToolbar.css'
+import './ganttLinks.css'
 import './ganttView.css'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
 import { setVersions } from '@/store/slices/versionsSlice'
@@ -261,11 +262,12 @@ export default function GanttToolbar({
   const [baselinePanelOpen, setBaselinePanelOpen] = useState(false)
   const [openFieldEditor, setOpenFieldEditor] = useState(false)
   const toolbar = useRef<HTMLDivElement>(null)
-  const [compact, setCompact] = useState(false)
+  const [toolbarMode, setToolbarMode] = useState<'wide' | 'compact' | 'phone'>('wide')
+  const compact = toolbarMode !== 'wide'
   useLayoutEffect(() => {
     const bar = toolbar.current
     if (!bar || secondaryView) return
-    const measure = () => setCompact(bar.clientWidth < 710)
+    const measure = () => setToolbarMode(bar.clientWidth < 450 ? 'phone' : bar.clientWidth < 710 ? 'compact' : 'wide')
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(bar)
@@ -548,27 +550,6 @@ export default function GanttToolbar({
     }).catch(() => {})
     return () => { cancelled = true }
   }, [projectId, dispatch])
-
-  const handleCreateShareLink = useCallback(async () => {
-    try {
-      const response = await authFetch('/api/share-links', {
-        method: 'POST',
-        headers: authFetchHeaders(true),
-        body: JSON.stringify({ projectId }),
-      })
-      const data = await response.json()
-      if (!response.ok || !data.ok) throw new Error(data.error ?? '创建分享链接失败')
-      const url = `${window.location.origin}/share/${data.value.code}`
-      const copied = await copyText(url)
-      if (copied) {
-        alert('分享链接已复制，有效期一小时。获得链接的人无需登录，并可使用项目全部功能。')
-      } else {
-        window.prompt('分享链接已创建，有效期一小时。请手动复制：', url)
-      }
-    } catch (error) {
-      alert(`创建分享链接失败：${error instanceof Error ? error.message : '未知错误'}`)
-    }
-  }, [projectId])
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const mppFileInputRef = useRef<HTMLInputElement>(null)
@@ -1375,12 +1356,6 @@ export default function GanttToolbar({
       <WorkspaceIcon name="export" size={16} /><span>导出</span>
     </button>
   )
-  const linkButton = !shared && (
-    <button type="button" className="chart-project-link" title="复制项目链接（仅有权限的成员可打开）"
-      aria-label="复制项目链接" onClick={() => void copyProjectLink(projectId)}>
-      <WorkspaceIcon name="link" size={16} /><span>复制项目链接</span>
-    </button>
-  )
   const fitAll = (
     <button type="button" title="显示全部" aria-label="显示全部" className="chart-fit-button" onClick={() => onTimelineNavigate?.('all')}>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
@@ -1458,8 +1433,7 @@ export default function GanttToolbar({
               {taskCommands}
               {fieldButton}
               {fitAll}
-              {exportButton}
-              {linkButton}
+              {toolbarMode === 'phone' && exportButton}
               {aiButton}
             </div>}
             {selectedIds.length > 0 && <div className="flex items-center gap-2 rounded bg-blue-50 px-2 py-1.5 text-xs">
@@ -1496,13 +1470,16 @@ export default function GanttToolbar({
                 { label: '导入 Excel', onSelect: () => fileInputRef.current?.click() },
                 { label: '导入 MS Project (.mpp)', onSelect: () => mppFileInputRef.current?.click() },
               ]} />
-              <button type="button" className="chart-share-link" onClick={handleCreateShareLink}>复制一小时分享链接</button>
             </>}
             {history.uncertain && <span className="text-xs text-amber-700">上次保存结果待核对，请重试保存或放弃全部更改</span>}
           </ToolbarMoreTools>
           {sep}
           {!compact && <>{fitAll}{timelineZoom}{sep}</>}
-          {!compact && !shared && <>{exportButton}{sep}{linkButton}{sep}</>}
+          {!shared && currentProject?.id === projectId && <>
+            {toolbarMode !== 'phone' && <>{exportButton}{sep}</>}
+            <GanttLinks key={projectId} projectId={projectId} readOnly={!!readOnly} historical={!!viewSnapshot} dirty={hasChanges} />
+            {sep}
+          </>}
           <GanttViewMenu value={appearance} onChange={onAppearanceChange} canAdd={!readOnly && !viewSnapshot} />
         </div>}
         {!readOnly && !shared && <>

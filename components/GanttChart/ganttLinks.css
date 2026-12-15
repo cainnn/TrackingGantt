@@ -1,0 +1,55 @@
+.chart-link-control { position:relative; display:flex; }
+.gantt-tool-row .chart-link-control > .chart-project-link {
+  width:26px; height:26px; padding:0; color:#1b1b1b; border-radius:4px;
+}
+.gantt-tool-row .chart-link-control > .chart-project-link svg { stroke-width:1.75; transform:scaleX(-1); }
+.gantt-tool-row .chart-link-control > .chart-project-link:enabled:hover,
+.chart-link-control:has(.chart-link-hint) > .chart-project-link { color:#1b1b1b; background:#f1f1f1; }
+.gantt-tool-row .chart-link-control > .chart-project-link[aria-expanded=true] { color:#165cb7; background:#d0dff2; }
+.chart-link-hint {
+  position:absolute; right:0; top:100%; padding-top:10px; z-index:51;
+  width:min(250px,100cqi - 70px); text-align:left; font-size:12px; line-height:17px;
+}
+.chart-project-link:not(:focus-visible) + .chart-link-hint { animation:link-hint 0.25s step-end; }
+@keyframes link-hint { from { visibility:hidden; } to { visibility:visible; } }
+.chart-link-hint > div { position:relative; padding:8px 12px; border-radius:4px; background:#191919; color:white; }
+.chart-link-hint > div::before {
+  content:''; position:absolute; right:6px; bottom:100%; border:7px solid transparent; border-bottom-color:#191919;
+}
+.chart-link-hint button { margin-left:4px; color:#87c3f8; }
+.chart-link-hint button:hover { text-decoration:underline; }
+.chart-link-panel {
+  position:absolute; z-index:51; top:calc(100% + 8px); right:-8px; width:min(320px,100cqi - 16px);
+  overflow-y:auto; overscroll-behavior:contain; border:1px solid #dfe4e9; border-radius:8px;
+  background:#fff; box-shadow:0 6px 22px #142c451f,0 2px 5px #142c450d;
+  color:#20282f; font-size:13px; line-height:1.55; text-align:left; white-space:normal;
+}
+.chart-link-panel header { display:flex; align-items:center; justify-content:space-between; padding:8px 10px 8px 16px; font-weight:600; font-size:14px; }
+.chart-link-panel header button { display:grid; place-items:center; width:28px; height:28px; color:#535f69; border-radius:4px; }
+.chart-link-panel header button:hover { background:#f0f3f6; }
+.chart-link-panel section { padding:14px 16px; border-top:1px solid #e7eaed; }
+.chart-link-panel h4 { display:flex; align-items:center; gap:7px; font-weight:600; }
+.chart-link-panel h4 svg { color:#526375; }
+.chart-link-panel small { border-radius:4px; color:#79510b; background:#fff3dc; padding:1px 6px; font-size:11px; font-weight:500; }
+.chart-link-panel p { margin:5px 0 0; font-size:12px; color:#576674; overflow-wrap:anywhere; }
+.chart-link-panel p.chart-link-notice { margin:0; padding:8px 16px; color:#805209; background:#fff8e8; }
+.chart-link-panel section button {
+  margin-top:10px; padding:5px 12px; border:1px solid #b9d1eb; border-radius:5px; font-size:12px;
+  font-weight:500; color:#105db2; background:white; min-height:30px;
+}
+.chart-link-panel section button:hover { background:#eff6ff; }
+.chart-link-panel .chart-member-link { background:#1665bd; color:white; border-color:#1665bd; }
+.chart-link-panel .chart-member-link:hover { background:#0b57a1; }
+.chart-link-panel button:disabled { opacity:.6; cursor:wait; }
+.chart-link-panel p[role=alert] { color:#b32638; }
+.chart-link-panel p[role=status] { color:#116c50; }
+.chart-link-panel input { display:block; margin-top:10px; border:1px solid #adbdcd; width:100%; border-radius:4px; padding:5px; }
+.chart-link-control button:focus-visible { outline:2px solid #3885db; outline-offset:2px; }
+@container gantt-tools (max-width: 440px) {
+  .chart-link-control[data-open] { position:static; }
+  .chart-link-panel { top:calc(100% + 4px); right:8px; }
+}
+@container gantt-tools (max-width: 830px) {
+  .gantt-tool-row .chart-link-control > .chart-project-link { width:24px; height:30px; }
+  .chart-link-hint > div::before { right:5px; }
+}

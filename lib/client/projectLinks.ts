@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
 
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string, container?: HTMLElement | null): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text)
@@ -13,11 +13,15 @@ export async function copyText(text: string): Promise<boolean> {
   input.setAttribute('readonly', '')
   input.style.position = 'fixed'
   input.style.opacity = '0'
-  document.body.appendChild(input)
+  // Keep focus inside an open share panel during the legacy clipboard fallback.
+  const previous = document.activeElement
+  const host = container ?? document.body
+  host.appendChild(input)
   input.select()
   let copied = false
   try { copied = document.execCommand('copy') } catch { /* manual copy below */ }
-  document.body.removeChild(input)
+  input.remove()
+  if (container && previous instanceof HTMLElement && container.contains(previous)) previous.focus({ preventScroll: true })
   return copied
 }
 
