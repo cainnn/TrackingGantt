@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
-import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
-import { getAccessibleProject } from '@/lib/projectAccess'
+import { getAuthUser, requireWrite } from '@/lib/middleware'
+import { visibleMeta, checkParticipation } from '@/lib/server/scopedProject'
+import { canSeeBudget } from '@/lib/projectRights'
+import { validReportedPercent } from '@/lib/projectProgress'
+import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
 import { acceptsStage, withStage, isProjectHealth, validateTaskMeta, validateResources, reportedPercent, BOARD_STAGES } from '@/lib/projectWorkspace'
@@ -22,19 +25,19 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
   const { id } = await params
   try {
-    const project = (await getAccessibleProject(id, auth.value)).rows[0]
+    const project = (await getAccessibleProject(id, auth.value, 'scoped')).rows[0]
     if (!project) return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 })
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
-    const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).map(m=>({id:m.id,username:m.username,role:m.super?'administrator':m.access==='view'?'view':'admin'}))
-    const taskMeta = await withResourceNames(pool,id,state?.task_meta ?? {})
+    const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).filter(m=>project.project_right!=='limited'||m.id===auth.value.userId).map(m=>({id:m.id,username:m.username,role:m.super?'administrator':m.access==='view'?'view':'admin'}))
+    const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project,auth.value.userId)
     if (auth.value.shareProjectId) for (const entry of Object.values(taskMeta)) delete entry.budgetCents
-    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: state?.resources ?? [], health: project.health_status ?? 'none', members }))
+    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: project.project_right==='limited'?[]:state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
 }
 export async function PATCH(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
-  const block = await requireProjectWrite(auth,(await params).id); if (block) return block
+  const block = requireWrite(auth); if (block) return block
   if (auth.value.shareProjectId) return NextResponse.json(failure('分享会话不可修改工作区', 403), { status: 403 })
   const { id } = await params
   const body = await req.json().catch(() => null)
@@ -44,6 +47,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (!['health', 'task', 'resources','people'].includes(body.action)) throw new Error('未知工作区操作')
     if (body.action === 'health' && !isProjectHealth(body.health)) throw new Error('无效的项目状态')
     if (body.action === 'task') { if (!isUuid(body.taskId)) throw new Error('无效任务'); patch = validateTaskMeta(body.patch) }
+    if (body.reportPercent!==undefined && (!patch?.stage || !validReportedPercent(body.reportPercent) ||
+      reportedPercent(patch.stage,body.reportPercent)!==body.reportPercent)) throw new Error('进度需为 0 到 100 的整数并与所选任务状态一致')
     if(body.action==='people'){
       if(!isUuid(body.taskId)||!Array.isArray(body.people)||body.people.length>500||body.people.some((p:{userId?:string;hours?:number})=>
         !p||!isUuid(p.userId)||typeof p.hours!=='number'||!Number.isFinite(p.hours)||p.hours<0||p.hours>100000||
@@ -58,10 +63,19 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // A manual stage change writes both the board and the plan. Use the same
     // lock order as plan saves and compare the exact percent seen by the editor.
     if (patch?.stage) await lockAndCheckPlan(client, id, req.headers, true)
-    const access = projectAccessSql(auth.value, 2)
-    const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.project_settings, p.time_granularity
-      FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE`, [id, ...access.values])).rows[0]
+    const access = projectAccessSql(auth.value, 2, 'scoped')
+    const mode=projectAccessModeSql(auth.value,access.values.length+2)
+    const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.project_settings, p.time_granularity, ${mode.sql}
+      FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE OF p`, [id, ...access.values, ...mode.values])).rows[0]
     if (!project) { await client.query('ROLLBACK'); return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 }) }
+    if (project.project_access!=='edit') {
+      if (!patch?.stage || Object.keys(patch).length!==1) throw new InputError('此角色不能修改排期、预算或分配',403)
+      await checkParticipation(client,auth.value,project,body.taskId,'progress')
+    }
+    if (body.reportPercent!==undefined && project.progress_mode!=='manual') throw new InputError('自动进度由状态日期计算，不能手动填写比例',409)
+    if (!canSeeBudget(project.project_right) && (body.action==='resources'||body.virtual!==undefined||patch && Object.hasOwn(patch,'budgetCents'))) {
+      throw new InputError('此角色不能修改资源与成本',403)
+    }
     await client.query('INSERT INTO project_workspace(project_id) VALUES($1) ON CONFLICT DO NOTHING', [id])
     const current = (await client.query('SELECT * FROM project_workspace WHERE project_id=$1 FOR UPDATE', [id])).rows[0]
     if (current.revision !== body.revision) { await client.query('ROLLBACK'); return NextResponse.json(failure('工作区已被其他人修改，请重新加载后重试', 409), { status: 409 }) }
@@ -81,7 +95,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         if (body.expectedPercent !== previous) throw new InputError('任务进度已更新，请刷新后重新确认。', 409)
         const children = await client.query('SELECT 1 FROM tasks WHERE project_id=$1 AND parent_id=$2 AND NOT is_deleted LIMIT 1', [id, task.id])
         if (children.rowCount) throw new InputError('汇总任务的进度由子任务决定。', 409)
-        const percent = reportedPercent(patch.stage, previous)
+        const percent = body.reportPercent ?? reportedPercent(patch.stage, previous)
         if (percent !== previous) {
           await client.query('UPDATE tasks SET percent_done=$1, updated_at=NOW() WHERE id=$2 AND project_id=$3', [percent, task.id, id])
           await addLifecycleBatch(client, [{
@@ -107,7 +121,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           const waiting = waitingForPredecessors(tasks.rows, links.rows, cutoff, hourly).get(body.taskId)
           if (waiting) {
             await client.query('ROLLBACK')
-            return NextResponse.json(failure('请等待前置「' + waiting.join('、') + '」完成并满足间隔后，再更新后续任务状态。', 409), { status: 409 })
+            return NextResponse.json(failure(project.project_right==='limited'?'请等待前置任务完成并满足间隔后，再更新状态。':'请等待前置「' + waiting.join('、') + '」完成并满足间隔后，再更新后续任务状态。', 409), { status: 409 })
           }
         }
       }
@@ -129,9 +143,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (body.action === 'health') await client.query('UPDATE projects SET health_status=$2 WHERE id=$1', [id, body.health])
     const updated = (await client.query(`UPDATE project_workspace SET revision=revision+1, task_meta=$2::jsonb, resources=$3::jsonb, updated_at=NOW() WHERE project_id=$1 RETURNING *`, [id, JSON.stringify(current.task_meta), JSON.stringify(resources ?? current.resources)])).rows[0]
     const health = (await client.query('SELECT health_status FROM projects WHERE id=$1', [id])).rows[0].health_status
-    const taskMeta=await withResourceNames(client,id,updated.task_meta)
+    const taskMeta=visibleMeta(await withResourceNames(client,id,updated.task_meta),project,auth.value.userId)
     await client.query('COMMIT')
-    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: updated.resources, health, progress }))
+    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: project.project_right==='limited'?[]:updated.resources, health, progress }))
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
     if (error instanceof InputError) return NextResponse.json(failure(error.message, error.status), { status: error.status })

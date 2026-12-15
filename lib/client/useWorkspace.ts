@@ -8,7 +8,7 @@ import { markDirty, setEditDescription, updateTasks } from '@/store/slices/tasks
 import { beginProgressUpdate, labelDraftStep, finishProgressUpdate, type ProgressUpdate } from '@/store/draftHistory'
 import { authFetch } from './authFetch'
 import { emptyWorkspace, type WorkspaceData, type ProjectHealth, type Resource, type TaskMeta } from '../projectWorkspace'
-export type WorkspacePatch = {action:'people';taskId:string;virtual?:{id:string;quantity:number}[];resourceRevision?:number;people:{userId:string;hours:number}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta } | { action: 'resources'; resources: Resource[] }
+export type WorkspacePatch = {action:'people';taskId:string;virtual?:{id:string;quantity:number}[];resourceRevision?:number;people:{userId:string;hours:number}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta; reportPercent?:number } | { action: 'resources'; resources: Resource[] }
 export function useWorkspace(projectId: string, enabled: boolean) {
   const store = useStore<RootState>()
   const [data, setData] = useState<WorkspaceData>(emptyWorkspace)

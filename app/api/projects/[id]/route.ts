@@ -1,3 +1,4 @@
+import { publicProject } from '@/lib/server/scopedProject'
 import { invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { confirmedProjectPlan, lockManagedProject, projectAdminApi } from '@/lib/server/projectManagement'
@@ -22,11 +23,11 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
   const { id } = await params
 
-  const result = await getAccessibleProject(id, auth.value)
+  const result = await getAccessibleProject(id, auth.value, 'scoped')
   if (result.rows.length === 0) {
     return NextResponse.json(failure('Project not found', 404), { status: 404 })
   }
-  return NextResponse.json(success(result.rows[0]))
+  return NextResponse.json(success(publicProject(result.rows[0],auth.value)))
 }
 
 export async function PUT(req: NextRequest, { params }: Params) {
@@ -64,6 +65,10 @@ export async function PUT(req: NextRequest, { params }: Params) {
     if (!existing.rows.length) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('Project not found', 404), { status: 404 })
+    }
+    if (existing.rows[0].project_right==='editor' && ['project_settings','progress_mode','planning_status','plan_baseline'].some(k=>Object.hasOwn(body,k))) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure('项目设置需项目管理员修改',403),{status:403})
     }
     const changeSettings = Object.hasOwn(body, 'project_settings')
     if (changeSettings) {

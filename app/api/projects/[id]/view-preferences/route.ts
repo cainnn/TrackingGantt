@@ -14,7 +14,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
   const { id } = await params
   try {
-    if (!await hasProjectAccess(id, auth.value)) return NextResponse.json(failure('Project not found', 404), { status: 404 })
+    if (!await hasProjectAccess(id, auth.value, 'scoped')) return NextResponse.json(failure('Project not found', 404), { status: 404 })
     // Share tokens carry the owner's user ID; never expose that user's preferences.
     if (auth.value.shareProjectId) return NextResponse.json(success({ revision: 0, currentView: null, views: [], readOnly: true }))
     const result = await pool.query(`SELECT ${columns} FROM project_view_preferences WHERE project_id = $1 AND user_id = $2`, [id, auth.value.userId])
@@ -31,7 +31,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
   if (auth.value.shareProjectId) return NextResponse.json(failure('分享访客无法保存个人布局，请使用账号登录', 403), { status: 403 })
   const { id } = await params
   try {
-    if (!await hasProjectAccess(id, auth.value)) return NextResponse.json(failure('Project not found', 404), { status: 404 })
+    if (!await hasProjectAccess(id, auth.value, 'scoped')) return NextResponse.json(failure('Project not found', 404), { status: 404 })
     const raw = await req.text()
     if (raw.length > 2000000) return NextResponse.json(failure('布局数据过大', 413), { status: 413 })
     let body: unknown
@@ -39,7 +39,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const value = normalizeProjectViewPreferences(body)
     if (!value) return NextResponse.json(failure('布局数据无效，最多保存 20 个常用布局', 400), { status: 400 })
     // Read-only project members may save their own display preferences.
-    const access = projectAccessSql(auth.value, 6)
+    const access = projectAccessSql(auth.value, 6, 'scoped')
     const result = await pool.query(
       `INSERT INTO project_view_preferences (project_id, user_id, current_view, saved_views, revision)
        SELECT p.id, $2, $3::jsonb, $4::jsonb, 1 FROM projects p

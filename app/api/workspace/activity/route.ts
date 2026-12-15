@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { teamApi, body, InputError, id, label, projectScope } from '@/lib/server/teamApi'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
+import { checkParticipation, visibleTaskSql } from '@/lib/server/scopedProject'
 import { isCalendarDate } from '@/lib/taskDateFilter'
 
 const maxFile = 5 * 1024 * 1024
@@ -9,9 +10,9 @@ export function GET(req: NextRequest) {
     const params=req.nextUrl.searchParams
     const download=params.get('download')
     if (download) {
-      const access=projectAccessSql(user,2)
+      const access=projectAccessSql(user,3,'scoped')
       const result=await db.query(`SELECT e.file_name,e.content FROM workspace_entries e JOIN projects p ON p.id=e.project_id
-        WHERE e.id=$1 AND e.kind='file' AND (${access.sql})`,[id(download),...access.values])
+        WHERE e.id=$1 AND e.kind='file' AND (${access.sql}) AND ${visibleTaskSql(user,2,'e.task_id')}`,[id(download),user.userId,...access.values])
       if (!result.rowCount) throw new InputError('附件不存在',404)
       const file=result.rows[0]
       return new Response(new Uint8Array(file.content),{headers:{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff',
@@ -24,13 +25,13 @@ export function GET(req: NextRequest) {
     const search=(params.get('q')||'').trim().slice(0,200)
     const ext=(params.get('extension')||'').toLowerCase().slice(0,16)
     const task=params.get('task')
-    const access=projectAccessSql(user,9)
+    const access=projectAccessSql(user,9,'scoped')
     const source=`FROM workspace_entries e JOIN projects p ON p.id=e.project_id LEFT JOIN users u ON u.id=e.user_id LEFT JOIN tasks t ON t.id=e.task_id
       WHERE e.kind=$1 AND (e.kind<>'time' OR e.user_id=$2) AND ($3::uuid IS NULL OR p.id=$3) AND (${access.sql})
       AND ($4::date IS NULL OR e.entry_date>=$4) AND ($5::date IS NULL OR e.entry_date<=$5)
       AND ($6='' OR strpos(lower(concat_ws(' ',e.file_name,e.note,t.name,p.name,u.username)),lower($6))>0)
       AND ($7='' OR right(lower(e.file_name),length($7)+1)='.'||$7)
-      AND ($8::uuid IS NULL OR e.task_id=$8)`
+      AND ($8::uuid IS NULL OR e.task_id=$8) AND ${visibleTaskSql(user,2,'e.task_id')}`
     const values=[kind,user.userId,project?id(project):null,from,to,search,ext,task?id(task):null,...access.values]
     const group=params.get('group')
     if(group && kind==='time'){
@@ -50,10 +51,11 @@ export function POST(req:NextRequest) {
   return teamApi(req,async(db,user)=>{
     if (req.nextUrl.searchParams.has('upload')) {
       const project=id(req.nextUrl.searchParams.get('project'))
-      await projectScope(db,user,project,true)
+      const grant=await projectScope(db,user,project,true,'scoped')
       const rawTask=req.nextUrl.searchParams.get('task')
       const task=rawTask?id(rawTask):null
       if(task && !(await db.query('SELECT 1 FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted FOR KEY SHARE',[task,project])).rowCount) throw new InputError('请选择该项目中的任务')
+      await checkParticipation(db,user,grant,task,'file')
       const name=label(req.nextUrl.searchParams.get('name'),255)
       if (Number(req.headers.get('content-length'))>maxFile) throw new InputError('单个附件最多 5 MB',413)
       const reader=req.body?.getReader()
@@ -71,7 +73,14 @@ export function POST(req:NextRequest) {
       return result.rows[0]
     }
     const data=await body(req), project=id(data.project)
-    await projectScope(db,user,project,true)
+    const grant=await projectScope(db,user,project,true,'scoped')
+    // Editing or deleting an entry must check its original task, never a client-selected one.
+    if (data.action==='edit' || data.action==='remove') {
+      const item=(await db.query('SELECT task_id,kind FROM workspace_entries WHERE id=$1 AND project_id=$2 AND user_id=$3 FOR UPDATE',
+        [id(data.id),project,user.userId])).rows[0]
+      if (!item || (data.action==='edit' && (data.kind!==item.kind || item.kind==='file'))) throw new InputError('记录不存在或无权修改',404)
+      await checkParticipation(db,user,grant,item.task_id,item.kind)
+    }
     if (data.action==='remove') {
       const removed=await db.query('DELETE FROM workspace_entries WHERE id=$1 AND project_id=$2 AND user_id=$3',[id(data.id),project,user.userId])
       if (!removed.rowCount) throw new InputError('记录不存在或无权删除',404)
@@ -81,6 +90,7 @@ export function POST(req:NextRequest) {
     if (kind!=='time' && kind!=='message') throw new InputError('无效的记录类型')
     const task=data.task?id(data.task):null
     if (task && !(await db.query('SELECT id FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted',[task,project])).rowCount) throw new InputError('任务已删除或不属于项目')
+    if(data.action!=='edit') await checkParticipation(db,user,grant,task,kind)
     const note=kind==='message'?label(data.note,4000):(data.note?label(data.note,2000):'')
     if (kind==='time' && (!isCalendarDate(data.date)||!Number.isInteger(data.minutes)||data.minutes<1||data.minutes>1440)) throw new InputError('请选择有效日期，工时范围为 1–1440 分钟')
     if (data.action==='edit') {

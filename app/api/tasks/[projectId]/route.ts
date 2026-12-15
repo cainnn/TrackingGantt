@@ -2,7 +2,8 @@ import { applyImportedDetails } from '@/lib/server/importWorkspace'
 import { InputError } from '@/lib/server/teamApi'
 import { validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
-import { hasProjectAccess } from '@/lib/projectAccess'
+import { assignedRows, assignedTaskIds } from '@/lib/server/scopedProject'
+import { getAccessibleProject, hasProjectAccess } from '@/lib/projectAccess'
 import { BOARD_STAGES, TASK_PRIORITIES, type TaskMeta } from '@/lib/projectWorkspace'
 import { isUuid } from '@/lib/projectAccessPolicy'
 import { randomUUID } from 'node:crypto'
@@ -98,23 +99,32 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
   const { projectId } = await params
 
-  {
-    let owned: boolean
-    try {
-      owned = await hasProjectAccess(projectId, auth.value)
-    } catch (err) {
-      console.error('GET /api/tasks verifyOwnership error:', err)
-      return NextResponse.json(failure('数据库连接失败', 500), { status: 500 })
-    }
-    if (!owned) return NextResponse.json(failure('Project not found', 404), { status: 404 })
+  let limited=false
+  try {
+    const project=(await getAccessibleProject(projectId,auth.value,'scoped')).rows[0]
+    if (!project) return NextResponse.json(failure('Project not found',404),{status:404})
+    limited=project.project_right==='limited'
+  } catch (err) {
+    console.error('GET /api/tasks verifyOwnership error:',err)
+    return NextResponse.json(failure('数据库连接失败',500),{status:500})
   }
 
-  if (req.nextUrl.searchParams.get('save_state') === '1') {
+  const saveState=req.nextUrl.searchParams.get('save_state')==='1'
+  if (limited || saveState) {
     const client = await pool.connect()
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
       const state = await readPlanState(client, projectId)
+      if (limited) {
+        const visible=await assignedTaskIds(client,projectId,auth.value.userId)
+        state.tasks=assignedRows(state.tasks,visible)
+        state.dependencies=state.dependencies.filter(d=>visible.has(d.from_task_id)&&visible.has(d.to_task_id))
+        state.planBaseline=null
+        state.lines=[]
+        state.customFields=[]
+      }
       await client.query('COMMIT')
+      if (!saveState) return NextResponse.json(success({tasks:state.tasks,dependencies:state.dependencies}),{headers:{'Cache-Control':'no-store'}})
       const headers = { 'Cache-Control': 'no-store', ETag: `"${state.revision}"` }
       // A reverse proxy may weaken an ETag when compressing the response.
       const unchanged = req.headers.get('if-none-match')?.split(',').some(tag => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === headers.ETag)

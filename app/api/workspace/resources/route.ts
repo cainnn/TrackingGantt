@@ -1,11 +1,12 @@
 import type { NextRequest } from 'next/server'
 import { teamApi, InputError, body, label, amount, id, projectScope } from '@/lib/server/teamApi'
+import { canSeeBudget } from '@/lib/projectRights'
 import { RESOURCE_KINDS } from '@/lib/teamWorkspace'
 
 export function GET(req: NextRequest) {
   return teamApi(req, async (db,user) => {
     const project = id(req.nextUrl.searchParams.get('project'))
-    await projectScope(db,user,project)
+    const grant=await projectScope(db,user,project)
     const catalog = await db.query(`SELECT r.id,r.name,r.workdays,r.kind,r.rate::float8,r.capacity::float8 FROM team_resources r
       WHERE r.team_id=$2 AND NOT EXISTS(SELECT 1 FROM project_resources x WHERE x.resource_id=r.id AND x.project_id=$1)
       ORDER BY r.name,r.id`,[project,user.teamId])
@@ -14,14 +15,19 @@ export function GET(req: NextRequest) {
     const assignments = await db.query(`SELECT a.resource_id,a.task_id,a.quantity::float8 FROM virtual_assignments a
       JOIN tasks t ON t.id=a.task_id AND NOT t.is_deleted WHERE a.project_id=$1`,[project])
     const {rows:[{resource_revision:revision}]} = await db.query('SELECT resource_revision FROM projects WHERE id=$1',[project])
-    return {revision,resources:resources.rows,catalog:catalog.rows,assignments:assignments.rows}
+    const showCost = canSeeBudget(grant.project_right)
+    const safe=(rows:typeof resources.rows)=>showCost?rows:rows.filter(r=>r.kind!=='fixed').map(r=>({...r,rate:0}))
+    const shown=safe(resources.rows)
+    const visible=new Set(shown.map(r=>r.id))
+    return {revision,resources:shown,catalog:showCost?safe(catalog.rows):[],assignments:assignments.rows.filter(a=>visible.has(a.resource_id)),canManage:showCost && grant.project_access==='edit' && user.role!=='view'}
   })
 }
 
 export function POST(req: NextRequest) {
   return teamApi(req,async (db,user) => {
     const data=await body(req), project=id(data.project)
-    await projectScope(db,user,project,true)
+    const grant=await projectScope(db,user,project,true)
+    if(!canSeeBudget(grant.project_right))throw new InputError('只有项目管理员能修改资源与成本',403)
     const version = await db.query('UPDATE projects SET resource_revision=resource_revision+1 WHERE id=$1 AND resource_revision=$2 RETURNING resource_revision',[project,Number.isSafeInteger(data.revision)?data.revision:-1])
     if (!version.rowCount) throw new InputError('资源已更新，请刷新后重试',409)
     if (data.action==='remove') {

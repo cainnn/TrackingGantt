@@ -1,3 +1,4 @@
+import { publicProject } from '@/lib/server/scopedProject'
 import { projectGranularity, invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
 
-  const access = projectAccessSql(auth.value)
+  const access = projectAccessSql(auth.value,1,'scoped')
   if(req.nextUrl.searchParams.get('fields')==='menu'){
     const menu=await pool.query(`SELECT p.id,p.name,p.health_status FROM projects p WHERE ${access.sql} ORDER BY p.name,p.id`,access.values)
     return NextResponse.json(success(menu.rows))
@@ -26,6 +27,14 @@ export async function GET(req: NextRequest) {
   const projects = await Promise.all(
     projectsResult.rows.map(async (p: any) => {
       const hourly = projectGranularity(p.time_granularity) === 'hour'
+      if (p.project_right==='limited') {
+        const {rows}=await pool.query(`SELECT t.id,t.parent_id,t.duration,t.percent_done,t.start_date,t.end_date,t.is_milestone
+          FROM tasks t JOIN project_workspace w ON t.project_id=w.project_id WHERE t.project_id=$1 AND NOT t.is_deleted AND
+          (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$2::text))`,[p.id,auth.value.userId])
+        const progress=computeProjectProgressPercent(rows,progressDate(p.status_date,hourly),p.progress_mode,p.project_settings)
+        const ends=rows.map(t=>t.end_date).filter(Boolean).sort()
+        return {...publicProject(p,auth.value),progress,estimated_end_date:ends.at(-1)?.slice(0,10)??null}
+      }
       // Custom calendars use the same civil-time work calculation as the chart.
       const progressResult = p.project_settings ? await pool.query(
         `SELECT id, parent_id, duration, percent_done, start_date, end_date, is_milestone
@@ -81,7 +90,7 @@ export async function GET(req: NextRequest) {
         : null
 
       return {
-        ...p,
+        ...publicProject(p,auth.value),
         progress,
         estimated_end_date,
       }
