@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react'
 import {useRouter} from 'next/navigation'
 import {useAppDispatch} from '@/store/hooks'
 import {setCredentials} from '@/store/slices/authSlice'
+import { PROJECT_RIGHTS,isProjectRight } from '@/lib/projectRights'
 import {setProjects} from '@/store/slices/projectSlice'
 
 async function requestInvite(action:string,token:string,credentials?:{username:string;password:string}) {
@@ -12,7 +13,7 @@ async function requestInvite(action:string,token:string,credentials?:{username:s
   return result.value
 }
 export default function InvitePage(){
-  const [invite,setInvite]=useState<{team:string;project:string|null;projectId:string|null;email:string;existing:boolean}|null>(null)
+  const [invite,setInvite]=useState<{team:string;project:string|null;projectId:string|null;email:string;existing:boolean;projectRight:string;accountRole:string;conversion?:string}|null>(null)
   const [error,setError]=useState(''),[busy,setBusy]=useState(false)
   const router=useRouter(),dispatch=useAppDispatch()
   const [token,setToken]=useState('')
@@ -35,6 +36,11 @@ export default function InvitePage(){
         dispatch(setProjects([]));dispatch(setCredentials(result));router.replace(invite.projectId?'/projects/'+invite.projectId:'/dashboard?view=mine')
       }catch(err){setError((err as Error).message)}finally{setBusy(false)}
     }}><p>{invite.email}{invite.project&&' · '+invite.project}</p>
+    {invite.project?<div className="invite-scope"><strong>{isProjectRight(invite.projectRight)?PROJECT_RIGHTS[invite.projectRight].label:invite.projectRight==='edit'?'可编辑':'只读'}</strong>
+      {isProjectRight(invite.projectRight)&&<p>{PROJECT_RIGHTS[invite.projectRight].help}</p>}
+      {invite.conversion&&<p>接受后将接手本项目中「{invite.conversion}」的任务和工时。</p>}
+      {invite.existing&&<p>如果你已加入该项目，会保留现有权限。</p>}</div>
+      :<p>工作区{invite.accountRole==='manager'?'管理员':'成员'}邀请。项目权限由管理员另行分配。</p>}
     {!invite.existing&&<label>用户名<input name="username" autoComplete="username" required maxLength={50}/></label>}
     <label>{invite.existing?'账号密码':'设置密码'}<input name="password" type="password" required autoComplete={invite.existing?'current-password':'new-password'}/></label>
     <button disabled={busy}>{invite.existing?'登录并接受邀请':'注册并接受邀请'}</button></form>}</section></main>

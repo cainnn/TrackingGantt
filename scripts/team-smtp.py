@@ -22,7 +22,11 @@ def main():
             message["From"] = data["sender"]
             message["To"] = data["recipient"]
             message["Subject"] = "邀请加入 " + data["team"]
-            message.set_content("你收到了加入「" + data["team"] + "」的邀请。请在 7 天内打开链接注册或登录。\n\n" + data["url"])
+            scope = ("项目「" + data["project"] + "」 · " + data["right"]
+                     if data.get("project") else "加入工作区后，项目访问权限由管理员另行分配。")
+            message.set_content("你收到了加入「" + data["team"] + "」的邀请。\n" + scope +
+                                "\n\n请使用受邀邮箱打开链接，注册或用已有账号的密码接受邀请。链接自生成起 7 天内有效。"
+                                "\n\n" + data["url"] + "\n\n如果你不认识邀请方，请忽略此邮件，不要转发链接。")
             smtp.send_message(message)
 
 if __name__ == "__main__":

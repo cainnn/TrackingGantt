@@ -32,6 +32,11 @@ export function projectBudget(tasks: Task[], meta: Record<string, TaskMeta>, set
   const costs: Record<string, number> = {}, labor: Record<string, number> = {}
   const manual = settings?.autoBudget === false
   if (manual) for (const id of byId.keys()) costs[id] = meta[id]?.budgetCents ?? 0
+  // A conversion replaces the labor assignment, so count its carried cost once.
+  if (!manual) for (const id of byId.keys()) {
+    const carried=meta[id]?.people?.reduce((sum,p)=>sum+(p.convertedCostCents??0),0)
+    if (carried) costs[id]=carried
+  }
   for (const a of allocations) {
     if (!a.task_id || !byId.has(a.task_id)) continue
     const { quantity, cents } = resourceBudget(a, a.quantity, byId.get(a.task_id), settings)

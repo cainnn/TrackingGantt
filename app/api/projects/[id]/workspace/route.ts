@@ -7,7 +7,7 @@ import { validReportedPercent } from '@/lib/projectProgress'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
-import { acceptsStage, withStage, isProjectHealth, validateTaskMeta, validateResources, reportedPercent, BOARD_STAGES } from '@/lib/projectWorkspace'
+import { acceptsStage, withStage, isProjectHealth, validateTaskMeta, validateResources, reportedPercent, BOARD_STAGES, type PersonAllocation } from '@/lib/projectWorkspace'
 import { addLifecycleBatch } from '@/lib/taskLifecycle'
 import { lockAndCheckPlan, PlanSaveConflict } from '@/lib/server/planRevision'
 import { isHourlyProject } from '@/lib/projectPrecision'
@@ -30,7 +30,10 @@ export async function GET(req: NextRequest, { params }: Params) {
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
     const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).filter(m=>project.project_right!=='limited'||m.id===auth.value.userId).map(m=>({id:m.id,username:m.username,role:m.super?'administrator':m.access==='view'?'view':'admin'}))
     const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project,auth.value.userId)
-    if (auth.value.shareProjectId) for (const entry of Object.values(taskMeta)) delete entry.budgetCents
+    if (auth.value.shareProjectId) for (const entry of Object.values(taskMeta)) {
+      delete entry.budgetCents
+      entry.people?.forEach(p=>{delete p.convertedCostCents})
+    }
     return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: project.project_right==='limited'?[]:state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
 }
@@ -138,7 +141,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         return NextResponse.json(failure('请选择已保存的叶子任务和本项目成员',409),{status:409})
       }
       if(body.virtual!==undefined) await saveTaskResources(client,id,body.taskId,body.resourceRevision,body.virtual)
-      current.task_meta[body.taskId]={...current.task_meta[body.taskId],people:body.people.map((p:{userId:string;hours:number})=>({userId:p.userId,username:allowed.get(p.userId),hours:p.hours}))}
+      const previous:PersonAllocation[]=current.task_meta[body.taskId]?.people??[]
+      const people=body.people.map((p:{userId:string;hours:number})=>{
+        const cost=previous.find(v=>v.userId===p.userId)?.convertedCostCents
+        return {userId:p.userId,username:allowed.get(p.userId),hours:p.hours,...(cost!==undefined && {convertedCostCents:cost})}
+      })
+      current.task_meta[body.taskId]={...current.task_meta[body.taskId],people}
     }
     if (body.action === 'health') await client.query('UPDATE projects SET health_status=$2 WHERE id=$1', [id, body.health])
     const updated = (await client.query(`UPDATE project_workspace SET revision=revision+1, task_meta=$2::jsonb, resources=$3::jsonb, updated_at=NOW() WHERE project_id=$1 RETURNING *`, [id, JSON.stringify(current.task_meta), JSON.stringify(resources ?? current.resources)])).rows[0]
