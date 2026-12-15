@@ -81,10 +81,13 @@ async function main() {
   await page.click('[aria-label="缩小时间轴"]'); await chartWidth(28)
   await page.focus(slider); await page.keyboard.press('End'); await chartWidth(1440)
   assert.equal(await page.$eval(slider,e=>e.getAttribute('aria-valuetext')), '小时')
-  await page.keyboard.press('Home'); await chartWidth(3)
+  await page.keyboard.press('Home'); await chartWidth(0.25)
   assert.equal(await page.$eval('[aria-label="缩小时间轴"]', e=>e.disabled), true)
-  for(let i=0;i<3;i++) await page.keyboard.press('ArrowRight')
-  await chartWidth(28)
+  for(const width of [1,3,7,14,28]) {
+    await page.keyboard.press('ArrowRight')
+    await chartWidth(width)
+  }
+  assert.equal(await page.$eval(slider,e=>e.getAttribute('aria-valuetext')), '天')
 
   for(const [width,height] of [[1560,1020],[960,540],[390,750]]) {
     await page.setViewport({width,height})

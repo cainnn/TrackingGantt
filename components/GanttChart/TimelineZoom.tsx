@@ -37,9 +37,9 @@ export default function TimelineZoom({ width, onChange }: { width: number; onCha
         </span>
         <input type="range" aria-label="时间轴缩放" aria-valuetext={current.unit}
           aria-description={`${units}。方向键微调，Page Up、Page Down 切换主刻度。`}
-          title={`${units}。点击刻度或拖动切换，使用两侧按钮微调。`}
+          title={`${units}。点按或拖动吸附到最近的刻度，使用两侧按钮微调。`}
           min={0} max={max} step="any" value={current.position} onKeyDown={handleKey}
-          onChange={event => onChange(timelineWidthAt(event.currentTarget.valueAsNumber))} />
+          onChange={event => onChange(timelineWidthAt(Math.round(event.currentTarget.valueAsNumber)))} />
       </span>
       <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={width >= MAX_TIMELINE_WIDTH}
         onClick={() => onChange(stepTimeline(width, 1))}><WorkspaceIcon name="plus" size={14} /></button>
