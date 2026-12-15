@@ -75,7 +75,9 @@ export default function VirtualResources({project,tasks,readOnly:locked,onResour
         <label>任务<select required value={task} onChange={e=>{setTask(e.target.value);const existing=allocations.find(a=>a.task_id===e.target.value);setQuantity(String(existing?.quantity??(active.kind==='fixed'?active.rate:1)))}}>
           <option value="">选择任务</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label>{active.kind==='fixed'?'固定金额':'分配量'}（{quantityUnit[active.kind]}）<input required type="number" min="0" max="100000000" step=".01" disabled={automatic} value={automatic?effective:quantity} onChange={e=>setQuantity(e.target.value)} /></label><button disabled={!task||busy}>保存分配</button></form>}
-      {allocations.map(a=>{const t=tasks.find(t=>t.id===a.task_id);const qty=resourceQuantity(active,a.quantity,t,settings);return t&&<div className="resource-allocation" key={a.task_id}><strong>{t.name}</strong><span>{qty} {quantityUnit[active.kind]}{automatic?'（按工期计算）':''}{data?.showCost&&' · '+resourceCost(active.kind,active.rate,qty)+' 元'}</span>
+      {!automatic&&allocations.some(a=>a.task_id===task&&a.dailyHours)&&
+        <p className="view-note">此任务已按天分配。更改总量会恢复自动分摊，调整各天工时请前往工作负载中的「设置人员工时」。</p>}
+      {allocations.map(a=>{const t=tasks.find(t=>t.id===a.task_id);const qty=resourceQuantity(active,a.quantity,t,settings);return t&&<div className="resource-allocation" key={a.task_id}><strong>{t.name}</strong><span>{qty} {quantityUnit[active.kind]}{automatic?'（按工期计算）':a.dailyHours?'（按天分配）':''}{data?.showCost&&' · '+resourceCost(active.kind,active.rate,qty)+' 元'}</span>
         {!readOnly&&<button disabled={busy} onClick={()=>save({action:'unassign',resource:active.id,task:a.task_id})}>取消分配</button>}</div>})}
       {!allocations.length&&<p>尚未分配任务</p>}</section>}
   </div>

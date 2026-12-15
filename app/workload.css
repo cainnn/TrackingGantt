@@ -250,3 +250,39 @@
 
 .open-global-load {display:inline-block;color:#175abc;margin-left:10px;font-weight:500}
 .open-global-load:hover {text-decoration:underline}
+.allocation-picker fieldset,.allocation-picker .view-heading strong {min-width:0;overflow-wrap:anywhere}
+.allocation-picker .view-heading button {flex:none}
+.allocation-picker .daily-allocation {
+  font-size:12px;margin:-4px 0 9px;color:#466384;border-bottom:1px solid #edf1f6;padding-bottom:8px
+}
+.daily-allocation :is(.daily-tools,header) {display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap}
+.daily-allocation button {padding:4px 0;color:#1a5cc3;font-weight:500}
+.daily-allocation button:enabled:hover {text-decoration:underline}
+.daily-allocation button:disabled {color:#8798b0;cursor:default}
+.daily-allocation output {margin-left:auto;font-weight:600;color:#1a4a83}
+.daily-editor {border:1px solid #d8e4f3;border-radius:9px;background:#f6f9ff;margin-top:4px;padding:10px}
+.daily-editor header {margin-bottom:8px}
+.daily-editor header b {margin-right:auto;font-weight:600}
+.daily-fields {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;font-variant-numeric:tabular-nums}
+.daily-fields label {display:grid;gap:4px;text-align:center;font-size:12px;min-width:0}
+.daily-fields small {display:block;font-size:10px}
+.daily-fields input[type=number] {width:100%;min-width:0;min-height:32px;text-align:center;border-radius:5px;background:white;border:1px solid #c5d6e9;padding:3px 1px;color:#193e6a;font-size:13px}
+.daily-fields input::-webkit-inner-spin-button {appearance:none}
+.daily-fields input:focus-visible {outline:2px solid #377ce1;outline-offset:1px}
+.daily-fields label.is-off {color:#7b8796}
+.daily-fields .is-excess,.daily-allocation p[role=alert] {color:#af2d48}
+.daily-fields .is-excess input {border-color:#de8291;background:#fff5f5;color:#b02242}
+.daily-editor p {margin-top:9px;line-height:1.55;font-size:11px}
+@media(max-width:540px) {
+  .allocation-picker {padding:12px}
+  .allocation-picker .allocation-person {flex-wrap:wrap;gap:5px 9px}
+  .allocation-picker .allocation-person label:first-child {flex:1 0 100%}
+  .allocation-picker .allocation-person label input[type=number] {width:65px}
+  .allocation-picker .view-note {padding:8px 0}
+  .allocation-picker .view-heading {align-items:center;margin-bottom:8px}
+  .daily-fields {grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .daily-fields input[type=number] {min-height:36px;font-size:16px}
+  .daily-allocation button {padding:6px 0}
+  .project-multi-view .workload-view .view-heading {flex-wrap:wrap}
+  .open-global-load {margin:4px 4px 4px 0}
+}
