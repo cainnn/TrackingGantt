@@ -4,7 +4,8 @@ const {randomUUID}=require('node:crypto')
 const {Pool}=require('pg')
 const base=process.env.WORKSPACE_TEST_URL||'http://127.0.0.1:3161'
 const config={host:process.env.DB_HOST||'127.0.0.1',port:Number(process.env.DB_PORT||55441),database:process.env.DB_NAME||'gantt_workspace_test',user:process.env.DB_USER||'workspace_test'}
-if(!config.database.endsWith('_test') || !['localhost','127.0.0.1'].includes(config.host)||!['localhost','127.0.0.1'].includes(new URL(base).hostname))throw Error('Dedicated local test environment required')
+const localSocket=config.host.startsWith('/') && require('node:fs').statSync(require('node:path').join(config.host,'.s.PGSQL.'+config.port)).isSocket()
+if(!config.database.endsWith('_test') || !(localSocket||['localhost','127.0.0.1'].includes(config.host))||!['localhost','127.0.0.1'].includes(new URL(base).hostname))throw Error('Dedicated local test environment required')
 const db=new Pool(config), users=[],teams=[]
 let count=0
 async function call(token,path,body,status=200,method=body?'POST':'GET'){

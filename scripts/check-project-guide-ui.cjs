@@ -13,7 +13,11 @@ async function checkGanttRows(page) {
     // Wait for the workspace ResizeObserver to move compact controls.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const layout = await page.evaluate((menu, tools) => {
-      const rect = selector => document.querySelector(selector).getBoundingClientRect()
+      const rect = selector => {
+        const node=document.querySelector(selector)
+        if(!node)throw new Error('Missing '+selector+' at '+innerWidth+'px, progress controls '+document.querySelector('[data-toolbar-row=progress]')?.innerText)
+        return node.getBoundingClientRect()
+      }
       const tabs = rect(menu)
       const fullscreen = rect(menu + ' [data-action="toggle-fullscreen"]')
       const commands = rect(tools)
@@ -79,6 +83,7 @@ module.exports = async function checkProjectGuide(browser, url) {
     await page.setViewport({width: 1500, height: 900})
     await page.goto(url)
     await page.waitForSelector('[data-gantt-grid] [data-task-row]')
+    await page.waitForSelector('.project-view-bar [data-toolbar-row=progress] input[type=text]',{visible:true})
     await checkGanttRows(page)
     await page.click('.project-guide-entry button')
     assert.match(await page.$eval('.project-guide', el => el.textContent), /视频 2:13.*分步教程 7 步/)

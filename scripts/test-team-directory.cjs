@@ -200,7 +200,9 @@ async function run(){
     await page.$eval('[role=dialog][aria-label="编辑任务"]',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='取消').click())
     await page.click('button[aria-label="级联排序"]')
     await page.$eval('[role=menu][aria-label="级联排序"]',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.includes('按开始时间')).click())
-    assert.equal(await page.$eval('.timeline-zoom',el=>el.nextElementSibling.textContent),'显示全部')
+    // The reference toolbar places Fit immediately before the graduated slider.
+    assert.deepEqual(await page.$eval('.timeline-zoom',el=>[el.previousElementSibling?.textContent,
+      el.previousElementSibling?.getAttribute('aria-label'),el.querySelectorAll('[data-time-mark]').length]),['显示全部','显示全部',6])
     for(let i=0;i<8;i++){const plus=await page.$('[aria-label="放大时间轴"]');if(await plus.evaluate(e=>e.disabled))break;await plus.click()}
     await page.waitForFunction(()=>document.querySelector('.timeline-scale')?.textContent==='小时')
     const bar='[data-task-bar="'+task+'"]'
