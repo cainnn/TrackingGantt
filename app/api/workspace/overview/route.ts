@@ -39,6 +39,10 @@ export function GET(req:NextRequest) {
       FROM workspace_entries e LEFT JOIN tasks t ON t.id=e.task_id LEFT JOIN users u ON u.id=e.user_id
       WHERE e.kind='time' AND e.project_id=ANY($1::uuid[]) AND ($2 OR e.user_id=$3)
       ORDER BY e.entry_date DESC,e.created_at DESC,e.id`,[full,user.role==='administrator',user.userId])).rows:[]
-    return {projects,tasks,allocations,time,logs}
+    const notices=mode==='mine'?(await db.query(`SELECT n.project_id,n.task_id,t.name,p.name AS project_name,n.assigned_at
+      FROM task_assignment_notices n JOIN projects p ON p.id=n.project_id JOIN tasks t ON t.id=n.task_id AND t.project_id=p.id
+      WHERE n.project_id=ANY($1::uuid[]) AND n.user_id=$2 AND n.read_at IS NULL AND NOT t.is_deleted
+      ORDER BY n.assigned_at DESC,t.name LIMIT 100`,[ids,user.userId])).rows:[]
+    return {projects,tasks,allocations,time,logs,notices}
   })
 }

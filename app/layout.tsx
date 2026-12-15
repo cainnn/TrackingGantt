@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import './globals.css'
 import './workspace.css'
+import './membership.css'
 import './projects.css'
 import './project-actions.css'
 import { Toaster } from 'sonner'

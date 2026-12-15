@@ -35,9 +35,10 @@ export default function WorkspaceShell({ children, section, username, administra
     navigate(target)
   })
   const [unread,setUnread]=useState(false)
+  const [assignments,setAssignments]=useState(0)
   useEffect(()=>{
     let current=true
-    const check=()=>{teamRequest<{unread:boolean}>('/api/workspace/discussions?badge=1').then(v=>current&&setUnread(v.unread)).catch(()=>{})}
+    const check=()=>{teamRequest<{unread:boolean;assignments?:number}>('/api/workspace/discussions?badge=1').then(v=>{if(current){setUnread(v.unread);setAssignments(v.assignments??0)}}).catch(()=>{})}
     check();const timer=setInterval(check,30000);window.addEventListener('discussion-read',check)
     return()=>{current=false;clearInterval(timer);window.removeEventListener('discussion-read',check)}
   },[teamName,username,section])
@@ -81,7 +82,7 @@ export default function WorkspaceShell({ children, section, username, administra
         {(Object.entries(TEAM_SECTIONS) as [TeamSection,string][]).map(([key,title])=><Link key={key} className={key==='message'?'workspace-nav-divider':undefined} href={'/dashboard?view='+key}
           aria-current={section===key?'page':undefined} title={title} onClick={onSectionChange?e=>{e.preventDefault();onSectionChange(key)}:onLeave}>
           <WorkspaceIcon name={key} />
-          <span className="sidebar-label">{title}</span>{key==='message'&&unread&&<i className="unread-dot" aria-label="有未读评论"/>}</Link>)}
+          <span className="sidebar-label">{title}</span>{key==='mine'&&assignments>0&&<span className="assignment-count" aria-label={assignments+' 条新任务分配'}>{assignments>99?'99+':assignments}</span>}{key==='message'&&unread&&<i className="unread-dot" aria-label="有未读评论"/>}</Link>)}
         {administrator && <Link href="/dashboard?view=users" aria-current={section === 'users' ? 'page' : undefined} onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('users')}:onLeave} title="超级管理中心"><WorkspaceIcon name="admin" /><span className="sidebar-label">超级管理中心</span></Link>}
       </nav>
       <div className="workspace-sidebar-footer">

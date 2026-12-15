@@ -1,0 +1,24 @@
+.assignment-count {
+  margin-inline-start:auto; border-radius:20px; min-width:20px; padding:1px 6px;
+  font-size:12px; text-align:center; color:white; background:var(--workspace-accent,#205fda);
+}
+.assignment-updates {
+  margin:0 0 16px; background:white; overflow:hidden; border:1px solid var(--workspace-border,#d7e2ee);
+  border-radius:12px; box-shadow:var(--workspace-shadow); font-size:14px;
+}
+.assignment-updates>header,.assignment-updates>div>div {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 16px;
+}
+.assignment-updates>header { background:#eff5ff; color:#173d71; flex-wrap:wrap }
+.assignment-updates>div { max-height:240px; overflow:auto }
+.assignment-updates>div>div+div { border-top:1px solid #ecf1f7 }
+.assignment-updates button,.assignment-updates a { color:#1a59b9; overflow-wrap:anywhere; text-align:left }
+.assignment-updates button { flex:none; font-size:13px; padding:5px 0 }
+.assignment-updates small { margin-left:6px; color:#55708b }
+.assignment-updates button:hover,.assignment-updates a:hover { text-decoration:underline }
+.invite-scope,.mail-state { line-height:1.65; font-size:13px; color:#475f7b; overflow-wrap:anywhere }
+.invite-scope { padding:12px; border:1px solid #dce9fc; background:#f3f8ff; border-radius:8px }
+.invite-scope strong { color:#164f9d }
+.invite-scope p+p { margin-top:6px }
+.invite-page .team-panel form,.invite-page .team-panel form label,.invite-page .team-panel form input { min-width:0; width:100% }
+.invite-page .team-panel { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }

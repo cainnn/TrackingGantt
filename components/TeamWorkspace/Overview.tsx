@@ -4,7 +4,7 @@ import TaskRegister from './TaskRegister'
 import Reports,{type TimeRecord} from './Reports'
 import Link from 'next/link'
 import type {Project,Task} from '@/types'
-import {teamRequest} from '@/lib/client/teamRequest'
+import {teamRequest,postTeam} from '@/lib/client/teamRequest'
 import type {VirtualAllocation} from '@/lib/teamWorkspace'
 import { projectBudget } from '@/lib/projectBudget'
 import type {Resource,TaskMeta} from '@/lib/projectWorkspace'
@@ -13,6 +13,7 @@ import {progressBasis,progressDate,computeProjectProgressPercent} from '@/lib/pr
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 import WorkloadView from '../ProjectViews/WorkloadView'
 interface OverviewData {
+  notices?:{project_id:string;task_id:string;project_name:string;name:string;assigned_at:string}[]
   projects:(Project&{resources:Resource[]|null;task_meta:Record<string,TaskMeta>|null})[]
   logs:TimeRecord[];tasks:Task[];allocations:VirtualAllocation[];time:{project_id:string;minutes:number}[]
 }
@@ -24,12 +25,27 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
     teamRequest<OverviewData>('/api/workspace/overview?'+new URLSearchParams({view:view==='mine'&&scope==='all'?'choices':view,project:filter}))
       .then(d=>current&&setData(d)).catch(e=>current&&setError(e.message));return()=>{current=false}
   },[view,filter,refresh,scope])
+  async function markRead(ids:string[]){
+    try{
+      await postTeam('/api/workspace/discussions',{action:'readAssignments',tasks:ids})
+      window.dispatchEvent(new Event('discussion-read'))
+      setRefresh(n=>n+1)
+    }catch(e){setError((e as Error).message)}
+  }
   const calendars=Object.fromEntries((data?.projects??[]).map(p=>[p.id,p.resources??[]]))
   const meta=Object.assign({},...(data?.projects??[]).map(p=>p.task_meta??{}))
   const taskUrl=(t:Task)=>'/projects/'+t.project_id+'?task='+t.id
   return <section className="team-overview"><div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     {view==='mine'&&<select aria-label="任务范围" value={scope} onChange={e=>setScope(e.target.value)}><option value="mine">分配给我</option><option value="all">全部可访问任务</option></select>}<button onClick={()=>setRefresh(n=>n+1)}>刷新</button></div>
     {error&&<p role="alert">{error}</p>}{!error&&!data&&<p>正在读取…</p>}
+    {view==='mine'&&!!data?.notices?.length&&<section className="assignment-updates" aria-label="新任务分配">
+      <header><strong>新分配给我的任务 · {data.notices.length}</strong>
+        <button onClick={()=>void markRead(data.notices!.map(n=>n.task_id))}>本页标为已读</button></header>
+      <div>{data.notices.map(n=><div key={n.task_id}>
+        <Link href={'/projects/'+n.project_id+'?task='+n.task_id}>{n.name} <small>{n.project_name}</small></Link>
+        <button aria-label={'标记已读 '+n.name} onClick={()=>void markRead([n.task_id])}>已读</button>
+      </div>)}</div>
+    </section>}
     {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope} tasks={data.tasks} projects={data.projects} meta={meta}/>}
     {data&&view==='reports'&&<Reports logs={data.logs} allocations={data.allocations} projects={data.projects} tasks={data.tasks}/>}
     {data&&view==='reports'&&<table className="workspace-table"><thead><tr><th>项目</th><th>进度依据</th><th>进度</th><th>任务数</th><th>已记录工时</th><th>项目预算</th></tr></thead><tbody>{data.projects.map(p=>{
