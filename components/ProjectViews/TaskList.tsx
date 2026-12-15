@@ -4,6 +4,7 @@ import { isHourlyProject } from '../../lib/projectPrecision'
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ProgressMode, Task, TaskCustomField } from '@/types'
 import { acceptsStage, boardStage, finishedStage, workspaceProgress, type BoardStage, type WorkspaceData } from '@/lib/projectWorkspace'
+import { canSeeBudget } from '@/lib/projectRights'
 import { parseBudgetCents } from '@/lib/projectBudget'
 import { DEFAULT_LIST_COLUMNS, LIST_COLUMNS, LIST_STAGES, canAddListField, groupListTasks, listAttributeColumns, listAssignees, listBudgetCents, type ListGroup, type ListSort } from '@/lib/projectTaskList'
 import { formatCustomValue, taskCustomFields } from '@/lib/taskCustomFields'
@@ -55,20 +56,21 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
   const [name,setName] = useState('')
   const [exportError,setExportError] = useState('')
   const [exporting,setExporting] = useState(false)
-  const showLiveBudget = !historical && !shared && layout.columns.includes('budget')
+  const budgetAllowed=canSeeBudget(project?.project_right)
+  const showLiveBudget = budgetAllowed && !historical && !shared && layout.columns.includes('budget')
   const settings = useAppSelector(s=>s.tasks.viewSnapshot ? s.tasks.viewSnapshot.projectSettings : s.project.currentProject?.project_settings)
   const manualBudget = showLiveBudget && settings?.autoBudget === false
   const budgetPending = manualBudget && history.baseline?.projectSettings?.autoBudget !== false
   const resource = useResourceDirectory(projectId,showLiveBudget && !manualBudget,workspace.revision)
   const budgets = useMemo(() => manualBudget ? new Map(tasks.map(t => [t.id, workspace.taskMeta[t.id]?.budgetCents ?? 0]))
-    : showLiveBudget && resource.data ? listBudgetCents(resource.data, tasks, settings) : null,
+    : showLiveBudget && resource.data ? listBudgetCents(resource.data, tasks, settings,workspace.taskMeta) : null,
     [resource.data, tasks, settings, workspace.taskMeta, manualBudget, showLiveBudget])
   const groups = useMemo(()=>groupListTasks(tasks,workspace.taskMeta,statusDate,layout.grouped?layout.group:null,layout.sort,layout.reverse,progressMode,settings),
     [settings, tasks,workspace.taskMeta,statusDate,progressMode,layout])
   const attributes = useMemo(()=>listAttributeColumns(allTasks,legacyFields),[allTasks,legacyFields])
   const taskNames = useMemo(()=>new Map(allTasks.map(t=>[t.id,t.name])),[allTasks])
   const attributeChoices = Array.from(attributes.byKey.values(),({key,label})=>({key,label}))
-  const available = [...LIST_COLUMNS,...attributeChoices.map(c=>({...c,group:'自定义字段'}))]
+  const available = [...LIST_COLUMNS.filter(c=>budgetAllowed||c.key!=='budget'),...attributeChoices.map(c=>({...c,group:'自定义字段'}))]
   const selectedKeys = attributes.resolve(layout.columns)
   const columns = selectedKeys.flatMap(key=>available.find(c=>c.key===key)??[])
   const active = selected.length===1 ? tasks.find(t=>t.id===selected[0]) : undefined

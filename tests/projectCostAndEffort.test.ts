@@ -64,3 +64,18 @@ test('a part-day shift and fixed estimate calculate the same amount of work acro
   assert.equal(shortage.hours,10)
   assert.ok(shortage.hours>shortage.capacity)
 })
+test('carried labor costs appear once in list and dashboard budgets, with no double-counted hours', () => {
+  const staff={ t:{ ...meta.t,people:[
+    {userId:'a',username:'甲',hours:4,convertedCostCents:15063},
+    {userId:'b',username:'乙',hours:2,convertedCostCents:5030},
+    {userId:'c',username:'丙',hours:8},
+  ] } }
+  const material=allocation('材料','material',2.35,3)
+  const directory={revision:2,catalog:[],resources:[material],assignments:[{resource_id:material.id,task_id:task.id,quantity:3}]}
+  const expected=15063+5030+705
+  const automatic=projectBudget([task],staff,base,[material])
+  assert.equal(automatic.costs.t,expected)
+  assert.equal(automatic.labor.t,undefined)
+  assert.equal(listBudgetCents(directory,[task],base,staff).get(task.id),expected)
+  assert.equal(projectBudget([task],staff,{...base,autoBudget:false},[material]).costs.t,4422)
+})

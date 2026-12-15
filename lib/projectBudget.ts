@@ -25,6 +25,10 @@ export function resourceBudget(resource: VirtualResource, amount: number, task?:
   return { quantity, cents: Math.round(100 * resourceCost(resource.kind, resource.rate, quantity)) }
 }
 
+export function convertedLaborCents(meta?:TaskMeta) {
+  return meta?.people?.reduce((sum,person)=>sum+(person.convertedCostCents??0),0)??0
+}
+
 /** Automatic costs are computed, never copied over the user's manual amounts. */
 export function projectBudget(tasks: Task[], meta: Record<string, TaskMeta>, settings: ProjectSettings | null | undefined,
   allocations: VirtualAllocation[]) {
@@ -34,7 +38,7 @@ export function projectBudget(tasks: Task[], meta: Record<string, TaskMeta>, set
   if (manual) for (const id of byId.keys()) costs[id] = meta[id]?.budgetCents ?? 0
   // A conversion replaces the labor assignment, so count its carried cost once.
   if (!manual) for (const id of byId.keys()) {
-    const carried=meta[id]?.people?.reduce((sum,p)=>sum+(p.convertedCostCents??0),0)
+    const carried=convertedLaborCents(meta[id])
     if (carried) costs[id]=carried
   }
   for (const a of allocations) {

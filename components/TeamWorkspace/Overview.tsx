@@ -6,6 +6,7 @@ import Link from 'next/link'
 import type {Project,Task} from '@/types'
 import {teamRequest,postTeam} from '@/lib/client/teamRequest'
 import type {VirtualAllocation} from '@/lib/teamWorkspace'
+import { canSeeBudget } from '@/lib/projectRights'
 import { projectBudget } from '@/lib/projectBudget'
 import type {Resource,TaskMeta} from '@/lib/projectWorkspace'
 import { isHourlyProject } from '@/lib/projectPrecision'
@@ -52,7 +53,7 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
       const tasks=data.tasks.filter(t=>t.project_id===p.id)
       const {costs}=projectBudget(tasks,p.task_meta??{},p.project_settings,data.allocations.filter(a=>a.project_id===p.id))
       const cost=Object.values(costs).reduce((sum,cents)=>sum+cents,0)/100
-      return <tr key={p.id}><td><Link href={'/projects/'+p.id}>{p.name}</Link></td><td>{progressBasis(p)}</td><td>{computeProjectProgressPercent(tasks,progressDate(p.status_date,isHourlyProject(p.time_granularity)),p.progress_mode,p.project_settings)}%</td><td>{tasks.length}</td><td>{+((data.time.find(t=>t.project_id===p.id)?.minutes??0)/60).toFixed(2)} 小时</td><td>{cost.toFixed(2)} 元</td></tr>})}</tbody></table>}
+      return <tr key={p.id}><td><Link href={'/projects/'+p.id}>{p.name}</Link></td><td>{progressBasis(p)}</td><td>{computeProjectProgressPercent(tasks,progressDate(p.status_date,isHourlyProject(p.time_granularity)),p.progress_mode,p.project_settings)}%</td><td>{tasks.length}</td><td>{+((data.time.find(t=>t.project_id===p.id)?.minutes??0)/60).toFixed(2)} 小时</td><td>{canSeeBudget(p.project_right)?cost.toFixed(2)+' 元':'—'}</td></tr>})}</tbody></table>}
     {data&&view==='load'&&<WorkloadView projectSettings={Object.fromEntries(data.projects.map(p=>[p.id,p.project_settings]))} tasks={data.tasks} allocations={data.allocations} calendars={calendars} meta={meta} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=data.tasks.find(t=>t.id===id);if(t)window.location.assign(taskUrl(t))}}/>}
   </section>
 }

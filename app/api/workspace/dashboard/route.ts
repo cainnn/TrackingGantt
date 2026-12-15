@@ -21,7 +21,7 @@ export function GET(req:NextRequest) {
     const allTime=user.role==='administrator'
     const logged=await db.query<{task_id:string|null;minutes:number}>(`SELECT task_id,SUM(minutes)::float8 AS minutes FROM workspace_entries
       WHERE kind='time' AND project_id=$1 AND ($2::date IS NULL OR entry_date<=$2) AND ($3 OR user_id=$4) GROUP BY task_id`,[project,date,allTime,user.userId])
-    return {allTime,costs:showCost?costs:{},labor,allocations:showCost?allocations:[],minutes:Object.fromEntries(logged.rows.filter(r=>r.task_id).map(r=>[r.task_id,r.minutes])),
+    return {allTime,showCost,costs:showCost?costs:{},labor,allocations:showCost?allocations:[],minutes:Object.fromEntries(logged.rows.filter(r=>r.task_id).map(r=>[r.task_id,r.minutes])),
       projectMinutes:logged.rows.find(r=>r.task_id===null)?.minutes??0}
   })
 }

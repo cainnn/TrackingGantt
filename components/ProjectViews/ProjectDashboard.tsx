@@ -11,7 +11,7 @@ import {assignedNames,boardStage,workspaceProgress,type WorkspaceData} from '@/l
 import {LIST_STAGES,listAssignees} from '@/lib/projectTaskList'
 import {taskScheduleVariance} from '@/lib/planBaseline'
 
-type Metrics = {allocations?:import('@/lib/teamWorkspace').VirtualAllocation[];allTime:boolean;costs:Record<string,number>;labor:Record<string,number>;minutes:Record<string,number>;projectMinutes:number}
+type Metrics = {showCost:boolean;allocations?:import('@/lib/teamWorkspace').VirtualAllocation[];allTime:boolean;costs:Record<string,number>;labor:Record<string,number>;minutes:Record<string,number>;projectMinutes:number}
 export default function Dashboard({settings,meta,tasks,statusDate,progressMode,baseline,onTask,projectId,live,revision}:{
   settings?: import('@/lib/projectSettings').ProjectSettings | null
   meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null; progressMode:ProgressMode;baseline?:PlanBaseline|null;onTask:(id:string)=>void;projectId:string;live:boolean;revision:number
@@ -33,7 +33,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
   const groups:{stage:Map<string,Task[]>;owner:Map<string,Task[]>;progress:Map<string,Task[]>}={stage:new Map(),owner:new Map(),progress:new Map()}
   function add(map:Map<string,Task[]>,key:string,t:Task){const group=map.get(key);if(group)group.push(t);else map.set(key,[t])}
   const {workspace} = useScheduleOptions()
-  const totals = metrics?.allocations ? projectBudget(tasks, meta, settings, metrics.allocations) : metrics
+  const totals = metrics?.showCost&&metrics.allocations ? projectBudget(tasks, meta, settings, metrics.allocations) : metrics
   let budget=0,estimated=0,actual=0,unknown=0
   for(const t of tasks){
     const entry=meta[t.id],p=workspaceProgress(t,meta,statusDate,progressMode,settings)
@@ -81,7 +81,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
       </div>
     </div>
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>重新加载统计</button></p>}
-    {live&&<div className="overview-metrics metrics-resources"><div><span>{settings?.autoBudget === false ? '手动预算' : '资源预算'}</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>
+    {live&&<div className="overview-metrics metrics-resources">{metrics?.showCost&&<div><span>{settings?.autoBudget === false ? '手动预算' : '资源预算'}</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>}
       <div><span>已估算工时</span><strong>{metrics?hours(estimated):'—'}</strong>{metrics&&unknown>0&&<small>{unknown} 项任务待估算</small>}</div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}{date?'截至状态日期的任务工时':'已记录任务工时'}</span><strong>{metrics?hours(actual/60):'—'}</strong></div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}未关联任务的项目工时</span><strong>{metrics?hours(metrics.projectMinutes/60):'—'}</strong></div></div>}
