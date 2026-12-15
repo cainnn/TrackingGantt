@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { copyProjectLink, copyText } from '@/lib/client/projectLinks'
 import type { GanttExportSource } from '@/lib/ganttExport'
 import GanttExportDialog from './GanttExportDialog'
-import { TIMELINE_ZOOM, timelineScale } from '@/lib/workspaceFilters'
+import TimelineZoom from './TimelineZoom'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from 'react-redux'
@@ -144,8 +144,6 @@ const IcoPlus    = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="n
 const IcoPencil  = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M11 2l3 3-8 8H3v-3L11 2z"/></svg>
 const IcoUndo    = () => <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 2-3.5 3.5L5 9M2 5.5h8a4 4 0 0 1 0 8H7" /></svg>
 const IcoRedo    = () => <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><path d="m11 2 3.5 3.5L11 9m3-3.5H6a4 4 0 0 0 0 8h3" /></svg>
-const IcoZoomIn  = () => <WorkspaceIcon name="plus" size={14} />
-const IcoZoomOut = () => <svg viewBox="0 0 16 16" width="14" height="14" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"><path d="M3 8h10"/></svg>
 const IcoRefresh = () => <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 8a6 6 0 0 0-10-4.5M2 8a6 6 0 0 1 10 4.5" strokeLinecap="round"/><path d="M14 2v4h-4M2 14v-4h4" strokeLinecap="round" strokeLinejoin="round"/></svg>
 const IcoCollapseAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="m4 2 4 4 4-4M4 14l4-4 4 4"/></svg>
 const IcoExpandAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4-4 4 4M4 10l4 4 4-4"/></svg>
@@ -274,7 +272,6 @@ export default function GanttToolbar({
     return () => observer.disconnect()
   }, [secondaryView])
   const [editModalOpen, setEditModalOpen] = useState(false)
-  const zoomIndex = TIMELINE_ZOOM.findIndex(width => width >= colW)
   // ── 变更检测（纯本地，不依赖 API）──────────────────────────────────
   // 基线：首次加载任务时捕获快照，作为"上次入库状态"。所有编辑只改 Redux，
   // "保存版本"时与基线 diff 出增删改，批量落库后基线重置为当前状态。
@@ -1392,21 +1389,7 @@ export default function GanttToolbar({
       <span>显示全部</span>
     </button>
   )
-  const timelineZoom = (
-    <div className="timeline-zoom" role="group" aria-label="时间轴缩放控件">
-      <button type="button" aria-label="缩小时间轴" title="缩小时间轴" disabled={colW <= TIMELINE_ZOOM[0]}
-        onClick={() => onZoomChange([...TIMELINE_ZOOM].reverse().find(width => width < colW) ?? TIMELINE_ZOOM[0])}><IcoZoomOut /></button>
-      <span className="timeline-slider">
-        <span className="timeline-stops" aria-hidden="true">{TIMELINE_ZOOM.map(width => <i key={width} />)}</span>
-        <input type="range" aria-label="时间轴缩放" min={0} max={TIMELINE_ZOOM.length - 1} step={1}
-          value={zoomIndex < 0 ? TIMELINE_ZOOM.length - 1 : zoomIndex} aria-valuetext={timelineScale(colW)}
-          onChange={e => onZoomChange(TIMELINE_ZOOM[Number(e.target.value)])} />
-      </span>
-      <button type="button" aria-label="放大时间轴" title="放大时间轴" disabled={colW >= TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1]}
-        onClick={() => onZoomChange(TIMELINE_ZOOM.find(width => width > colW) ?? TIMELINE_ZOOM[TIMELINE_ZOOM.length - 1])}><IcoZoomIn /></button>
-      <span className="timeline-scale">{timelineScale(colW)}</span>
-    </div>
-  )
+  const timelineZoom = <TimelineZoom width={colW} onChange={onZoomChange} />
   const aiButton = onToggleAI && (
     <LabelIc
       icon={

@@ -679,9 +679,16 @@ export default function GanttChart({
     return () => ro.disconnect()
   }, [])
 
+  // One CSS pixel spans four days at the yearly scale. Keep the fractional
+  // scroll target across zooms, but release it when the user scrolls.
+  const preciseLeft = useRef<{ actual: number; target: number } | null>(null)
   const syncTimelineScrollLeft = useCallback((sl: number) => {
     scrollHLock.current = true
-    if (rightRef.current) rightRef.current.scrollLeft = sl
+    if (rightRef.current) {
+      rightRef.current.scrollLeft = sl
+      const actual = rightRef.current.scrollLeft
+      preciseLeft.current = { actual, target: Math.abs(actual - sl) < 1 ? sl : actual }
+    }
     if (rightHeaderRef.current) rightHeaderRef.current.scrollLeft = sl
     measureViewport()
     requestAnimationFrame(() => { scrollHLock.current = false })
@@ -702,6 +709,7 @@ export default function GanttChart({
   const onRightBodyScroll = useCallback(() => {
     measureViewport()
     if (!rightRef.current || !leftRef.current) return
+    if (rightRef.current.scrollLeft !== preciseLeft.current?.actual) preciseLeft.current = null
     if (!scrollVLock.current) {
       scrollVLock.current = true
       leftRef.current.scrollTop = rightRef.current.scrollTop
@@ -719,6 +727,7 @@ export default function GanttChart({
     if (scrollHLock.current) return
     scrollHLock.current = true
     rightRef.current.scrollLeft = rightHeaderRef.current.scrollLeft
+    if (rightRef.current.scrollLeft !== preciseLeft.current?.actual) preciseLeft.current = null
     measureViewport()
     requestAnimationFrame(() => { scrollHLock.current = false })
   }, [measureViewport])
@@ -903,7 +912,7 @@ export default function GanttChart({
       syncTimelineScrollLeft(Math.max(0, dateToX(new Date(center)) - viewW / 2))
       return
     }
-    const oldCenter = (viewport.left + viewW / 2) / prev.colW
+    const oldCenter = ((preciseLeft.current?.target ?? viewport.left) + viewW / 2) / prev.colW
     const centerDay = (prev.axis?.offset(oldCenter) ?? oldCenter) + (prev.originDay - originDay)
     syncTimelineScrollLeft(Math.max(0, (axis?.column(centerDay) ?? centerDay) * colW - viewW / 2))
   }, [colW, axis, originDay, viewport.left, dateToX, syncTimelineScrollLeft])
@@ -3075,7 +3084,9 @@ export default function GanttChart({
   useEffect(() => {
     function centerTime() {
       const el = rightRef.current
-      const column = ((el?.scrollLeft ?? 0) + (el?.clientWidth ?? 0) / 2) / colW
+      const left = preciseLeft.current?.actual === el?.scrollLeft && preciseLeft.current
+        ? preciseLeft.current.target : el?.scrollLeft ?? 0
+      const column = (left + (el?.clientWidth ?? 0) / 2) / colW
       if (axis) return addDays(origin, axis.offset(column)).getTime()
       return isMinute ? origin.getTime() + column * 86400000 : addDays(origin, column).getTime()
     }
@@ -3902,11 +3913,13 @@ export default function GanttChart({
                 })}
                 {years.length > 0 && <line x1={0} y1={HDR_H1} x2="100%" y2={HDR_H1} stroke="#dae3ee" />}
                 {periods.map(({ x, end, year, label }) => {
-                  const start = Math.max(0, x), finish = Math.min(totalDays * colW, end)
+                  const start = Math.max(colW < 7 ? viewport.left : 0, x)
+                  const finish = Math.min(colW < 7 ? viewport.left + viewport.width : totalDays * colW, end)
                   const text = colW < 7 ? label : year + '年' + label
+                  const minLabelWidth = colW >= 7 ? 72 : unit === '月' ? 32 : 48
                   return <g key={x} data-period-label={text}>
-                    <line x1={x} y1={0} x2={x} y2={colW < 7 ? HDR_H : HDR_H1} stroke="#dae3ee" />
-                    {finish - start >= (colW < 7 ? 36 : 72) && <text x={(start+finish)/2}
+                    <line x1={x} y1={years.length ? HDR_H1 : 0} x2={x} y2={colW < 7 ? HDR_H : HDR_H1} stroke="#dae3ee" />
+                    {finish - start >= minLabelWidth && <text x={(start+finish)/2}
                       y={unit === '年' ? HDR_H/2 + 4 : years.length ? HDR_H-6 : HDR_H1-8}
                       fontSize={12} textAnchor="middle" fill="#374151" fontWeight={years.length ? 400 : 600}>
                       {text}

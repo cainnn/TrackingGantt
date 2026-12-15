@@ -85,24 +85,38 @@
 .gantt-tool-row > button[aria-label=AI] { color:#53677a; }
 .gantt-tool-row .timeline-zoom { padding:0; gap:2px; }
 .gantt-tool-row .timeline-zoom button { width:20px; height:28px; padding:0; border:0; color:#656e75; }
-.timeline-slider { display:flex; align-items:center; position:relative; min-width:0; width:106px; }
+.timeline-slider {
+  --knob:12px; --mark:6px; --track:#aeb2b5; --active:#9da3a7; --surface:white;
+  display:flex; align-items:center; position:relative; min-width:0; width:106px;
+}
+/* The thumb travels between half-knob insets, including at both endpoints. */
 .timeline-stops {
-  display:flex; align-items:center; justify-content:space-between; position:absolute; left:3px; right:3px; height:2px;
-  background:#b6babc; pointer-events:none;
+  position:absolute; inset-inline:calc(var(--knob) / 2); height:2px;
+  background:var(--track); pointer-events:none;
 }
-.timeline-stops i { flex:none; width:6px; height:6px; border-radius:50%; background:white; border:1px solid #a4aaae; }
+.timeline-stops i {
+  position:absolute; top:50%; transform:translate(-50%, -50%);
+  width:var(--mark); height:var(--mark); border-radius:50%;
+  background:var(--surface); border:1px solid var(--track);
+}
 .gantt-tool-row .timeline-zoom input[type=range] {
-  appearance:none; position:relative; width:100%; min-width:0; height:26px; margin:0; padding:0;
-  border:0; background:transparent; cursor:pointer; accent-color:var(--workspace-accent);
+  appearance:none; position:relative; width:100%; min-width:0; height:30px; margin:0; padding:0;
+  border:0; background:transparent; cursor:pointer; touch-action:pan-y;
 }
+.timeline-slider input::-webkit-slider-runnable-track { background:transparent; height:var(--knob); }
+.timeline-slider input::-moz-range-track { background:transparent; }
+.timeline-slider input::-moz-range-progress { background:transparent; }
 .timeline-slider input::-webkit-slider-thumb {
-  appearance:none; width:12px; height:12px; border-radius:50%; background:#979ea2; box-shadow:0 0 0 1px white;
+  appearance:none; width:var(--knob); height:var(--knob); border-radius:50%;
+  background:var(--active); box-shadow:0 0 0 1.5px var(--surface);
 }
-.timeline-slider input::-moz-range-thumb { width:12px; height:12px; border:0; border-radius:50%; background:#979ea2; box-shadow:0 0 0 1px white; }
-.timeline-slider input:is(:hover,:focus-visible)::-webkit-slider-thumb { background:var(--workspace-accent); }
-.timeline-slider input:is(:hover,:focus-visible)::-moz-range-thumb { background:var(--workspace-accent); }
+.timeline-slider input::-moz-range-thumb {
+  width:var(--knob); height:var(--knob); border:0; border-radius:50%;
+  background:var(--active); box-shadow:0 0 0 1.5px var(--surface);
+}
+.timeline-slider:is(:hover,:focus-within) { --active:var(--workspace-accent); }
 .timeline-slider input:focus-visible { outline:2px solid var(--workspace-accent); outline-offset:1px; }
-.gantt-tool-row .timeline-scale { font-size:12px; min-width:2em; color:#5c656c; }
+.gantt-tool-row .timeline-scale { flex:none; font-size:12px; width:2em; color:#5c656c; }
 .gantt-tool-row > div > [role=menu] { max-height:calc(100dvh - 150px); overflow-y:auto; }
 
 @container gantt-tools (max-width: 1210px) {
@@ -117,7 +131,7 @@
 @container gantt-tools (max-width: 960px) {
   .gantt-tool-row > .chart-field-button span,.gantt-tool-row > .chart-export-button span,.gantt-tool-row > .workspace-filter > button > span { display:none; }
   .gantt-tool-row > .workspace-filter b { position:absolute; top:0; right:0; }
-  .timeline-slider { width:62px; }
+  .timeline-slider { width:62px; --knob:10px; --mark:5px; }
 }
 @container gantt-tools (max-width: 830px) {
   .gantt-tool-row { padding-inline:4px; gap:0; }
@@ -132,22 +146,27 @@
 @container gantt-tools (max-width: 390px) {
   .gantt-tool-row > .toolbar-divider { display:none; }
   .gantt-tool-row > button { width:28px; }
-  .gantt-tool-row .timeline-zoom { flex-shrink:1; min-width:0; gap:1px; }
+  .gantt-tool-row .timeline-zoom { flex-shrink:1; min-width:0; gap:1px; margin-inline-end:3px; }
   .gantt-tool-row .timeline-zoom button { flex-shrink:0; }
-  .gantt-tool-row .timeline-scale { min-width:1.5em; }
   .gantt-tool-row .timeline-slider { width:clamp(52px,calc(100cqi - 292px),98px); }
   .gantt-tool-row > div > button[aria-label="显示设置"] { gap:2px; }
 }
-@container gantt-tools (max-width: 350px) {
+@container gantt-tools (max-width: 365px) {
+  .gantt-tool-row { padding-inline:2px; }
   .gantt-tool-row > button.w-8,.gantt-tool-row > .gantt-critical-toggle { width:24px; }
   .gantt-tool-row .timeline-zoom button { width:18px; }
-  .timeline-stops i { width:4px; height:4px; }
-  .timeline-stops i:nth-child(even):not(:last-child) { display:none; }
-  .timeline-stops { left:4px; right:4px; }
+  .gantt-tool-row .chart-more-tools { width:24px; padding-inline:0; }
+  .timeline-slider { --knob:8px; --mark:4px; }
+}
+@container gantt-tools (max-width: 340px) {
+  .gantt-tool-row .gantt-view-trigger > svg { display:none; }
+  .gantt-tool-row .timeline-zoom { gap:0; }
 }
 @media (forced-colors:active) {
-  .timeline-stops { display:none; }
-  .gantt-tool-row .timeline-zoom input[type=range] { appearance:auto; }
+  .timeline-slider, .timeline-slider:is(:hover,:focus-within) {
+    forced-color-adjust:none; --track:CanvasText; --surface:Canvas; --active:Highlight;
+  }
+  .timeline-slider input:focus-visible { outline-color:Highlight; }
 }
 
 /* Popovers stay inside the workspace. Nested choices expand inside the scroll area. */
