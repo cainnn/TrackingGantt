@@ -385,7 +385,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .gantt-schedule[data-gantt-gesture] .group-add-row { pointer-events:none; }
 .gantt-task-grid { width:var(--grid-width); --number-width:var(--outline-width); }
 .gantt-task-grid [data-grid-part=sequence] { width:var(--number-width); }
-.task-outline-number { margin-left:4px; font-size:12px; font-weight:400; color:#25282a; }
+.task-outline-number {
+  flex:1; min-width:0; height:100%; margin-left:4px; text-align:left;
+  font-size:12px; font-weight:400; color:#25282a; cursor:pointer;
+}
+.gantt-grid-head button[data-grid-part=sequence]:enabled { cursor:pointer; }
+.gantt-task-grid :is(.task-outline-number,button[data-grid-part=sequence])[aria-pressed=true] { color:#165dc6; }
+.gantt-task-grid :is(.task-outline-number,button[data-grid-part=sequence]):focus-visible { outline:2px solid #2563eb; outline-offset:-2px; }
 .task-outline-number[data-summary] { font-weight:650; }
 @media (hover:hover) and (pointer:fine) {
   [data-task-row]:not(:hover,:focus-within) [data-task-drag-handle] svg { visibility:hidden; }
@@ -393,7 +399,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .group-add-row {
   position:absolute; inset-inline:0; display:flex; align-items:center; overflow:clip;
   background:white; border-bottom:1px solid #e8edf4; font-size:12px; color:#1262d4;
-  --child-offset:calc(var(--number-width) + 60px + var(--child-level) * var(--task-indent,16px));
+  --child-offset:calc(var(--number-width) + 28px + var(--child-level) * var(--task-indent,16px));
   --group-gutter:clamp(5px,var(--child-offset),100cqw - 182px);
 }
 .group-add-actions, .group-add-form {
@@ -432,10 +438,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 /* Fit the default task column on phones without replacing a saved custom width. */
 @media (max-width:540px) {
   .gantt-task-grid[data-fit-grid] { width:calc(100% + var(--extra-fields)); --task-indent:10px; --number-width:min(92px,calc(var(--outline-width) - 16px)); }
-  [data-fit-grid] .group-add-row { --child-offset:calc(var(--number-width) + 33px + var(--child-level) * var(--task-indent)); }
+  [data-fit-grid] .group-add-row { --child-offset:calc(var(--number-width) + 8px + var(--child-level) * var(--task-indent)); }
   [data-fit-grid] .task-outline-number { margin-left:1px; font-size:11px; }
   [data-fit-grid] [data-task-drag-handle] { width:12px; }
-  [data-fit-grid] [data-grid-part=selection] { flex-basis:25px; }
   [data-fit-grid] [data-grid-part=name] { flex:1 1 0; }
   [data-fit-grid] .task-branch-toggle { margin-inline:0 4px; }
   [data-fit-grid] .task-leaf-spacer { width:4px; margin:0; }
@@ -448,7 +453,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .gantt-schedule [data-gantt-grid] [data-col=name] { color:#243851; }
 .gantt-schedule [data-task-row] { border-color:#e8edf4; }
 .gantt-schedule [data-group-row]:not([data-trace-task],[aria-selected=true]) { background:#f5f8fc; }
-.gantt-schedule [data-task-row]:is(:hover,[aria-selected=true]):not([data-trace-task]) { background:#ebf4ff; }
+@media (hover:hover) {
+  .gantt-grid-head button[data-grid-part=sequence]:enabled:hover { color:#165dc6; }
+  .gantt-schedule [data-task-row]:hover:not([data-trace-task],[aria-selected=true]) { background:#f2f3f4; }
+}
+.gantt-schedule [data-task-row][aria-selected=true]:not([data-trace-task]) { background:#ebf4ff; }
 .gantt-schedule [data-task-row][aria-selected=true] { box-shadow:inset 3px 0 var(--workspace-accent); }
 .gantt-schedule [data-task-drag-handle] svg { fill:#b1bfd1; }
 .gantt-schedule [data-task-row]:hover [data-task-drag-handle] svg { fill:#647b98; }
@@ -473,8 +482,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .task-row-shortcuts button { padding:2px; border-radius:3px; color:#647078; }
 .task-row-shortcuts button:hover { background:#dfeaf4; color:#165da5; }
 .task-row-shortcuts svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linejoin:round; }
-.project-shell [data-task-row] input[type=checkbox]:not(:checked) { opacity:0; }
-.project-shell [data-task-row]:hover input[type=checkbox],.project-shell [data-task-row]:focus-within input[type=checkbox] { opacity:1; }
 
 /* List view */
 .project-multi-view.list-surface { background:#fff; display:flex; flex-direction:column; }

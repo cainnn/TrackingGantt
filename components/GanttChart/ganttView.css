@@ -70,7 +70,7 @@
 .gantt-schedule[data-fade] [data-completed] [data-task-cell]:not([data-col=name],:focus-within,:has(input,textarea,select)) {
   filter:grayscale(1);
 }
-.gantt-schedule[data-strike] [data-completed] :is([data-col=name],[data-grid-part=sequence]) > span.truncate,
+.gantt-schedule[data-strike] [data-completed] :is([data-col=name],[data-grid-part=sequence]) > .truncate,
 .gantt-schedule[data-strike] [data-completed] [data-col=assigned] button,
 .gantt-schedule[data-strike] [data-completed] [data-col=wbs] {
   text-decoration-line:line-through; text-decoration-thickness:1px;

@@ -86,8 +86,11 @@ function useRowSize(mode: GanttViewOptions['mode']) {
 
 // ─── Left-panel columns ────────────────────────────────────────────────────
 const COL_NUM    =  52
-const COL_CHECK  =  32
-const COL_NAME   = 280
+// Saved views exclude the former selection column. Keep their units stable
+// on both load and save, including manually resized task names.
+export const DEFAULT_TASK_NAME_WIDTH = 280
+const FORMER_SELECTION_WIDTH = 32
+const COL_NAME = DEFAULT_TASK_NAME_WIDTH + FORMER_SELECTION_WIDTH
 const COL_PCT    =  48
 const COL_DUR    =  88
 const COL_START  =  88
@@ -144,9 +147,8 @@ export const INDICATOR_META: { key: keyof IndicatorsConfig; label: string }[] = 
   { key: 'constraintDate', label: '限制日期' },
 ]
 export function taskGridWidth(columns: readonly string[]) {
-  return COL_NUM + COL_CHECK + COL_NAME + OPTIONAL_COL_META.reduce((width, col) => width + (columns.includes(col.key) ? col.width : 0), 0)
+  return COL_NUM + COL_NAME + OPTIONAL_COL_META.reduce((width, col) => width + (columns.includes(col.key) ? col.width : 0), 0)
 }
-export const DEFAULT_TASK_NAME_WIDTH = COL_NAME
 const INIT_LEFT_W = taskGridWidth(DEFAULT_VISIBLE_COLS)
 
 // ─── Date helpers ──────────────────────────────────────────────────────────
@@ -1261,20 +1263,30 @@ export default function GanttChart({
     pendingFocusTask.current = null
   }, [focusSignal, rowIdx, tasks, dateToX, syncTimelineScrollLeft, ROW_H])
 
+  const gridRowIds = useMemo(() => displayRows.map(row => row.task.id), [displayRows])
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
+  const allRowsSelected = gridRowIds.length > 0 && selectedSet.size >= gridRowIds.length && gridRowIds.every(id => selectedSet.has(id))
   const selectionAnchor = useRef<string | null>(null)
-  const selectTask = useCallback((taskId: string, e: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }, checkbox = false) => {
-    const order = displayRows.map(r => r.task.id)
+  const toggleVisibleRows = () => {
+    selectionAnchor.current = null
+    setSelectedDep(null)
+    setSelectedCell(null)
+    setCellRangeEnd(null)
+    dispatch(setSelectedIds(allRowsSelected ? [] : gridRowIds))
+  }
+  const selectTask = useCallback((taskId: string, e: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }, toggle = false) => {
+    const order = gridRowIds
     const anchor = selectionAnchor.current ?? selectedIds[0] ?? taskId
     if (e.shiftKey && order.includes(anchor)) {
       const a = order.indexOf(anchor), b = order.indexOf(taskId)
       const range = order.slice(Math.min(a, b), Math.max(a, b) + 1)
       dispatch(setSelectedIds(e.ctrlKey || e.metaKey ? [...new Set([...selectedIds, ...range])] : range))
     } else {
-      dispatch(setSelectedIds(checkbox || e.ctrlKey || e.metaKey
+      dispatch(setSelectedIds(toggle || e.ctrlKey || e.metaKey
         ? (selectedIds.includes(taskId) ? selectedIds.filter(id => id !== taskId) : [...selectedIds, taskId]) : [taskId]))
       selectionAnchor.current = taskId
     }
-  }, [displayRows, selectedIds, dispatch])
+  }, [gridRowIds, selectedIds, dispatch])
 
   const startStatusDateDrag = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return
@@ -1299,7 +1311,7 @@ export default function GanttChart({
   const barDragJustEndedRef = useRef(false)
   const handleBarClick = useCallback((e: React.MouseEvent, taskId: string) => {
     e.stopPropagation()
-    // 拖动完成后的 click 不改变多选；普通单击与左侧勾选共用选中状态。
+    // 拖动完成后的 click 不改变多选；普通单击与左侧任务行共用选中状态。
     if (barDragJustEndedRef.current) {
       barDragJustEndedRef.current = false
       return
@@ -1693,7 +1705,7 @@ export default function GanttChart({
 
       if (splitterDrag) {
         const delta = Math.round((e.clientX - splitterDrag.startX) / scale)
-        const newW = Math.max(COL_NUM + COL_CHECK + nameW, Math.min(900, splitterDrag.startW + delta))
+        const newW = Math.max(COL_NUM + nameW, Math.min(900, splitterDrag.startW + delta))
         setPanelW(newW)
         if (panelCollapsed) setPanelCollapsed(false)
       }
@@ -1701,7 +1713,7 @@ export default function GanttChart({
       if (nameDrag) {
         const delta = Math.round((e.clientX - nameDrag.startX) / scale)
         // The splitter sits outside the task panel. Its width is already excluded.
-        const maxNameW = (panelCollapsed ? 0 : panelW) - COL_NUM - COL_CHECK
+        const maxNameW = (panelCollapsed ? 0 : panelW) - COL_NUM
         setNameW(Math.max(MIN_NAME_W + numberW - COL_NUM, Math.min(maxNameW, nameDrag.startW + delta)))
       }
 
@@ -2605,7 +2617,7 @@ export default function GanttChart({
   const actionWidth = 38
   // Share the original fixed-column space so existing layouts keep their splitter position.
   const nameColW = autoFitColWidths ? autoFitColWidths.name + actionWidth : Math.max(MIN_NAME_W, nameW - (numberW - COL_NUM))
-  const leftNaturalW = numberW + COL_CHECK + nameColW + RIGHT_COLS_TOTAL
+  const leftNaturalW = numberW + nameColW + RIGHT_COLS_TOTAL
   const leftInnerW = Math.max(leftNaturalW, effectivePanelW)
   // Map visible column keys to their computed widths
   const visibleColWidths = useMemo(() => {
@@ -2792,7 +2804,6 @@ export default function GanttChart({
   }
 
   const gridColumns = useMemo(() => ['name', ...visibleCols] as (OptionalCol | 'name')[], [visibleCols])
-  const gridRowIds = useMemo(() => displayRows.map(row => row.task.id), [displayRows])
   useEffect(() => {
     if (!exportRowsRef) return
     exportRowsRef.current = gridRowIds
@@ -2877,7 +2888,7 @@ export default function GanttChart({
     } catch (err) { setGridNotice(''); setGridError(err instanceof Error ? err.message : String(err)) }
   }
   const handleGridKey = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('[data-group-add]')) return
+    if ((e.target as HTMLElement).closest('[data-group-add],.task-outline-number')) return
     if (!selectedCell || e.nativeEvent.isComposing) return
     const editing = !!(editId || cellEdit || activeEditor)
     if (drag || connect || statusDateDrag || depDrag || rowDrag) return
@@ -3060,7 +3071,7 @@ export default function GanttChart({
     }
     onCaptureReady?.(() => ({
       expanded, filters: Object.fromEntries(Object.entries(colFilters).map(([key, values]) => [key, [...values!]])),
-      sortCol, sortDir, widths: colWidthOverrides, nameWidth: nameW, panelWidth: panelW,
+      sortCol, sortDir, widths: colWidthOverrides, nameWidth: nameW - FORMER_SELECTION_WIDTH, panelWidth: panelW,
       panelCollapsed, rightCollapsed,
       centerTime: centerTime(),
       scrollTop: leftRef.current?.scrollTop ?? 0,
@@ -3079,7 +3090,7 @@ export default function GanttChart({
     setSortCol(validKeys.has(view.sortCol as OptionalCol) ? view.sortCol as OptionalCol : null)
     setSortDir(view.sortDir)
     setColWidthOverrides(Object.fromEntries(Object.entries(view.widths).filter(([k]) => validKeys.has(k as OptionalCol))))
-    setNameW(Math.max(MIN_NAME_W, view.nameWidth))
+    setNameW(Math.max(MIN_NAME_W, view.nameWidth + FORMER_SELECTION_WIDTH))
     setPanelW(Math.max(200, view.panelWidth))
     prevPanelW.current = Math.max(200, view.panelWidth)
     setPanelCollapsed(view.panelCollapsed); setRightCollapsed(view.rightCollapsed)
@@ -3179,7 +3190,7 @@ export default function GanttChart({
              const panel = event.currentTarget
              const offset = Math.max(0, panel.scrollLeft)
              panel.style.setProperty('--group-scroll-x', offset + 'px')
-             panel.toggleAttribute('data-group-context', offset > numberW + COL_CHECK)
+             panel.toggleAttribute('data-group-context', offset > numberW)
            }}
            style={{ width: rightCollapsed ? undefined : effectivePanelW,
                     maxWidth: rightCollapsed ? undefined : 'max(60%, calc(100% - 184px))',
@@ -3189,19 +3200,13 @@ export default function GanttChart({
         {/* Column headers */}
         <div className="gantt-grid-head flex-none flex items-end border-b font-semibold text-[12px]"
              style={{ height: HDR_H + MARKER_H }}>
-          {/* 任务编号 header */}
-          <div data-grid-part="sequence" title="按任务层级编号，折叠和筛选保留原编号"
-               className="h-full flex items-center justify-center border-r border-gray-200 flex-none text-gray-400">
+          <button type="button" data-grid-part="sequence" aria-pressed={allRowsSelected}
+                  disabled={!gridRowIds.length} onClick={toggleVisibleRows}
+                  aria-label="编号，选择所有显示的任务"
+                  title={allRowsSelected ? '点击清除任务选择' : '点击全选当前显示的任务，点单个编号可增减选择'}
+                  className="h-full flex items-center justify-center border-r border-gray-200 flex-none">
             编号
-          </div>
-          {/* Checkbox header */}
-          <div data-grid-part="selection" style={{ width: COL_CHECK }}
-               className="h-full flex items-center justify-center border-r border-gray-200 flex-none">
-            <input type="checkbox"
-                   className="w-3.5 h-3.5 accent-blue-500 cursor-pointer"
-                   checked={displayRows.length > 0 && displayRows.every(r => selectedIds.includes(r.task.id))}
-                   onChange={e => dispatch(setSelectedIds(e.target.checked ? displayRows.map(r => r.task.id) : []))} />
-          </div>
+          </button>
           <div data-grid-part="name" style={{ width: nameColW - actionWidth, paddingLeft: 4, minWidth: MIN_NAME_W - actionWidth, position: 'relative' }}
                className="h-full flex items-center border-r border-gray-200 flex-none">
             <span className="flex-1 text-center self-center max-sm:pl-6 max-sm:text-left">任务名称</span>
@@ -3251,7 +3256,7 @@ export default function GanttChart({
               adjacent={slots[index - 1]?.kind === 'add' || slots[index + 1]?.kind === 'add'}
               editor={groupEditor?.parentId === t.id ? groupEditor : null}
               onEdit={setGroupEditor} onCreate={createGroupChild} />
-            const sel = selectedIds.includes(t.id)
+            const sel = selectedSet.has(t.id)
             const isEditing = editId === t.id
             const isDraggingThis = rowDrag?.dragging && movingRowIds.has(t.id)
             const incomingDeps = dependencyIndex.incoming.get(t.id) ?? []
@@ -3327,19 +3332,18 @@ export default function GanttChart({
                         <circle cx="1.5" cy="8.5" r="1" /><circle cx="4.5" cy="8.5" r="1" />
                       </svg>
                     </div>
-                    <span className="task-outline-number tabular-nums truncate" data-summary={row.hasChildren || undefined}>
+                    <button type="button" className="task-outline-number tabular-nums truncate"
+                            data-summary={row.hasChildren || undefined} aria-pressed={sel}
+                            aria-label={`选择任务 ${wbsMap.get(t.id)} ${t.name}`}
+                            onClick={e => {
+                              e.stopPropagation()
+                              setSelectedDep(null)
+                              setSelectedCell(null)
+                              setCellRangeEnd(null)
+                              selectTask(t.id, e, true)
+                            }}>
                       {wbsMap.get(t.id)}
-                    </span>
-                  </div>
-
-                  {/* ── Checkbox cell ─────────────────────────────── */}
-                  <div data-grid-part="selection" style={{ width: COL_CHECK }}
-                       className="flex items-center justify-center border-r border-gray-100 h-full flex-none flex-shrink-0">
-                    <input type="checkbox"
-                           className="w-3.5 h-3.5 accent-blue-500 cursor-pointer"
-                           checked={sel}
-                           onChange={() => {}}
-                           onClick={e => { e.stopPropagation(); selectTask(t.id, e, true) }} />
+                    </button>
                   </div>
 
                   {/* ── Name cell ─────────────────────────────────── */}
@@ -4165,7 +4169,7 @@ export default function GanttChart({
 
           {/* Match the group, selected and hover bands in the task table. */}
           {viewportRows.map(({ row, index: i }) => {
-            const selected = selectedIds.includes(row.task.id)
+            const selected = selectedSet.has(row.task.id)
             const hover = hoveredBar === row.task.id
             return selected || row.hasChildren || hover
               ? <rect key={`sh${i}`} x={0} y={i*ROW_H} width="100%" height={ROW_H-1} pointerEvents="none"
