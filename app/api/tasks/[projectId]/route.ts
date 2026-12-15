@@ -136,7 +136,8 @@ export async function GET(req: NextRequest, { params }: Params) {
       `SELECT d.* FROM dependencies d
        JOIN tasks ft ON ft.id = d.from_task_id AND ft.is_deleted = false
        JOIN tasks tt ON tt.id = d.to_task_id   AND tt.is_deleted = false
-       WHERE d.project_id = $1`,
+       WHERE d.project_id = $1
+       ORDER BY d.created_at, d.id`,
       [projectId]
     ),
   ])

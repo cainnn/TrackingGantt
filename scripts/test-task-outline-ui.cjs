@@ -63,7 +63,9 @@ async function fixture() {
   const other = add('柳州',null,10,94,62)
   add('柳州设备联调',other,10,94,63)
   await api('/tasks/'+project,'POST',rows)
-  await api('/dependencies/'+project,'POST',{from_task_id:leaf,to_task_id:siblings[1],type:2,lag:0})
+  for(const id of siblings.slice(1,3)) {
+    await api('/dependencies/'+project,'POST',{from_task_id:leaf,to_task_id:id,type:2,lag:0})
+  }
   return {roots,region,city,first,next,leaf,siblings,other}
 }
 
@@ -252,7 +254,7 @@ async function checkColumns(f) {
   const grid='[data-gantt-grid]'
   const reference=selector=>page.$eval(selector+' span[title]',e=>[e.textContent,e.title])
   const readLink=()=>Promise.all([reference(pred),reference(succ)])
-  const initial=[['7.1.1.1','7.1.1.1'],['7.3','7.3']]
+  const initial=[['7.1.1.1','7.1.1.1'],['7.3,7.4','7.3,7.4']]
   await toggleColumns()
   await visible(pred)
   await visible(succ)
@@ -289,7 +291,7 @@ async function checkColumns(f) {
   await dragBefore(f.siblings[0],f.first)
   await frames()
   assert.equal(await number(from),'7.2.1.1')
-  assert.deepEqual(await readLink(),[['7.2.1.1','7.2.1.1'],['7.3','7.3']])
+  assert.deepEqual(await readLink(),[['7.2.1.1','7.2.1.1'],['7.3,7.4','7.3,7.4']])
   await page.click('button[title^="撤销"]')
   await frames()
   assert.deepEqual(await readLink(),initial)
@@ -357,6 +359,12 @@ async function main(){
   const f=await fixture()
   const state=()=>api('/tasks/'+project+'?save_state=1')
   const before=await state()
+  const saved=await api('/tasks/'+project)
+  for(const plan of [before,saved]) {
+    assert.deepEqual(plan.dependencies.map(d=>[d.from_task_id,d.to_task_id]),[
+      [f.leaf,f.siblings[1]],[f.leaf,f.siblings[2]],
+    ])
+  }
   browser=await puppeteer.launch({headless:true,protocolTimeout:20000})
   page=await browser.newPage()
   page.setDefaultTimeout(7000)

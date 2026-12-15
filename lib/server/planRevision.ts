@@ -15,7 +15,8 @@ export async function readPlanState(client: PoolClient, projectId: string): Prom
   // snapshot without queueing simultaneous query calls on that connection.
   const tasks = await client.query('SELECT * FROM tasks WHERE project_id = $1 AND is_deleted = false ORDER BY order_index', [projectId])
   const dependencies = await client.query(`SELECT d.* FROM dependencies d JOIN tasks f ON f.id = d.from_task_id AND f.is_deleted = false
-    JOIN tasks t ON t.id = d.to_task_id AND t.is_deleted = false WHERE d.project_id = $1`, [projectId])
+    JOIN tasks t ON t.id = d.to_task_id AND t.is_deleted = false WHERE d.project_id = $1
+    ORDER BY d.created_at, d.id`, [projectId])
   const project = await client.query('SELECT status_date, project_settings, progress_mode, planning_status, custom_fields, plan_baseline FROM projects WHERE id = $1', [projectId])
   const lines = await client.query('SELECT id, project_id, name, line_date, color, visible FROM project_lines WHERE project_id = $1 ORDER BY line_date', [projectId])
   const state: SaveBaseline = { tasks: tasks.rows, dependencies: dependencies.rows, lines: lines.rows,
