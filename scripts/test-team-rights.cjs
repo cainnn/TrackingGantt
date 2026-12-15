@@ -417,6 +417,13 @@ async function testUI({token,project,limited,advanced,commenter,editor,manager,o
   if(process.env.TEAM_TEST_SENDER)assert.equal(await admin.$eval('input[name=sender]',e=>e.value),process.env.TEAM_TEST_SENDER)
   assert.ok(await admin.$eval('.mail-state',e=>e.innerText.includes('待配置 SMTP')))
   await shot(admin,'mail')
+  for(const width of [1440,1100,768,390,320]){
+    await admin.setViewport({width,height:900,deviceScaleFactor:1})
+    await fits(admin,'.mail-editor,.mail-editor form,.mail-actions,.mail-editor label,.mail-editor button')
+    if(width>=390)assert.ok(await admin.$eval('input[name=sender]',e=>e.clientWidth>=e.scrollWidth-1),'sender field at '+width)
+    if(width===390)await shot(admin,'mail-phone')
+  }
+  await admin.setViewport({width:1440,height:900,deviceScaleFactor:1})
   await admin.goto(new URL(urlProject,url).href)
   await openRoster(admin)
   const allRoles=await admin.$$eval('.member-list select',nodes=>nodes.map(n=>n.value))

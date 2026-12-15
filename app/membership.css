@@ -78,7 +78,22 @@
 .member-form .project-right-field { margin-top:5px }
 .member-directory .team-editor input:not([type=checkbox]),.member-directory .team-editor textarea,
 .member-directory .team-editor select,.member-directory .team-editor label { min-width:0; max-width:100% }
+.member-directory .mail-editor { padding:16px }
+.mail-editor form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 18px }
+.mail-editor :is(h3,p) { grid-column:1 / -1 }
+.mail-editor .mail-site { grid-column:span 2 }
+.mail-editor input,.mail-editor select { width:100% }
+.mail-editor .mail-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+.mail-editor [role=status] { margin-top:12px }
+@container members (max-width:875px) {
+  .mail-editor form { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .mail-editor .mail-site,.mail-editor .mail-actions { grid-column:1 / -1 }
+}
+@container members (max-width:580px) {
+  .mail-editor form { grid-template-columns:minmax(0,1fr) }
+}
 .invite-links { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+.invite-links .invite-local-warning { color:#7c440c; border-left:3px solid #daa03b; padding:6px 10px; background:#fff9ec }
 .invite-links .directory-tools { align-items:flex-end }
 .invite-links label { display:grid; gap:4px; flex:1 1 220px; min-width:0; overflow-wrap:anywhere }
 .invite-links label input { width:100%; min-width:0 }

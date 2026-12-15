@@ -12,7 +12,7 @@ export default function TeamMailSettings({onSaved}:{onSaved:()=>void}){
       setMessage(action==='save'?'设置已保存':'SMTP 连接和登录成功')
     }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
   }
-  return <div className="team-editor">{settings!==undefined&&<form onSubmit={e=>{
+  return <div className="team-editor mail-editor">{settings!==undefined&&<form onSubmit={e=>{
     e.preventDefault();const form=e.currentTarget,d=new FormData(form);const text=(name:string)=>String(d.get(name)??'')
     void act('save',{sender:text('sender'),username:text('username')||text('sender'),host:text('host'),port:Number(d.get('port')),tls:text('tls'),public_url:text('public_url'),password:text('password')})
     form.querySelector<HTMLInputElement>('[name=password]')!.value=''
@@ -24,7 +24,10 @@ export default function TeamMailSettings({onSaved}:{onSaved:()=>void}){
     <label>SMTP 服务器<input name="host" required defaultValue={settings?.host} placeholder="smtp.example.com"/></label>
     <label>端口<input name="port" type="number" required min={1} max={65535} defaultValue={settings?.port??465}/></label>
     <label>连接方式<select name="tls" defaultValue={settings?.tls??'implicit'}><option value="implicit">TLS</option><option value="starttls">STARTTLS</option></select></label>
-    <label>邀请链接的网站地址（请填写收件人能访问的地址）<input name="public_url" type="url" required defaultValue={settings?.public_url??window.location.origin}/></label>
-    <button disabled={busy}>保存邮箱设置</button><button type="button" disabled={busy||!settings} onClick={()=>act('verify')}>测试已保存的连接</button>
+    <label className="mail-site">邀请链接的网站地址（请填写收件人能访问的地址）<input name="public_url" type="url" required defaultValue={settings?.public_url??window.location.origin}/></label>
+    <div className="mail-actions">
+      <button type="submit" disabled={busy}>保存邮箱设置</button>
+      <button type="button" disabled={busy||!settings} onClick={()=>act('verify')}>测试已保存的连接</button>
+    </div>
   </form>}{message&&<p role="status">{message}</p>}</div>
 }
