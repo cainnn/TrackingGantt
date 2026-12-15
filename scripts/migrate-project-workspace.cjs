@@ -9,7 +9,7 @@ const files=[
   'migrate-workspace-tenants.sql','migrate-workspace-with-project-templates.sql',
   ...preserve?[]:['migrate-workspace-unique-admin.sql'],
   'migrate-workspace-views.sql','migrate-team-directory.sql',
-  'migrate-status-versions.sql','migrate-project-rights.sql',
+  'migrate-status-versions.sql','migrate-project-rights.sql','migrate-team-workload.sql',
 ]
 
 // The SQL files also run standalone. Keep the outer transaction here so that
