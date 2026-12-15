@@ -136,22 +136,28 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       current.task_meta[body.taskId] = { ...entry, ...patch }
     }
     if(body.action==='people'){
-      const task=await client.query(`SELECT id,start_date,end_date,is_milestone FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted
+      const task=await client.query(`SELECT id,start_date,end_date,is_milestone,assignee FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted
         AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=$1 AND NOT c.is_deleted) FOR SHARE`,[body.taskId,id])
       const allowed=new Map((await projectMembers(client,id)).map(m=>[m.id,m.username]))
       if(!task.rowCount||body.people.some((p:{userId:string})=>!allowed.has(p.userId))){
         await client.query('ROLLBACK')
         return NextResponse.json(failure('请选择已保存的叶子任务和本项目成员',409),{status:409})
       }
+      if(body.keepLegacyName!==undefined && (!body.keepLegacyName||body.people.length||
+        current.task_meta[body.taskId]?.people||body.keepLegacyName!==task.rows[0].assignee?.trim())){
+        throw new InputError('任务责任人已变化，请先保存任务并重新打开分配面板',409)
+      }
       const automatic=project.project_settings?.workloadMode==='duration'
       if(body.virtual!==undefined) await saveTaskResources(client,id,task.rows[0],body.resourceRevision,body.virtual,automatic)
       const previous:PersonAllocation[]=current.task_meta[body.taskId]?.people??[]
       const people=body.people.map((p:{userId:string;hours:number;dailyHours?:unknown})=>{
-        const dailyHours=dailySplit(p.dailyHours,p.hours,task.rows[0],automatic)
-        const cost=previous.find(v=>v.userId===p.userId)?.convertedCostCents
+        const prior=previous.find(v=>v.userId===p.userId)
+        const dailyHours=automatic&&p.dailyHours==null&&prior?.hours===p.hours
+          ?prior.dailyHours:dailySplit(p.dailyHours,p.hours,task.rows[0],automatic)
+        const cost=prior?.convertedCostCents
         return {userId:p.userId,username:allowed.get(p.userId),hours:p.hours,...(dailyHours&&{dailyHours}),...(cost!==undefined && {convertedCostCents:cost})}
       })
-      current.task_meta[body.taskId]={...current.task_meta[body.taskId],people}
+      if(!body.keepLegacyName)current.task_meta[body.taskId]={...current.task_meta[body.taskId],people}
     }
     if (body.action === 'health') await client.query('UPDATE projects SET health_status=$2 WHERE id=$1', [id, body.health])
     const updated = (await client.query(`UPDATE project_workspace SET revision=revision+1, task_meta=$2::jsonb, resources=$3::jsonb, updated_at=NOW() WHERE project_id=$1 RETURNING *`, [id, JSON.stringify(current.task_meta), JSON.stringify(resources ?? current.resources)])).rows[0]

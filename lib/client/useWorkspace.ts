@@ -9,7 +9,7 @@ import { beginProgressUpdate, labelDraftStep, finishProgressUpdate, type Progres
 import { authFetch } from './authFetch'
 import type {DailyHours,LoadMember} from '../workloadCalendar'
 import { emptyWorkspace, type WorkspaceData, type ProjectHealth, type Resource, type TaskMeta } from '../projectWorkspace'
-export type WorkspacePatch = {action:'people';taskId:string;virtual?:{id:string;quantity:number;dailyHours?:DailyHours}[];resourceRevision?:number;people:{userId:string;hours:number;dailyHours?:DailyHours}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta; reportPercent?:number } | { action: 'resources'; resources: Resource[] }
+export type WorkspacePatch = {action:'people';taskId:string;keepLegacyName?:string;virtual?:{id:string;quantity:number;dailyHours?:DailyHours}[];resourceRevision?:number;people:{userId:string;hours:number;dailyHours?:DailyHours}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta; reportPercent?:number } | { action: 'resources'; resources: Resource[] }
 export function useWorkspace(projectId: string, enabled: boolean) {
   const store = useStore<RootState>()
   const [data, setData] = useState<WorkspaceData>(emptyWorkspace)

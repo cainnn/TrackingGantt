@@ -34,11 +34,15 @@ export async function saveTaskResources(db:PoolClient,project:string,task:Task,r
   await db.query(`INSERT INTO project_resources(project_id,resource_id,kind,rate,capacity)
     SELECT p.id,r.id,r.kind,r.rate,r.capacity FROM projects p JOIN team_resources r ON p.team_id=r.team_id
     WHERE p.id=$1 AND r.id=ANY($2::uuid[]) ON CONFLICT DO NOTHING`,[project,ids])
-  await db.query('DELETE FROM virtual_assignments WHERE project_id=$1 AND task_id=$2',[project,task.id])
+  await db.query('DELETE FROM virtual_assignments WHERE project_id=$1 AND task_id=$2 AND NOT (resource_id=ANY($3::uuid[]))',[project,task.id,ids])
   const added=await db.query(`INSERT INTO virtual_assignments(project_id,task_id,resource_id,quantity,daily_hours)
     SELECT x.project_id,$2,x.resource_id,v.qty,v.days
     FROM jsonb_to_recordset($3::jsonb) AS v(id uuid,qty numeric,days jsonb)
     JOIN project_resources x ON x.resource_id=v.id AND x.project_id=$1
-    WHERE v.days IS NULL OR x.kind='labor'`,[project,task.id,JSON.stringify(assignments)])
+    WHERE v.days IS NULL OR x.kind='labor'
+    ON CONFLICT(project_id,resource_id,task_id) DO UPDATE SET
+      quantity=excluded.quantity,
+      daily_hours=CASE WHEN $4 AND virtual_assignments.quantity=excluded.quantity
+        THEN virtual_assignments.daily_hours ELSE excluded.daily_hours END`,[project,task.id,JSON.stringify(assignments),automatic])
   if(added.rowCount!==ids.length) throw new InputError('请选择本项目可用的资源，只有人工资源可按天分配',409)
 }

@@ -21,12 +21,13 @@ type Pending={userId:string;hours:number;dailyHours?:DailyHours}
 const round=(hours:number)=>Math.round(hours*100)/100
 export default function PeopleAllocationPicker({target,meta,members,canAdd,project,busy,error,onSave,onReload,onClose}:{
   target:AllocationTarget;meta?:TaskMeta;members:Member[];canAdd:boolean;project:string;busy:boolean;error:string
-  onSave:(people:Pending[],virtual?:VirtualSelection[],revision?:number)=>Promise<boolean>;onReload:()=>void;onClose:()=>void
+  onSave:(people:Pending[],virtual?:VirtualSelection[],revision?:number,keepLegacyName?:string)=>Promise<boolean>;onReload:()=>void;onClose:()=>void
 }){
   const { settings, workspace } = useScheduleOptions()
   const automatic = settings?.workloadMode === 'duration'
-  const initial=members.find(m=>m.username===target.task.assignee)
-  const [selected,setSelected]=useState<Pending[]>(()=>meta?.people??(initial?[{userId:initial.id,hours:meta?.effortHours??0}]:[]))
+  const legacyName=!meta?.people?target.task.assignee?.trim():undefined
+  const [retainLegacy,setRetainLegacy]=useState(true)
+  const [selected,setSelected]=useState<Pending[]>(()=>meta?.people??[])
   const [search,setSearch]=useState(''),[extra,setExtra]=useState<ProjectCandidate[]|null>(null),[message,setMessage]=useState(''),[adding,setAdding]=useState(false)
   const directory=useResourceDirectory(project,true)
   const [virtualDraft,setVirtualDraft]=useState<VirtualSelection[]|null>(null)
@@ -52,7 +53,9 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     const people=selected.filter(p=>members.some(m=>m.id===p.userId))
       .map(({userId,hours,dailyHours})=>({userId,hours,dailyHours:manual(dailyHours)}))
     const edited=virtualDraft?.map(a=>({...a,dailyHours:manual(a.dailyHours)}))
-    if(await onSave(people,edited,directory.data?.revision))onClose()
+    const keep=retainLegacy&&!people.length?legacyName:undefined
+    if(keep&&!edited){onClose();return}
+    if(await onSave(people,edited,directory.data?.revision,keep))onClose()
   }
   async function loadExtra(){
     try{setExtra(await projectCandidates(project));setMessage('')}
@@ -82,13 +85,18 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
       {settings && <p className="view-note">{WORKLOAD_MODES[settings.workloadMode]} · {automatic ? '按工作时段与每日容量计算工时' :
         settings.workloadMode === 'estimate' ? '分配即时保存，排期变化加入计划草稿' : '可按总工时自动分摊，也可按天分配'}</p>}
       {added&&<p role="status" className="view-note">{added}</p>}
+      {legacyName&&<div className="allocation-legacy">
+        <label><input type="checkbox" aria-label="保留历史责任人" checked={retainLegacy&&!selected.length} disabled={!!selected.length}
+          onChange={e=>setRetainLegacy(e.target.checked)}/> 保留历史责任人「{legacyName}」</label>
+        <small>{selected.length?'保存后由所选成员接手。':'此姓名尚未关联账号。勾选下方成员才会分配给该账号。'}</small>
+      </div>}
       <p className="allocation-heading">团队成员 · 分配不会更改登录或项目权限</p>
       {members.filter(m=>m.username.toLowerCase().includes(search.toLowerCase())).map(m=>{
         const person=selected.find(p=>p.userId===m.id)
         const member=workspace?.resources.find(r=>r.name===m.username) ?? { name:m.username,...(m.calendar??standardAvailability) }
         const days=span && settings ? workdayCount(allocationCalendar(settings,member),span.start,span.end+1) : span?(workingDays(span.start,span.end,member.workdays)||span.end-span.start+1):0
         const hours=automatic ? round(capacityInSpan(target.task,settings,member)) : person?.hours ?? 0
-        return <Fragment key={m.id}><div className="allocation-person"><label><input type="checkbox" checked={!!person} onChange={e=>e.target.checked?setHours(m.id,automatic?Math.min(100000,hours):0):setSelected(prev=>prev.filter(p=>p.userId!==m.id))}/>
+        return <Fragment key={m.id}><div className="allocation-person"><label><input type="checkbox" checked={!!person} onChange={e=>e.target.checked?setHours(m.id,automatic?Math.min(100000,hours):legacyName&&!selected.length?meta?.effortHours??0:0):setSelected(prev=>prev.filter(p=>p.userId!==m.id))}/>
           <i>{m.username.slice(0,1).toUpperCase()}</i>{m.username}</label>
           <label><input aria-label={m.username+'每天工时'} disabled={!person||!days||automatic||!!person.dailyHours||settings?.workloadMode==='estimate'} type="number" min="0" max="24" step=".01" value={person?.dailyHours&&!automatic?'':days&&person?round(hours/days):0} placeholder={person?.dailyHours?'按天':undefined}
             onChange={e=>setHours(m.id,Number(e.target.value)*days)}/> 小时/天</label>
