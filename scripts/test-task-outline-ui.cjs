@@ -12,6 +12,8 @@ const row = id => '[data-task-row="' + id + '"]'
 const cell = id => '[data-task-cell="' + id + '"][data-col=name]'
 const toggle = id => '[data-task-toggle="' + id + '"]'
 const outline = id => row(id) + ' .task-outline-number'
+const numberHeader = '.gantt-grid-head button[data-grid-part=sequence]'
+const selectedNumbers = () => page.$$eval('[data-task-row][aria-selected=true] .task-outline-number',els=>els.map(e=>e.textContent))
 const number = id => page.$eval(outline(id),e=>e.textContent.trim())
 const desktop = {width:1480, height:968, deviceScaleFactor:2}
 let token, project, page, browser
@@ -102,7 +104,7 @@ async function checkGrid(f) {
     const hint='[data-group-add="'+id+'"] small'
     assert.equal(await page.$eval(hint,e=>e.title),path+' 配套采购申请')
   }
-  await page.click('.gantt-grid-head [data-grid-part=sequence]')
+  await page.click('.gantt-grid-head [data-grid-part=name]')
   await page.hover(row(roots[3])+' [data-grid-part=sequence]')
   assert.equal(await page.$eval(row(roots[3])+' [data-task-drag-handle] svg',e=>getComputedStyle(e).visibility),'visible')
   await checkWidths()
@@ -141,8 +143,15 @@ async function checkWidths() {
   const issues=await page.evaluate(()=>{
     const problems=[]
     const head=document.querySelector('.gantt-grid-head [data-grid-part=sequence]').getBoundingClientRect()
+    if(document.querySelector('[data-grid-part=selection],.gantt-grid-head input[type=checkbox],[data-task-row] input[type=checkbox]'))
+      problems.push('unexpected selection checkbox')
+    const name=document.querySelector('.gantt-grid-head [data-grid-part=name]').getBoundingClientRect()
+    if(Math.abs(head.right-name.left)>1) problems.push(['header gap',head.right,name.left])
     for(const e of document.querySelectorAll('.task-outline-number')) {
       const rect=e.parentElement.getBoundingClientRect(), text=e.getBoundingClientRect()
+      const next=e.parentElement.nextElementSibling
+      if(next.dataset.gridPart!=='name' || Math.abs(rect.right-next.getBoundingClientRect().left)>1)
+        problems.push(['row gap',e.textContent])
       if(e.scrollWidth>e.clientWidth+1 || text.right>rect.right+1 ||
         Math.abs(rect.left-head.left)>1 || Math.abs(rect.right-head.right)>1)
         problems.push([e.textContent,rect.width,e.scrollWidth,e.clientWidth])
@@ -150,6 +159,59 @@ async function checkWidths() {
     return problems
   })
   assert.deepEqual(issues,[])
+}
+
+async function checkSelection(f) {
+  const {leaf,siblings}=f
+  await page.click(outline(leaf))
+  await page.click(outline(siblings[1]))
+  await page.mouse.move(0,0)
+  await frames()
+  assert.deepEqual(await selectedNumbers(),['7.1.1.1','7.3'])
+  assert.equal(await page.$eval(outline(leaf),e=>e.getAttribute('aria-pressed')),'true')
+  await checkWidths()
+  await shot('07-selected')
+  await page.click(outline(leaf))
+  assert.deepEqual(await selectedNumbers(),['7.3'])
+  await page.hover(outline(leaf))
+  const rowStyle=id=>page.$eval(row(id),el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el.querySelector('.task-outline-number')).color])
+  const hovered=await rowStyle(leaf), selected=await rowStyle(siblings[1])
+  assert.notEqual(hovered[0],selected[0],'hover must differ from selection')
+  assert.notEqual(hovered[1],selected[1],'only selected numbers use the selection color')
+  await page.click(cell(siblings[0]))
+  assert.deepEqual(await selectedNumbers(),['7.2'])
+  await page.focus(outline(siblings[1]))
+  await page.keyboard.press('Enter')
+  await frames()
+  assert.deepEqual(await selectedNumbers(),['7.2','7.3'])
+  assert.equal(await page.$(cell(siblings[0])+' input'),null)
+  await page.click(cell(siblings[0]))
+  await page.keyboard.down('Shift')
+  await page.click(outline(siblings[2]))
+  await page.keyboard.up('Shift')
+  assert.deepEqual(await selectedNumbers(),['7.2','7.3','7.4'])
+  // macOS interprets Control-click as a context menu.
+  const modifier=process.platform==='darwin'?'Meta':'Control'
+  await page.keyboard.down(modifier)
+  await page.click(cell(siblings[1]))
+  await page.keyboard.up(modifier)
+  assert.deepEqual(await selectedNumbers(),['7.2','7.4'])
+  await page.focus(numberHeader)
+  await page.keyboard.press('Space')
+  await frames()
+  assert.equal(await page.$eval(numberHeader,e=>e.getAttribute('aria-pressed')),'true')
+  const visibleNumbers=await page.$$eval('.task-outline-number',els=>els.map(e=>e.textContent))
+  assert.equal(visibleNumbers.length,await page.$eval('[data-gantt-grid]',e=>Number(e.dataset.rowCount)))
+  assert.deepEqual(await selectedNumbers(),visibleNumbers)
+  await page.click(toggle(f.region))
+  await visible('[data-outline="6.1"]')
+  assert.deepEqual(await selectedNumbers(),visibleNumbers)
+  assert.equal(await page.$eval(numberHeader,e=>e.getAttribute('aria-pressed')),'false')
+  await page.click(toggle(f.region))
+  await gone('[data-outline="6.1"]')
+  await page.click(numberHeader)
+  assert.deepEqual(await selectedNumbers(),[])
+  console.log('PASS task numbers, single, multiple, Shift, Ctrl/Cmd, keyboard and select all with collapsed tasks')
 }
 
 async function checkReference(f) {
@@ -204,6 +266,10 @@ async function checkFilter(f) {
   assert.deepEqual(await page.$$eval('.task-outline-number',els=>els.map(e=>e.textContent)),['7','7.10'])
   await page.mouse.move(0,0)
   await shot('04-filtered')
+  await page.click(numberHeader)
+  assert.deepEqual(await selectedNumbers(),['7','7.10'])
+  await page.mouse.move(0,0)
+  await shot('09-filter-selected')
   await page.click('[aria-controls=workspace-filter-panel]')
   await visible(input)
   await page.$eval(input,e=>e.select())
@@ -211,6 +277,10 @@ async function checkFilter(f) {
   await page.click('[aria-label="关闭筛选器"]')
   await visible(row(f.leaf))
   assert.equal(await number(f.leaf),'7.1.1.1')
+  assert.deepEqual(await selectedNumbers(),['7','7.10'])
+  await page.click(outline(f.city))
+  await page.click(outline(f.siblings.at(-1)))
+  assert.deepEqual(await selectedNumbers(),[])
   console.log('PASS filtering to sibling 10, restoring full outline')
 }
 
@@ -234,10 +304,10 @@ async function checkReorder(f) {
   console.log('PASS reordering and undo, no renumbering outside the affected branch')
 }
 
-async function toggleColumns() {
+async function toggleColumns(labels=['前置','后继','开始时间']) {
   await page.click('.gantt-grid-head .task-column-add')
   await visible('.task-column-menu')
-  for(const label of ['前置','后继','开始时间']) {
+  for(const label of labels) {
     const option=await page.evaluateHandle(label=>[...document.querySelectorAll('.task-column-menu label')]
       .find(e=>e.textContent.trim()===label)?.querySelector('input'),label)
     assert.ok(option.asElement(),label)
@@ -261,7 +331,7 @@ async function checkColumns(f) {
   await frames()
   assert.deepEqual(await readLink(),initial)
   await page.mouse.move(0,0)
-  await page.click('.gantt-grid-head [data-grid-part=sequence]')
+  await page.click('.gantt-grid-head [data-grid-part=name]')
   const labelSizes=await page.$$eval('.gantt-grid-head [title^="点击排序"]',els=>els
     .filter(e=>['前置','后继'].includes(e.textContent)).map(e=>[e.textContent,e.scrollWidth<=e.clientWidth]))
   assert.deepEqual(labelSizes,[['前置',true],['后继',true]])
@@ -299,6 +369,25 @@ async function checkColumns(f) {
   await gone(pred)
   await gone(succ)
   console.log('PASS references and copy, temporary column sort, renumbering a whole subtree')
+}
+
+async function checkInactiveField(f) {
+  const field=row(f.roots[0])+' [data-col=inactive] input[type=checkbox]'
+  await toggleColumns(['无效'])
+  await visible(field)
+  await page.click(cell(f.roots[1]))
+  assert.deepEqual(await selectedNumbers(),['2'])
+  assert.equal(await page.$eval(field,el=>el.checked),false)
+  await page.click(field)
+  await frames()
+  assert.equal(await page.$eval(field,el=>el.checked),true)
+  assert.deepEqual(await selectedNumbers(),['2'])
+  await page.click('button[title^="撤销"]')
+  await frames()
+  assert.equal(await page.$eval(field,el=>el.checked),false)
+  await toggleColumns(['无效'])
+  await gone(field)
+  console.log('PASS optional inactive field remains editable independently of row selection')
 }
 
 async function checkDepth(f) {
@@ -342,9 +431,18 @@ async function checkPhones(f) {
     assert.equal(await number(f.leaf),'7.1.1.1')
     await checkWidths()
     if (width===390) {
-      await page.tap('.gantt-grid-head [data-grid-part=sequence]')
+      await page.tap('.gantt-grid-head [data-grid-part=name]')
       await shot('05-phone')
     }
+    await page.tap(outline(f.city))
+    await page.tap(outline(f.leaf))
+    await frames()
+    assert.deepEqual(await selectedNumbers(),['7','7.1.1.1'])
+    if(width===390) await shot('08-phone-selected')
+    await page.tap(outline(f.leaf))
+    await page.tap(outline(f.city))
+    await frames()
+    assert.deepEqual(await selectedNumbers(),[])
     await page.$eval('[data-gantt-grid]',e=>{e.scrollTop=e.scrollHeight})
     await visible(row(f.siblings.at(-1)))
     assert.equal(await number(f.siblings.at(-1)),'7.10')
@@ -379,11 +477,13 @@ async function main(){
   await page.setCookie({name:'token',value:token,url:base})
   await open()
   await checkGrid(f)
+  await checkSelection(f)
   await checkReference(f)
   await checkFilter(f)
   await checkReorder(f)
   await checkDepth(f)
   await checkColumns(f)
+  await checkInactiveField(f)
   await checkPhones(f)
   assert.deepEqual(writes,[])
   assert.deepEqual(errors,[])

@@ -105,7 +105,7 @@ async function fixture(minute, readOnly = false) {
     await edit('a', 'duration', String(minute ? 120 : 2));
     await expectText(cell('a', 'duration'), minute ? '2小时' : '2天');
   }
-  await click('[data-task-row="a"] input[type=checkbox]');
+  await click('[data-task-row="a"] button.task-outline-number');
   await button('任务基线'); await page.waitForSelector(panel);
   if (!readOnly) {
     assert.match(await page.$eval(panel, e => e.textContent), /尚未设定基线/);
@@ -163,7 +163,7 @@ async function fixture(minute, readOnly = false) {
   const origin = await page.$eval('[data-timeline-scroll]', e => e.dataset.origin);
   assert.ok(origin <= date(-90), `${origin} must contain baseline start ${date(-90)}`);
   await button('任务基线'); await click(`${row('b')} button`); await page.waitForSelector(panel, { hidden: true });
-  assert.equal(await page.$eval('[data-task-row="b"] input[type=checkbox]', e => e.checked), true);
+  assert.equal(await page.$eval('[data-task-row="b"]', e => e.getAttribute('aria-selected')), 'true');
   console.log(`PASS ${minute ? 'minute' : 'day'} ${readOnly ? 'read-only' : 'editor'}: source selection, dates/duration, immutable drafts, filters, missing/new/removed tasks, baseline bars, fit, locate and zero business writes`);
   if (!readOnly) {
     await edit('a', 'duration', String(minute ? 180 : 3));

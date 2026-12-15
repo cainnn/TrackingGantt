@@ -21,7 +21,7 @@ async function api(route, method = 'GET', body) {
 }
 async function fixture(precision) {
   const unit = precision === 'day' ? 1440 : 60, minute = precision === 'minute';
-  const epoch = Date.UTC(2030, 0, 1, minute ? 9 : 0, minute ? 15 : 0);
+  const epoch = Date.UTC(2030, 0, 1, minute ? 9 : 0);
   const at = n => new Date(epoch + n * unit * 60000).toISOString().slice(0, 19);
   const project = await api('/projects', 'POST', { name: `拖动复制依赖验收-${precision}-${randomUUID().slice(0, 8)}`,
     start_date: '2030-01-01', status_date: '2030-01-01', time_granularity: precision, use_template: false });
@@ -98,7 +98,7 @@ async function main() {
   for (const precision of ['day', 'minute']) {
     const f = await fixture(precision), baseline = await api(`/tasks/${f.project.id}`);
     await open(f); await activate(await page.$(cell(f.ids.d)));
-    await page.waitForFunction(id => document.querySelector(`[data-task-row="${id}"] input[type=checkbox]`)?.checked, {}, f.ids.d);
+    await page.waitForFunction(id => document.querySelector(`[data-task-row="${id}"]`)?.getAttribute('aria-selected') === 'true', {}, f.ids.d);
     if (!f.minute) {
       await rightClick(cell(f.ids.d)); await click('复制');
       await rightClick(cell(f.ids.e)); await click('粘贴'); await click('粘贴到下方');

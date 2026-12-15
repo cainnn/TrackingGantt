@@ -148,10 +148,10 @@ async function fixture(minute) {
   assert.match(await page.$eval('[data-trace-dependency="a-d"]', e => e.textContent), minute ? /2 小时/ : /2 天/);
   await click('[data-trace-dependency="c-d"] button'); await focus('c');
   await button('跟踪后退'); await focus('d'); await button('跟踪前进'); await focus('c'); await button('跟踪后退'); await focus('d');
-  await click('[data-task-row="e"] input[type=checkbox]'); await frame();
+  await click('[data-task-row="e"] button.task-outline-number'); await frame();
   assert.equal(await page.$('[data-trace-focus]'), null);
   await checkDisabled('Get Driving Path', '查看所有层级');
-  await click('[data-task-row="e"] input[type=checkbox]'); await focus('d');
+  await click('[data-task-row="e"] button.task-outline-number'); await focus('d');
   // One click works from a closed panel, includes non-driving branches, and
   // temporarily reveals predecessors hidden by the user's existing search.
   await button('关闭依赖跟踪'); await filterTasks('汇合任务');

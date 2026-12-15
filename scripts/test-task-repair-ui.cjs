@@ -209,7 +209,7 @@ async function main() {
     assert.ok(toggle.asElement()); assert.ok(await toggle.evaluate(button => button.classList.contains('bg-blue-500')));
     await toggle.asElement().click(); await toggle.dispose(); await click('保存', modal); await page.waitForSelector(modal, { hidden: true });
 
-    await page.click(nameCell(bulkA)); await page.click(`[data-task-row="${bulkB}"] input[type=checkbox]`);
+    await page.click(nameCell(bulkA)); await page.click(`[data-task-row="${bulkB}"] button.task-outline-number`);
     await click('任务操作'); await click('批量修改任务');
     await page.select('select[aria-label="批量排程模式"]', 'auto'); await click('应用到草稿');
     await page.waitForSelector('[role="dialog"][aria-label="批量修改任务"]', { hidden: true });

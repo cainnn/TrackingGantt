@@ -66,9 +66,21 @@ async function main() {
       assert.equal(await page.$eval('[data-chart-zoom]', el => Number(el.dataset.chartZoom)), percent);
       const height = await page.$eval('[data-task-row]', el => el.getBoundingClientRect().height);
       assert.ok(Math.abs(height - (minute ? 44 : 26) * scale) < 0.1);
+      // Row actions use part of the saved name width and follow the optional columns.
+      const fixed = await page.$eval('[data-task-row]', el =>
+        el.querySelector('[data-col=assigned]').getBoundingClientRect().left - el.getBoundingClientRect().left
+        + el.querySelector('.task-action-cell').getBoundingClientRect().width);
+      assert.ok(Math.abs(fixed - (52 + 32 + 160) * scale) < 1, 'saved layout width ' + fixed);
     };
     await checkScale();
     assert.ok(await page.$$eval('[data-task-row]', rows => rows.length) < 60);
+    const numberHeader = '.gantt-grid-head button[data-grid-part=sequence]';
+    await click(numberHeader);
+    await scroll(499, last);
+    assert.equal(await page.$eval(`[data-task-row="${last}"]`, row => row.getAttribute('aria-selected')), 'true');
+    await click(numberHeader);
+    await scroll(0, first);
+    assert.equal(await page.$eval(`[data-task-row="${first}"]`, row => row.getAttribute('aria-selected')), 'false');
     // Reorder using actual viewport coordinates far below row zero, then undo.
     await scroll(200, tasks[200].id);
     const p = await page.$eval(cell(tasks[200].id), el => { const r = el.getBoundingClientRect(); return { x: r.x + 70, y: r.y + 20 }; });
@@ -94,7 +106,7 @@ async function main() {
     await button('撤销'); await page.waitForFunction((selector, date) => document.querySelector(selector)?.textContent.includes(date), {}, cell(last, 'start'), minute ? '09:00' : '01-01');
     await button('重做'); console.log('PASS', precision, 'offscreen cascade and undo');
     // Copy a pair selected on different screens; the copied internal dependency must survive.
-    await scroll(0, first); await click(cell(first)); await scroll(499, last); await click(`[data-task-row="${last}"] input[type=checkbox]`, { ctrlKey: true });
+    await scroll(0, first); await click(cell(first)); await scroll(499, last); await click(`[data-task-row="${last}"] button.task-outline-number`, { ctrlKey: true });
     await button('任务操作'); await button('复制选中任务'); await button('任务操作'); await button('粘贴任务');
     await page.waitForFunction(() => Number(document.querySelector('[data-gantt-grid]').dataset.rowCount) === 502);
     await button('撤销'); await page.waitForFunction(() => Number(document.querySelector('[data-gantt-grid]').dataset.rowCount) === 500);

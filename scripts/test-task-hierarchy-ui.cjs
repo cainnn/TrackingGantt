@@ -33,8 +33,8 @@ async function click(label, scope = 'body') {
 }
 async function operation(ids, label) {
   await page.click(cell(ids[0]));
-  for (const id of ids.slice(1)) await page.click(`[data-task-row="${id}"] input[type=checkbox]`);
-  assert.deepEqual((await page.$$eval('[data-task-row] input:checked', inputs => inputs.map(el => el.closest('[data-task-row]').dataset.taskRow))).sort(), [...ids].sort());
+  for (const id of ids.slice(1)) await page.click(`[data-task-row="${id}"] button.task-outline-number`);
+  assert.deepEqual((await page.$$eval('[data-task-row][aria-selected=true]', rows => rows.map(el => el.dataset.taskRow))).sort(), [...ids].sort());
   if (label === '删除选中任务') await click(label, '[data-toolbar-row="tasks"]');
   else { await click('任务操作'); await click(label, '[role=menu]'); }
 }
@@ -213,7 +213,7 @@ async function main() {
   assert.equal(report.writes.length, 0); assert.deepEqual(await state(), beforeDrag);
   pass('任务名称可直接向上/向下拖动，悬停显示手柄、插入线不挤动行；折叠父任务带全部子任务移动，撤销重做不写后台');
 
-  await page.click(cell(d)); await page.click(`[data-task-row="${f}"] input[type=checkbox]`);
+  await page.click(cell(d)); await page.click(`[data-task-row="${f}"] button.task-outline-number`);
   await startNameDrag(f, c);
   assert.ok(await page.$eval('[data-task-drag-preview]', el => el.textContent.includes('移动 2 个任务（含子任务）')));
   await page.mouse.up(); await expectIds([a, d, e, f, c, b]); await parentInUi(d, a); await parentInUi(e, d); await parentInUi(f, a);
@@ -290,7 +290,7 @@ async function main() {
   pass('稳定态识别父任务变化并保留填写的原因，数据库、生命周期及版本快照的层级一致');
 
   await api(`/projects/${project.id}`, 'PUT', {planning_status:'draft'}); await reload(); await click('新建任务');
-  const fresh = await page.$eval('[data-task-row] input:checked', el => el.closest('[data-task-row]').dataset.taskRow);
+  const fresh = await page.$eval('[data-task-row][aria-selected=true]', el => el.dataset.taskRow);
   await dragBefore(fresh, b);
   await operation([b], '降为子任务'); await level(b, 1);
   await operation([fresh], '降为子任务'); await level(fresh, 1); await level(b, 2);

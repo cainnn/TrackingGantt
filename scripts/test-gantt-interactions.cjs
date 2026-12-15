@@ -49,7 +49,7 @@ async function text(page, selector) { return page.$eval(selector, e => e.textCon
 async function expectText(page, selector, expected, contains = false) { await page.waitForFunction((selector, expected, contains) => { const actual = document.querySelector(selector)?.textContent.trim(); return contains ? actual?.includes(expected) : actual === expected }, {}, selector, expected, contains); }
 async function undo(page) { await page.click('button[title^="撤销"]'); await waitFrame(page); }
 async function redo(page) { await page.click('button[title^="重做"]'); await waitFrame(page); }
-async function selected(page) { return page.$$eval('[data-task-row]', rows => rows.filter(r => r.querySelector('input[type=checkbox]')?.checked).map(r => r.dataset.taskRow)); }
+async function selected(page) { return page.$$eval('[data-task-row]', rows => rows.filter(r => r.getAttribute('aria-selected') === 'true').map(r => r.dataset.taskRow)); }
 async function fixture(role = 'admin', minute = false, history = false) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1680, height: 1100 });
