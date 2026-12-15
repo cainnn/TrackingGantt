@@ -17,6 +17,7 @@
     "test:attributes": "node scripts/test-custom-fields.cjs",
     "test:project-import": "node scripts/test-project-import.cjs",
     "test:fullscreen": "node scripts/test-project-fullscreen.cjs",
+    "test:chart-zoom": "node scripts/test-chart-zoom-ui.cjs",
     "test:status-versions": "node scripts/test-status-versions.cjs",
     "start": "next start",
     "db:init": "node scripts/init-db.js",
