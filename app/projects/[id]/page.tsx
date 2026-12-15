@@ -310,6 +310,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const livePlan = useLivePlan(projectId, loadedBaseline?.projectId === projectId && !layouts.loading,
     restoring || showAI, plan => {
       const chart = chartCapture.current?.()
+      if(right==='limited'||right==='advanced'||right==='commenter')workspace.reload()
       dispatch(resetDraft({ ...plan, lines: plan.lines ?? [], descriptions: {} }))
       setLoadedBaseline({ ...plan, projectId })
       setBaselineRevision(n => n + 1)

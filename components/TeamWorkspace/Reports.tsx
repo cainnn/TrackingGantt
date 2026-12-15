@@ -13,7 +13,7 @@ export default function Reports({logs,allocations,projects,tasks}:{logs:TimeReco
   const [kind,setKind]=useState('time'),[search,setSearch]=useState(''),[from,setFrom]=useState(()=>getTodayYmd().slice(0,7)+'-01'),[to,setTo]=useState(getTodayYmd)
   const [group,setGroup]=useState('person'),[page,setPage]=useState(0)
   const names=new Map(projects.map(p=>[p.id,p.name])),taskMap=new Map(tasks.map(t=>[t.id,t]))
-  const time=kind==='time',match=(value:string)=>value.toLowerCase().includes(search.trim().toLowerCase())
+  const time=kind==='time'||!hasBudget,match=(value:string)=>value.toLowerCase().includes(search.trim().toLowerCase())
   const columns=time?(group==='detail'?['项目','任务','人员','日期','工时（小时）','工作说明']:['人员','记录数','工时（小时）']):['项目','任务','资源','类型','数量','预算（元）']
   let rows:(string|number)[][]
   let total=0

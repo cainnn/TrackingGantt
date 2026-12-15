@@ -9,7 +9,7 @@ import { InputError } from './teamApi'
 // The creator, assignee display text, team directory and virtual names are never
 // authority to read a restricted task. Match both project and canonical user ID.
 export function visibleTaskSql(user: JwtPayload, userParam: number, taskExpr: string) {
-  if (user.role === 'administrator') return 'TRUE'
+  if (user.role === 'administrator') return `$${userParam}::uuid IS NOT NULL`
   return `(NOT EXISTS (SELECT 1 FROM project_memberships rights WHERE rights.project_id=p.id
       AND rights.user_id=$${userParam}::uuid AND rights.project_right='limited')
     OR EXISTS (SELECT 1 FROM project_workspace access_ws JOIN tasks allowed ON allowed.project_id=access_ws.project_id

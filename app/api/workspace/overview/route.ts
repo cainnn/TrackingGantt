@@ -17,7 +17,7 @@ export function GET(req:NextRequest) {
       WHERE ($1::uuid IS NULL OR p.id=$1) AND (${access.sql}) ORDER BY p.name`,[project?id(project):null,...access.values,...grant.values])).rows
     const ids=projects.map(p=>p.id)
     const limited=projects.filter(p=>p.project_right==='limited').map(p=>p.id)
-    const full=projects.filter(p=>p.project_right!=='limited').map(p=>p.id)
+    const legacy=projects.filter(p=>!p.project_right).map(p=>p.id)
     const costProjects=projects.filter(p=>canSeeBudget(p.project_right)).map(p=>p.id)
     for(const p of projects){
       p.task_meta=visibleMeta(p.task_meta??{},p,user.userId)
@@ -29,16 +29,21 @@ export function GET(req:NextRequest) {
         (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$3::text)))
       AND ($2::text IS NULL OR CASE WHEN (w.task_meta->t.id::text) ? 'people'
         THEN (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$3::text))
-        ELSE lower(trim(t.assignee))=lower($2) END)
+        ELSE t.project_id=ANY($5::uuid[]) AND lower(trim(t.assignee))=lower($2) END)
       AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=t.id AND NOT c.is_deleted)
-      ORDER BY t.project_id,t.order_index,t.id`,[ids,mode==='mine'?user.username:null,user.userId,limited])).rows
+      ORDER BY t.project_id,t.order_index,t.id`,[ids,mode==='mine'?user.username:null,user.userId,limited,legacy])).rows
     const allocations=mode==='reports'||mode==='load'?await virtualAllocations(db,costProjects):[]
+    // Limited members may review their own logs for currently assigned tasks.
+    const visibleTasks=tasks.map(t=>t.id)
     const time=mode==='reports'?(await db.query(`SELECT project_id,sum(minutes)::int AS minutes FROM workspace_entries
-      WHERE kind='time' AND project_id=ANY($1::uuid[]) GROUP BY project_id`,[full])).rows:[]
+      WHERE kind='time' AND project_id=ANY($1::uuid[])
+      AND (NOT(project_id=ANY($2::uuid[])) OR (user_id=$3 AND task_id=ANY($4::uuid[])))
+      GROUP BY project_id`,[ids,limited,user.userId,visibleTasks])).rows:[]
     const logs=mode==='reports'?(await db.query(`SELECT e.project_id,t.name AS task_name,u.username,e.entry_date,e.minutes,e.note
       FROM workspace_entries e LEFT JOIN tasks t ON t.id=e.task_id LEFT JOIN users u ON u.id=e.user_id
       WHERE e.kind='time' AND e.project_id=ANY($1::uuid[]) AND ($2 OR e.user_id=$3)
-      ORDER BY e.entry_date DESC,e.created_at DESC,e.id`,[full,user.role==='administrator',user.userId])).rows:[]
+      AND (NOT(e.project_id=ANY($4::uuid[])) OR e.task_id=ANY($5::uuid[]))
+      ORDER BY e.entry_date DESC,e.created_at DESC,e.id`,[ids,user.role==='administrator',user.userId,limited,visibleTasks])).rows:[]
     const notices=mode==='mine'?(await db.query(`SELECT n.project_id,n.task_id,t.name,p.name AS project_name,n.assigned_at
       FROM task_assignment_notices n JOIN projects p ON p.id=n.project_id JOIN tasks t ON t.id=n.task_id AND t.project_id=p.id
       WHERE n.project_id=ANY($1::uuid[]) AND n.user_id=$2 AND n.read_at IS NULL AND NOT t.is_deleted
