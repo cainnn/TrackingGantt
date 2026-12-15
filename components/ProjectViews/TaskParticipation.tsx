@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import type {Task,ProgressMode} from '@/types'
 import type {ProjectSettings} from '@/lib/projectSettings'
@@ -21,6 +22,7 @@ const notifyRead=()=>window.dispatchEvent(new Event('discussion-read'))
 export default function TaskParticipation(props:Props) {
   const {project,userId,right,tasks,workspace,selected,busy}=props
   const [open,setOpen]=useState(false),[choice,setChoice]=useState('')
+  const canLog=useBenefit('time')
   const [tab,setTab]=useState<Activity>('message')
   const dialog=useRef<HTMLDialogElement>(null)
   const options=useMemo(()=>leafTasks(tasks).map(task=>({
@@ -29,7 +31,7 @@ export default function TaskParticipation(props:Props) {
   const mine=options.filter(t=>t.assigned)
   const active=options.find(t=>t.task.id===(open?choice:selected))??mine[0]??options[0]
   const canReport=!!active&&mayParticipate({project_right:right},'progress',active.assigned)
-  const visibleTab=canReport?tab:'message'
+  const visibleTab=canReport&&(canLog||tab!=='time')?tab:'message'
   function show() {
     if(!active)return
     setChoice(active.task.id)
@@ -65,7 +67,7 @@ export default function TaskParticipation(props:Props) {
         {canReport&&<ProgressEditor key={'progress:'+active.task.id} {...props} task={active.task}/>}
         {!canReport&&right==='advanced'&&<p className="directory-note">该任务由其他成员负责，你可以在这里评论。</p>}
         <div className="collaboration-tabs" aria-label="任务记录">
-          {(Object.keys(labels) as Activity[]).filter(k=>k==='message'||canReport).map(k=>
+          {(Object.keys(labels) as Activity[]).filter(k=>k==='message'||(canReport&&(canLog||k!=='time'))).map(k=>
             <button key={k} type="button" aria-pressed={visibleTab===k} onClick={()=>setTab(k)}>{labels[k]}</button>)}
         </div>
         {visibleTab==='message'?<Conversation inline key={'comments:'+active.task.id} thread={{project_id:project,project_name:props.projectName,

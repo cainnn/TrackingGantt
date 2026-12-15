@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import {useEffect,useState,type FormEvent} from 'react'
 import {postTeam,teamRequest,projectCandidates,type ProjectCandidate} from '@/lib/client/teamRequest'
 import {isPlan} from '@/lib/subscription'
@@ -38,6 +39,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
   }
   const manage=data?.manage&&!readOnly
   const members=data?.members.filter(m=>[m.username,m.email].some(value=>value?.toLowerCase().includes(search.toLowerCase())))
+  const budgets=useBenefit('budget'),personal=useBenefit('personalCalendar')
   const seats=data?.seats
   function open(mode:string){setAction(mode);setError('');setSelected([]);setEditing(null);setLinks([]);setAccess('limited');setRole('member')}
   return <section className="team-panel member-directory">
@@ -78,7 +80,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
       onClose={()=>setLinks([])} onSent={()=>setRevision(n=>n+1)}/>}
     {tab==='members'?<>
       <table className="workspace-table member-list">
-        <thead><tr><th>成员 · {members?.length}</th><th>{project?'项目权限':'工作区角色'}</th><th>账号状态</th>{!project&&manage&&<th>工作日历</th>}{project&&manage&&<th>操作</th>}</tr></thead>
+        <thead><tr><th>成员 · {members?.length}</th><th>{project?'项目权限':'工作区角色'}</th><th>账号状态</th>{!project&&manage&&personal&&<th>工作日历</th>}{project&&manage&&<th>操作</th>}</tr></thead>
         <tbody>{members?.map(m=>{
           const mode=memberMode(m),editable=project&&manage&&!m.super&&!m.owner&&m.id!==user?.id
           return <tr key={m.id}>
@@ -93,7 +95,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
             </td>
             <td><span className="member-state">已激活</span>
               <ResourceLoadLink kind="member" id={m.id} name={m.username}/></td>
-            {!project&&manage&&<td className="member-availability"><MemberCalendar member={m} onChanged={()=>setRevision(n=>n+1)}/></td>}
+            {!project&&manage&&personal&&<td className="member-availability"><MemberCalendar member={m} onChanged={()=>setRevision(n=>n+1)}/></td>}
             {project&&manage&&<td>{editable&&<button disabled={busy}
               onClick={()=>confirm('移除 '+m.username+' 的项目访问权限？')&&save({action:'removeFromProject',member:m.id})}>移出项目</button>}</td>}
           </tr>
@@ -116,12 +118,13 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
         </table>
       </>}
     </>:
-      <table className="workspace-table"><thead><tr><th>虚拟资源</th><th>类型</th><th>费率</th><th>工作日</th>{manage&&<th>操作</th>}</tr></thead><tbody>{data.resources.filter(r=>r.name.toLowerCase().includes(search.toLowerCase())).map(r=><tr key={r.id}><td>{r.name}{r.kind==='labor'&&<ResourceLoadLink kind="virtual" id={r.id} name={r.name}/>}</td><td>{RESOURCE_KINDS[r.kind]}</td><td>{r.rate} {costUnit[r.kind]}</td><td>{r.workdays?.map(day=>'日一二三四五六'[day]).join('、')}{r.kind==='labor'&&<small>{r.capacity} 小时/天</small>}</td>{manage&&<td><button onClick={()=>{open('resource');setEditing(r)}}>编辑</button></td>}</tr>)}</tbody></table>}
+      <table className="workspace-table"><thead><tr><th>虚拟资源</th><th>类型</th>{budgets&&<th>费率</th>}<th>工作日</th>{manage&&<th>操作</th>}</tr></thead><tbody>{data.resources.filter(r=>r.name.toLowerCase().includes(search.toLowerCase())).map(r=><tr key={r.id}><td>{r.name}{r.kind==='labor'&&<ResourceLoadLink kind="virtual" id={r.id} name={r.name}/>}</td><td>{RESOURCE_KINDS[r.kind]}</td>{budgets&&<td>{r.rate} {costUnit[r.kind]}</td>}<td>{r.workdays?.map(day=>'日一二三四五六'[day]).join('、')}{r.kind==='labor'&&<small>{r.capacity} 小时/天</small>}</td>{manage&&<td><button onClick={()=>{open('resource');setEditing(r)}}>编辑</button></td>}</tr>)}</tbody></table>}
     </>}
   </section>
 }
 function ResourceForm({resource,busy,onSave}:{resource:VirtualResource|null;busy:boolean;onSave:(v:Record<string,unknown>)=>Promise<boolean>}){
+  const budgets=useBenefit('budget')
   const [kind,setKind]=useState<ResourceKind>(resource?.kind??'labor')
   function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();const d=new FormData(e.currentTarget);void onSave({resource:resource?.id,name:d.get('name'),kind,rate:Number(d.get('rate')),capacity:Number(d.get('capacity')),workdays:d.getAll('day').map(Number)})}
-  return <form onSubmit={submit}><label>资源名称<input name="name" required maxLength={100} defaultValue={resource?.name}/></label><label>资源类型<select value={kind} onChange={e=>setKind(e.target.value as ResourceKind)}>{Object.entries(RESOURCE_KINDS).map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label><label>费率（{costUnit[kind]}）<input name="rate" type="number" step=".01" min={0} required defaultValue={resource?.rate??0}/></label><label>每日容量（小时）<input name="capacity" type="number" min={0} max={24} step=".01" required defaultValue={resource?.capacity??8}/></label><fieldset><legend>工作日</legend>{[1,2,3,4,5,6,0].map(d=><label key={d}><input type="checkbox" name="day" value={d} defaultChecked={(resource?.workdays??[1,2,3,4,5]).includes(d)}/>{'日一二三四五六'[d]}</label>)}</fieldset><button disabled={busy}>保存资源</button></form>
+  return <form onSubmit={submit}><label>资源名称<input name="name" required maxLength={100} defaultValue={resource?.name}/></label><label>资源类型<select value={kind} onChange={e=>setKind(e.target.value as ResourceKind)}>{Object.entries(RESOURCE_KINDS).filter(([key])=>budgets||key!=='fixed').map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label>{budgets&&<label>费率（{costUnit[kind]}）<input name="rate" type="number" step=".01" min={0} required defaultValue={resource?.rate??0}/></label>}<label>每日容量（小时）<input name="capacity" type="number" min={0} max={24} step=".01" required defaultValue={resource?.capacity??8}/></label><fieldset><legend>工作日</legend>{[1,2,3,4,5,6,0].map(d=><label key={d}><input type="checkbox" name="day" value={d} defaultChecked={(resource?.workdays??[1,2,3,4,5]).includes(d)}/>{'日一二三四五六'[d]}</label>)}</fieldset><button disabled={busy}>保存资源</button></form>
 }

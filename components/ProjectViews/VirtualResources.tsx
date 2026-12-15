@@ -55,8 +55,8 @@ export default function VirtualResources({project,tasks,readOnly:locked,onResour
       {form==='link'?<label>团队资源<select required value={resource} onChange={e=>values(data?.catalog.find(r=>r.id===e.target.value))}>
         <option value="">选择可用资源</option>{data?.catalog.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>:
         <label>资源名称<input required maxLength={100} disabled={form==='edit'} value={name} onChange={e=>setName(e.target.value)} /></label>}
-      <label>类型<select value={kind} disabled={form==='edit'} onChange={e=>setKind(e.target.value as ResourceKind)}>{Object.entries(RESOURCE_KINDS).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
-      <label>{kind==='fixed'?'默认金额':'单价'}（{costUnit[kind]}）<input type="number" required min="0" max="100000000" step=".01" value={rate} onChange={e=>setRate(e.target.value)} /></label>
+      <label>类型<select value={kind} disabled={form==='edit'} onChange={e=>setKind(e.target.value as ResourceKind)}>{Object.entries(RESOURCE_KINDS).filter(([k])=>data?.showCost||k!=='fixed').map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
+      {data?.showCost&&<label>{kind==='fixed'?'默认金额':'单价'}（{costUnit[kind]}）<input type="number" required min="0" max="100000000" step=".01" value={rate} onChange={e=>setRate(e.target.value)} /></label>}
       {kind==='labor'&&<label>每日容量（小时）<input type="number" required min="0" max="24" step=".01" value={capacity} onChange={e=>setCapacity(e.target.value)} /></label>}
       <button disabled={busy||form==='link'&&!resource}>保存资源</button><button type="button" onClick={()=>setForm(null)}>取消</button>
       {form==='link'&&!data?.catalog.length&&<p>暂无可添加的团队资源。</p>}
@@ -67,7 +67,7 @@ export default function VirtualResources({project,tasks,readOnly:locked,onResour
       <tbody>{rows.map(r=><tr key={r.id}>{!readOnly&&<td><input type="checkbox" aria-label={'选择'+r.name} checked={selected.includes(r.id)} onChange={e=>setSelected(e.target.checked?[...selected,r.id]:selected.filter(v=>v!==r.id))} /></td>}
         <td>{r.name}{r.kind==='labor'&&<ResourceLoadLink kind="virtual" id={r.id} name={r.name}/>}</td><td>{RESOURCE_KINDS[r.kind]}</td>{data?.showCost&&<td>{r.rate} {costUnit[r.kind]}</td>}<td>{data?.assignments.filter(a=>a.resource_id===r.id).length}</td><td>
           <button onClick={()=>{setDetail(r.id);setTask('');setQuantity(String(r.kind==='fixed'?r.rate:1))}}>任务分配</button>
-          {!readOnly&&<button onClick={()=>open('edit',r)}>设置成本</button>}
+          {!readOnly&&data?.showCost&&<button onClick={()=>open('edit',r)}>设置成本</button>}
           {!readOnly&&data?.canConvert&&r.kind==='labor'&&<button className="convert-trigger" disabled={busy}
             onClick={()=>{setForm(null);setNotice('');setConversion(r)}}>转换为真实用户</button>}</td></tr>)}</tbody></table></div>
     {data&&!rows.length&&<p className="workspace-empty">{search?'没有匹配的资源':'项目中还没有虚拟资源'}</p>}

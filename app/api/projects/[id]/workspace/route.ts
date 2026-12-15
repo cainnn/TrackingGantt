@@ -137,6 +137,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       const entry = patch?.stage ? withStage(prior, patch.stage, project.progress_mode) : prior
       current.task_meta[body.taskId] = { ...entry, ...patch }
     }
+    const canSplit=allowed(auth.value,'workload')
     if(body.action==='people'){
       const task=await client.query(`SELECT id,start_date,end_date,is_milestone,assignee FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted
         AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=$1 AND NOT c.is_deleted) FOR SHARE`,[body.taskId,id])
@@ -150,11 +151,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         throw new InputError('任务责任人已变化，请先保存任务并重新打开分配面板',409)
       }
       const automatic=project.project_settings?.workloadMode==='duration'
-      if(body.virtual!==undefined) await saveTaskResources(client,id,task.rows[0],body.resourceRevision,body.virtual,automatic)
+      if(body.virtual!==undefined) await saveTaskResources(client,id,task.rows[0],body.resourceRevision,body.virtual,automatic,canSplit)
       const previous:PersonAllocation[]=current.task_meta[body.taskId]?.people??[]
       const people=body.people.map((p:{userId:string;hours:number;dailyHours?:unknown})=>{
         const prior=previous.find(v=>v.userId===p.userId)
-        const dailyHours=automatic&&p.dailyHours==null&&prior?.hours===p.hours
+        if(!canSplit && prior?.dailyHours && prior.hours!==p.hours)requireBenefit(auth.value,'workload')
+        const dailyHours=(automatic||!canSplit)&&p.dailyHours==null&&prior?.hours===p.hours
           ?prior.dailyHours:dailySplit(p.dailyHours,p.hours,task.rows[0],automatic)
         const cost=prior?.convertedCostCents
         return {userId:p.userId,username:allowed.get(p.userId),hours:p.hours,...(dailyHours&&{dailyHours}),...(cost!==undefined && {convertedCostCents:cost})}

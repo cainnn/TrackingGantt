@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import {Fragment,useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import type {Task} from '@/types'
@@ -24,6 +25,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   onSave:(people:Pending[],virtual?:VirtualSelection[],revision?:number,keepLegacyName?:string)=>Promise<boolean>;onReload:()=>void;onClose:()=>void
 }){
   const { settings, workspace } = useScheduleOptions()
+  const daily=useBenefit('workload')
   const automatic = settings?.workloadMode === 'duration'
   const legacyName=!meta?.people?target.task.assignee?.trim():undefined
   const [retainLegacy,setRetainLegacy]=useState(true)
@@ -37,7 +39,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   const [added,setAdded]=useState('')
   const dialog=useRef<HTMLDivElement>(null)
   const span=taskDays(target.task)
-  const manual=(values?:DailyHours)=>!automatic&&values&&Object.values(values).some(v=>v!==0)?values:undefined
+  const manual=(values?:DailyHours)=>daily&&!automatic&&values&&Object.values(values).some(v=>v!==0)?values:undefined
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.stopPropagation();onClose()}}
     const outside=(e:MouseEvent)=>{if(!dialog.current?.contains(e.target as Node))onClose()}
@@ -102,7 +104,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
             onChange={e=>setHours(m.id,Number(e.target.value)*days)}/> 小时/天</label>
           <label><input aria-label={m.username+'总工时'} disabled={!person||automatic||!!person.dailyHours} type="number" min="0" max={settings||!days?100000:Math.min(100000,days*24)} step=".01" value={person?hours:0}
             onChange={e=>setHours(m.id,Number(e.target.value))}/> 时</label><small>{days?days+' 天':'未排期'}</small></div>
-          {person&&!automatic&&<DailyAllocation task={target.task} person={member} hours={hours} values={person.dailyHours}
+          {daily&&person&&!automatic&&<DailyAllocation task={target.task} person={member} hours={hours} values={person.dailyHours}
             change={(total,values)=>setHours(m.id,total,values)}/>}
         </Fragment>
       })}
@@ -117,7 +119,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
         }
         return <Fragment key={r.id}><div className="allocation-person"><label><input type="checkbox" checked={!!item} disabled={!directory.data?.canManage} onChange={e=>change(e.target.checked?quantity:null)}/>{r.name}</label>
           <label><input type="number" aria-label={r.name+'分配数量'} min="0" step=".01" disabled={!directory.data?.canManage||!item||calculated||!!item.dailyHours} value={item?quantity:0} onChange={e=>change(Number(e.target.value))}/>{quantityUnit[r.kind]}</label></div>
-          {directory.data?.canManage&&item&&r.kind==='labor'&&!calculated&&
+          {daily&&directory.data?.canManage&&item&&r.kind==='labor'&&!calculated&&
             <DailyAllocation task={target.task} person={{name:r.name,hoursPerDay:r.capacity,workdays:r.workdays}}
               hours={quantity} values={item.dailyHours} change={change}/>}
         </Fragment>

@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import WorkspaceIcon from '../WorkspaceIcon'
 import {useEffect,useState} from 'react'
 import type {ProgressMode, Task,PlanBaseline} from '@/types'
@@ -16,6 +17,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
   settings?: import('@/lib/projectSettings').ProjectSettings | null
   meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null; progressMode:ProgressMode;baseline?:PlanBaseline|null;onTask:(id:string)=>void;projectId:string;live:boolean;revision:number
 }) {
+  const showHours=useBenefit('time')
   const [metrics,setMetrics]=useState<Metrics|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0)
   const [drill,setDrill]=useState<{kind:'stage'|'owner'|'progress';key:string}|null>(null)
   const date=progressMode==='manual'?undefined:statusDate?.slice(0,10)
@@ -81,7 +83,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
       </div>
     </div>
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>重新加载统计</button></p>}
-    {live&&<div className="overview-metrics metrics-resources">{metrics?.showCost&&<div><span>{settings?.autoBudget === false ? '手动预算' : '资源预算'}</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>}
+    {live&&showHours&&<div className="overview-metrics metrics-resources">{metrics?.showCost&&<div><span>{settings?.autoBudget === false ? '手动预算' : '资源预算'}</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>}
       <div><span>已估算工时</span><strong>{metrics?hours(estimated):'—'}</strong>{metrics&&unknown>0&&<small>{unknown} 项任务待估算</small>}</div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}{date?'截至状态日期的任务工时':'已记录任务工时'}</span><strong>{metrics?hours(actual/60):'—'}</strong></div>
       <div><span>{metrics&&!metrics.allTime?'我的':''}未关联任务的项目工时</span><strong>{metrics?hours(metrics.projectMinutes/60):'—'}</strong></div></div>}

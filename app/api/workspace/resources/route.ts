@@ -33,6 +33,12 @@ export function POST(req: NextRequest) {
     if(!canSeeBudget(grant.project_right))throw new InputError('只有项目管理员能修改资源与成本',403)
     const version = await db.query('UPDATE projects SET resource_revision=resource_revision+1 WHERE id=$1 AND resource_revision=$2 RETURNING resource_revision',[project,Number.isSafeInteger(data.revision)?data.revision:-1])
     if (!version.rowCount) throw new InputError('资源已更新，请刷新后重试',409)
+    if(!allowed(user,'budget')) {
+      const targets=data.action==='remove'&&Array.isArray(data.ids)?data.ids.map(id):data.resource?[id(data.resource)]:[]
+      if(targets.length && (await db.query(`SELECT 1 FROM project_resources
+        WHERE project_id=$1 AND resource_id=ANY($2::uuid[]) AND kind='fixed'`,[project,targets])).rowCount)requireBenefit(user,'budget')
+      if(data.action==='link'&&(await db.query("SELECT 1 FROM team_resources WHERE team_id=$1 AND id=$2 AND kind='fixed'",[user.teamId,id(data.resource)])).rowCount)requireBenefit(user,'budget')
+    }
     if (data.action==='remove') {
       if (!Array.isArray(data.ids) || !data.ids.length) throw new InputError('请选择资源')
       await db.query('DELETE FROM project_resources WHERE project_id=$1 AND resource_id=ANY($2::uuid[])',[project,data.ids.map(id)])
@@ -70,6 +76,9 @@ export function POST(req: NextRequest) {
     if (data.action==='unassign') {
       await db.query('DELETE FROM virtual_assignments WHERE project_id=$1 AND resource_id=$2 AND task_id=$3',[project,resource,task])
     } else if (data.action==='assign') {
+      if(!allowed(user,'workload')&&(await db.query(`SELECT 1 FROM virtual_assignments WHERE project_id=$1
+        AND resource_id=$2 AND task_id=$3 AND daily_hours IS NOT NULL AND quantity<>$4`,
+        [project,resource,task,amount(data.quantity)])).rowCount)requireBenefit(user,'workload')
       const added=await db.query(`INSERT INTO virtual_assignments(project_id,resource_id,task_id,quantity)
         SELECT x.project_id,x.resource_id,t.id,$4 FROM project_resources x JOIN tasks t ON t.project_id=x.project_id
         WHERE x.project_id=$1 AND x.resource_id=$2 AND t.id=$3 AND NOT t.is_deleted AND NOT EXISTS(
