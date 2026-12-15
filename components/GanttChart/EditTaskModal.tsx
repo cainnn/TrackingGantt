@@ -343,6 +343,8 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
       let nextTasks = allTasks
       if (scheduleEnabled && task && task.auto_schedule === false) {
         const updatedTo = { ...task, auto_schedule: true }
+        // The form outlives the draft update. Saving it must not undo this switch.
+        setManualSchedule(false)
         dispatch(updateTasks([updatedTo]))
         dispatch(markDirty([taskId]))
         nextTasks = allTasks.map(t => t.id === taskId ? updatedTo : t)
