@@ -165,6 +165,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const updated = (await client.query(`UPDATE project_workspace SET revision=revision+1, task_meta=$2::jsonb, resources=$3::jsonb, updated_at=NOW() WHERE project_id=$1 RETURNING *`, [id, JSON.stringify(current.task_meta), JSON.stringify(resources ?? current.resources)])).rows[0]
     const health = (await client.query('SELECT health_status FROM projects WHERE id=$1', [id])).rows[0].health_status
     const taskMeta=visibleMeta(await withResourceNames(client,id,updated.task_meta),project,auth.value.userId)
+    if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
     await client.query('COMMIT')
     return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: project.project_right==='limited'?[]:updated.resources, health, progress }))
   } catch (error) {

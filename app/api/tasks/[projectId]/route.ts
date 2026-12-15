@@ -551,7 +551,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       const hasBE = 'baseline_end_date' in task
       const ownFields = submittedTaskCustomFields(t, old, customFields)
       if (!allowed(auth.value,'customFields') && (!customFieldsEqual(ownFields,taskCustomFields(old,customFields)) ||
-        (Object.hasOwn(t,'custom_values') && !isDeepStrictEqual(normalizeCustomValues(t.custom_values??{},ownFields),old.custom_values??{})))) {
+        (Object.hasOwn(t,'custom_values') && !isDeepStrictEqual(normalizeCustomValues(t.custom_values??{},ownFields,old.custom_values??{}),old.custom_values??{})))) {
         await client.query('ROLLBACK')
         return deniedBenefit('customFields')
       }
