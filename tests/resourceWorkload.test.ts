@@ -106,3 +106,23 @@ test('summary, inactive, deleted, material and fixed costs do not create extra l
   const rows=make([a],tasks,[v,{...v,id:'material',kind:'material'},{...v,id:'fixed',kind:'fixed'}])
   assert.deepEqual(rows.map(row=>[row.key,row.cells[0].hours]),[['virtual:v',4]])
 })
+
+test('week export includes each visible project, task and actual overload day with a single capacity',async()=>{
+  const {workloadReport}=await import('../lib/workloadReport.js')
+  const rows=make([A,B],[x,y])
+  const {columns,data}=workloadReport(rows,start,[week],'hours')
+  assert.equal(columns.at(-1),'2026-12-14 至 2026-12-20')
+  assert.deepEqual(data.map(row=>row.at(-1)),[11,5,5,6,6])
+  assert.deepEqual(data.map(row=>row[6]),[40,'','','',''])
+  assert.equal(data[0][7],'2026-12-14')
+  assert.equal(data[4][3],'B项目')
+  assert.equal(data[4][4],'y')
+  const percent=workloadReport(rows,start,[monday],'percent')
+  assert.deepEqual(percent.data.map(row=>row.at(-1)),['137.5%','62.5%','62.5%','75%','75%'])
+})
+test('changing automatic hours to daily editing preserves the total at two decimal places',async()=>{
+  const {automaticSplit}=await import('../lib/resourceWorkload.js')
+  assert.deepEqual(automaticSplit({...x,end_date:'2026-12-17'},{name:'甲',hoursPerDay:8},1),{
+    '2026-12-14':0.33,'2026-12-15':0.34,'2026-12-16':0.33,
+  })
+})
