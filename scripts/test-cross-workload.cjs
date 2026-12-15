@@ -137,11 +137,33 @@ async function run(){
   assert.equal((await teamInfo()).seats.active,seats)
   console.log('PASS one member, two grants, distinct and shared resources, daily validation, calendars, scopes and portfolio',checked,'API requests')
   if(process.argv.includes('--browser')){
-    await testUI({token,member,a,b,c,first,second,crew,different,uid,monday,tuesday,work,directory,load})
+    await testUI({token,member,a,b,c,first,second,hidden,crew,different,uid,monday,tuesday,work,directory,load})
     console.log('PASS workload UI and persisted daily allocation',checked,'API requests including browser fixtures')
   }
+  const fixed={calendar:{weekdays:[1,2,3,4,5],startHour:9,endHour:17,breakStart:null,breakEnd:null,exceptions:[]},
+    autoSchedule:false,autoBudget:true,durationStep:'day',progressWeight:'duration',workloadMode:'duration',resourceCalendar:false}
+  // Switch the isolated fixture to fixed duration. Editing an unrelated field
+  // must not erase an existing split when returning to the original mode.
+  await db.query('UPDATE projects SET project_settings=$1 WHERE team_id=$2 AND id=$3',[fixed,team,a])
+  const current=await work(a)
+  const prior=current.taskMeta[first].people[0],qty=prior.hours
+  const before=(await directory(a)).assignments.find(x=>x.task_id===first&&x.resource_id===crew)
+  await assign(a,first,[allocation],undefined,400)
+  await assign(a,first,[{userId:uid,hours:qty}],virtual,400)
+  await assign(a,first,[{userId:uid,hours:qty}],[{id:crew,quantity:before.quantity}])
+  assert.deepEqual((await work(a)).taskMeta[first].people[0].dailyHours,prior.dailyHours)
+  assert.deepEqual((await directory(a)).assignments.find(x=>x.task_id===first).dailyHours,before.dailyHours)
+  await db.query('UPDATE projects SET project_settings=NULL WHERE team_id=$1 AND id=$2',[team,a])
+  const conversion=await dir({action:'convert',project:a,resource:crew,member:uid,resourceRevision:(await directory(a)).revision})
+  assert.deepEqual(conversion.transferred,[first])
+  const transferred=(await work(a)).taskMeta[first].people[0]
+  assert.equal(transferred.hours,qty+4)
+  assert.deepEqual(transferred.dailyHours,prior.dailyHours?{[monday]:8,[tuesday]:3}:{[monday]:6.5,[tuesday]:5.5})
+  assert.equal((await directory(b)).assignments.find(v=>v.resource_id===crew).quantity,4)
+  assert.equal((await teamInfo()).seats.active,seats)
+  console.log('PASS fixed duration and project-specific transfer preserve daily hours',checked,'total API requests')
 }
-async function testUI({token,member,a,b,c,first,second,crew,different,uid,monday,tuesday,work,directory,load}){
+async function testUI({token,member,a,b,c,first,second,hidden,crew,different,uid,monday,tuesday,work,directory,load}){
   const puppeteer=require('puppeteer')
   const fs=require('node:fs'),path=require('node:path')
   const preview=process.env.WORKLOAD_PREVIEW_DIR
@@ -411,6 +433,15 @@ async function testUI({token,member,a,b,c,first,second,crew,different,uid,monday
   assert.deepEqual((await directory(a)).assignments.find(x=>x.resource_id===crew&&x.task_id===first).dailyHours,
     {[monday]:2.5,[tuesday]:1.5})
   await one.waitForFunction(q=>document.querySelector(q)?.textContent==='4.0h',{},projectDays)
+  await one.select('.workload-view .resource-tools select',hidden)
+  await openPicker()
+  assert.ok(await one.$eval('[aria-label="保留历史责任人"]',el=>el.checked))
+  assert.ok(await one.$eval('[aria-label="'+name+'总工时"]',el=>el.disabled))
+  await one.$eval('[aria-label="网络跳线分配数量"]',el=>el.closest('.allocation-person').querySelector('[type=checkbox]').click())
+  await applyPicker()
+  assert.equal((await work(a)).taskMeta[hidden]?.people,undefined)
+  assert.equal((await load(member.token)).tasks.some(t=>t.id===hidden),false)
+  assert.ok((await directory(a)).assignments.some(x=>x.task_id===hidden))
   await close(one)
   const roster=await open(token,'/dashboard?view=teams')
   const calendar='[aria-label="'+name+'的工作日历"]'
