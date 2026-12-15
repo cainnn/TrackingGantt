@@ -22,3 +22,82 @@
 .invite-scope p+p { margin-top:6px }
 .invite-page .team-panel form,.invite-page .team-panel form label,.invite-page .team-panel form input { min-width:0; width:100% }
 .invite-page .team-panel { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
+
+.member-directory {
+  container:members / inline-size; grid-template-columns:minmax(0,1fr);
+  font-size:14px; width:100%; overflow-wrap:anywhere;
+}
+.member-directory .view-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:0 }
+.member-directory .resource-tabs { margin:0; min-width:min(240px,100%) }
+.member-directory .resource-tabs button { border:none; color:#435976 }
+.member-directory .resource-tabs button[aria-pressed=false] { background:transparent }
+.directory-note,.member-form>p,.invite-links p,.project-right-field small { font-size:13px; color:#506783; line-height:1.55 }
+.member-directory .directory-note { margin:-6px 0 0 }
+.member-directory .seat-summary { border-radius:8px; gap:12px 20px }
+.member-directory .seat-summary button:first-of-type { margin-inline-start:auto }
+.member-directory input[type=search] { width:min(260px,100%); margin-inline-end:auto }
+.member-directory .directory-tools { align-items:center; gap:8px }
+.member-directory button:hover:not(:disabled),.resource-directory .convert-form button:hover:not(:disabled) { color:#114fbc; background:#e8f1ff; border-color:#b9d2f4; text-decoration:none }
+.member-directory button.primary-action,.team-editor button[type=submit],.convert-form button.primary-action {
+  border:1px solid var(--workspace-accent,#205fda); background:var(--workspace-accent,#205fda); color:white; font-weight:550; border-radius:6px; padding:7px 14px;
+}
+.member-directory button.primary-action:hover:not(:disabled),.member-directory button[type=submit]:hover:not(:disabled),
+.resource-directory .convert-form button.primary-action:hover:not(:disabled) { color:white; background:#164eba; border-color:#164eba }
+.member-directory .member-list { table-layout:auto; width:100%; font-size:13px }
+.member-directory .member-list :is(td,th) { white-space:normal; padding:12px; text-align:left; vertical-align:middle }
+.member-directory .member-list th { font-weight:600; color:#506683 }
+.member-directory .member-list td:first-child { max-width:320px; min-width:148px }
+.member-directory .member-list td:nth-child(2) { max-width:290px }
+.member-directory .member-list td:nth-child(3) { min-width:94px }
+.member-directory .member-list td:nth-child(4) { width:116px }
+.member-directory .pending-list td:nth-child(4) { width:172px }
+.member-directory .member-list tbody tr:hover { background:#f9fbfe }
+.member-directory .member-list button { white-space:nowrap; border:0; margin:0; padding:6px; background:transparent }
+.member-directory .member-list small { max-width:340px; line-height:1.5; margin-top:3px; font-size:12px; color:#5f7289 }
+.directory-person { display:flex; align-items:center; gap:10px; min-width:0 }
+.directory-person>i {
+  width:34px; height:34px; border-radius:50%; display:grid; place-items:center; flex:none;
+  color:#165caa; background:#e1efff; font-size:14px; font-style:normal; font-weight:650;
+}
+.directory-person>div { min-width:0 }
+.directory-person>div>span { color:#6b809a; font-size:12px }
+.member-state { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; padding:3px 9px; border-radius:20px; font-size:12px; font-weight:550; color:#096d55; background:#daf6ed }
+.member-state::before { content:''; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor }
+.member-state.waiting { color:#865200; background:#fff2cf }
+.member-state.expired { color:#5d6c80; background:#edf1f5 }
+.project-right-field { display:grid; gap:4px; width:fit-content; max-width:100%; align-items:center }
+.project-right-field select { max-width:100%; text-overflow:ellipsis; min-width:0; padding:6px; font:inherit; background:white; border:1px solid #c5d3e6; border-radius:6px }
+.project-right-field small { max-width:28em; font-size:12px }
+.team-editor .member-form { align-items:flex-start; gap:14px }
+.team-editor form>h3,.team-editor form>p,.member-choices { flex-basis:100% }
+.team-editor .member-form>* { min-width:0; max-width:100% }
+.member-choices { display:flex; gap:8px; flex-wrap:wrap; max-height:190px; overflow:auto }
+.member-choices label { padding:6px 10px; border:1px solid #d0dbe9; background:white; border-radius:6px; cursor:pointer }
+.member-choices label:has(input:checked) { color:#155aba; border-color:#78a8ef; background:#e8f1ff }
+.member-form button[type=submit] { margin-top:23px }
+.member-form .project-right-field { margin-top:5px }
+.member-directory .team-editor input:not([type=checkbox]),.member-directory .team-editor textarea,
+.member-directory .team-editor select,.member-directory .team-editor label { min-width:0; max-width:100% }
+.invite-links { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+.invite-links .directory-tools { align-items:flex-end }
+.invite-links label { display:grid; gap:4px; flex:1 1 220px; min-width:0; overflow-wrap:anywhere }
+.invite-links label input { width:100%; min-width:0 }
+.member-directory [role=alert],.invite-links [role=alert],.convert-form [role=alert] { color:#ae2828 }
+@container members (max-width:720px) {
+  .member-directory .seat-summary button:first-of-type { margin-inline-start:0 }
+  .member-directory .directory-tools input[type=search] { flex:1 1 100% }
+  .member-directory .workspace-table,.member-directory .workspace-table tbody { display:block; min-width:0; width:100% }
+  .member-directory .workspace-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .member-directory .workspace-table tr { display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px; padding:12px 0; border-top:1px solid #e3eaf2 }
+  .member-directory .workspace-table td:nth-child(n) { border:0; width:auto; max-width:100%; padding:3px 0; font-size:13px; white-space:normal }
+  .member-directory .workspace-table td:first-child { flex:1 1 60%; min-width:0; }
+  .member-directory .member-list td:nth-child(2) { order:2; flex-basis:100% }
+  .member-directory .member-list td:nth-child(3) { order:1; min-width:0 }
+  .member-directory .member-list td:nth-child(4) { order:3 }
+  .member-directory .member-list td:empty { display:none }
+  .member-directory .team-editor { padding:14px }
+  .member-directory .team-editor form>label,.member-directory .team-editor .member-form>div,.member-directory .team-editor .member-form>h3 { width:100%; flex-basis:100% }
+  .member-directory .team-editor :is(form>h3,form>label:first-child),.member-directory .invite-links h3 { padding-right:32px }
+  .member-form button[type=submit] { margin-top:0 }
+  .member-directory .project-right-field,.member-directory .team-editor input:not([type=checkbox]) { width:100% }
+}

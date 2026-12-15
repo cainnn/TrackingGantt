@@ -1,0 +1,81 @@
+'use client'
+import {useState} from 'react'
+import {isProjectRight,PROJECT_RIGHTS,type ProjectRight} from '@/lib/projectRights'
+import {postTeam} from '@/lib/client/teamRequest'
+
+export type DirectoryMember={
+  id:string; username:string; email:string|null; role:string; access:'view'|'edit'|null
+  project_right?:ProjectRight|null; owner?:boolean; super:boolean; projectManager?:boolean
+}
+export type InviteLink={email:string;path:string}
+
+export function memberMode(m:DirectoryMember) {
+  if(m.role==='viewer') return 'view'
+  if(m.projectManager && !m.project_right) return 'manager'
+  return m.project_right??m.access??'view'
+}
+export function rightTitle(mode:string) {
+  return isProjectRight(mode)?PROJECT_RIGHTS[mode].label:
+    mode==='manager'?'项目经理':mode==='edit'?'可编辑':'只读'
+}
+export function rightDescription(mode:string) {
+  return isProjectRight(mode)?PROJECT_RIGHTS[mode].help:
+    mode==='manager'?'编辑排期并核对项目进度':mode==='edit'?'保留原有的项目编辑权限':'可以查看项目，不能修改任务或评论'
+}
+export function grantOptions(mode:string) {
+  return {access:mode==='manager'?'edit':mode,projectManager:mode==='manager'}
+}
+
+export function AccessSelect({value,onChange,managerOption=false,label='项目权限',disabled=false,describe=false}:{
+  value:string;onChange:(mode:string)=>void;managerOption?:boolean;label?:string;disabled?:boolean;describe?:boolean
+}) {
+  return <div className="project-right-field">
+    <select aria-label={label} value={value} title={rightDescription(value)} disabled={disabled} onChange={e=>onChange(e.target.value)}>
+      {Object.entries(PROJECT_RIGHTS).map(([key,role])=><option key={key} value={key}>{role.label}</option>)}
+      {managerOption&&<option value="manager">项目经理（核对进度）</option>}
+      {value==='edit'&&<option value="edit">可编辑（原权限）</option>}
+      <option value="view">只读</option>
+    </select>
+    {describe&&<small aria-live="polite">{rightDescription(value)}</small>}
+  </div>
+}
+
+export function InviteLinks({links,mailReady,onSent,onClose}:{
+  links:InviteLink[];mailReady:boolean;onSent:()=>void;onClose:()=>void
+}) {
+  const [sent,setSent]=useState<string[]>([])
+  const [copied,setCopied]=useState(''),[error,setError]=useState(''),[sending,setSending]=useState('')
+  async function send(link:InviteLink) {
+    setSending(link.email);setError('')
+    try {
+      await postTeam('/api/team-mail',{action:'send',token:link.path.split('#')[1]})
+      setSent(prev=>[...prev,link.email]);onSent()
+    }catch(e){setError((e as Error).message)}finally{setSending('')}
+  }
+  return <section className="team-editor invite-links" aria-live="polite">
+    <h3>邀请链接已生成</h3>
+    <p>{mailReady?'可用团队邮箱发送，也可以单独复制链接。':'尚未配置 SMTP，请复制链接发给对应的受邀人。'}链接 7 天内有效，关闭后需重新生成。</p>
+    {links.map(link=>{
+      const url=new URL(link.path,window.location.origin).href
+      return <div className="directory-tools" key={link.email}>
+        <label>{link.email}<input aria-label={link.email+'的邀请链接'} readOnly value={url} onFocus={e=>e.target.select()}/></label>
+        <button type="button" onClick={async e=>{
+          const input=e.currentTarget.parentElement?.querySelector('input')
+          setError('')
+          try {
+            if(!navigator.clipboard)throw new Error()
+            await navigator.clipboard.writeText(url)
+          }catch{
+            input?.select()
+            if(!input || !document.execCommand('copy')){setError('请手动复制已选中的链接');return}
+          }
+          setCopied(link.email)
+        }}>{copied===link.email?'已复制':'复制链接'}</button>
+        {mailReady&&<button className="primary-action" type="button" disabled={!!sending||sent.includes(link.email)}
+          onClick={()=>void send(link)}>{sent.includes(link.email)?'邮件已提交':sending===link.email?'发送中…':'用团队邮箱发送'}</button>}
+      </div>
+    })}
+    {error&&<p role="alert">{error}</p>}
+    <button type="button" className="editor-close" aria-label="关闭邀请链接" disabled={!!sending} onClick={onClose}>×</button>
+  </section>
+}
