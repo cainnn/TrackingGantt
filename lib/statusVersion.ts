@@ -94,9 +94,9 @@ export interface StatusProposal {
 }
 
 export function canRecordStatus(user: { id: string; role: string; teamRole?: string },
-  project: { user_id: string; project_access?: string; is_project_manager?: boolean }) {
+  project: { user_id: string; project_access?: string; project_right?: string | null; is_project_manager?: boolean }) {
   return project.project_access === 'edit' && user.role !== 'view' &&
-    (project.is_project_manager === true || user.role === 'administrator' || user.teamRole === 'owner' || user.teamRole === 'manager' || project.user_id === user.id)
+    (project.project_right === 'admin' || (!project.project_right && (project.is_project_manager === true || user.role === 'administrator' || user.teamRole === 'owner' || user.teamRole === 'manager' || project.user_id === user.id)))
 }
 
 export function dueStatusTasks(tasks: Task[], date: string, hourly: boolean) {

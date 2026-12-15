@@ -1,11 +1,20 @@
 import type {PoolClient} from 'pg'
+import type {ProjectGrant, ProjectRight} from '../projectRights'
 import type {JwtPayload} from '../auth'
 
 export function managesWorkspace(user:JwtPayload) {
   return user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'
 }
 
+export function managesProjectPeople(user:JwtPayload, project:ProjectGrant & {user_id?:string}) {
+  if (user.shareProjectId || user.role==='view' || project.project_access!=='edit') return false
+  return user.role==='administrator' || project.project_right==='admin' || (!project.project_right &&
+    (managesWorkspace(user) || user.userId===project.user_id))
+}
+
 interface ProjectMember {
+  project_right:ProjectRight|null
+  owner:boolean
   id:string
   username:string
   email:string|null
@@ -19,6 +28,7 @@ interface ProjectMember {
 // administrator appears on the roster only with an explicit project membership.
 export async function projectMembers(db:Pick<PoolClient,'query'>,project:string,includeEmail=false) {
   const result=await db.query<ProjectMember>(`SELECT u.id,u.username,CASE WHEN $2 THEN u.email END AS email,
+    pm.project_right,u.id=p.user_id AS owner,
     coalesce(tm.role,'owner') AS role,u.role='administrator' AS super,
     EXISTS (SELECT 1 FROM project_status_managers sm WHERE sm.project_id=pm.project_id AND sm.user_id=pm.user_id) AS "projectManager",
     CASE WHEN u.role='administrator' THEN 'edit' WHEN tm.role='viewer' THEN 'view' ELSE pm.access_mode END AS access

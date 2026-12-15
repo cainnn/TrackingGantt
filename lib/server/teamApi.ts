@@ -3,6 +3,8 @@ import type { PoolClient } from 'pg'
 import pool from '../db'
 import { getAuthUser, requireWrite } from '../middleware'
 import type { JwtPayload } from '../auth'
+import { projectAccessModeSql } from '../projectAccess'
+import type { ProjectGrant } from '../projectRights'
 import { isUuid, projectAccessSql } from '../projectAccessPolicy'
 
 export class InputError extends Error {
@@ -46,9 +48,15 @@ export async function teamApi(req: NextRequest, handler: (db: PoolClient, user: 
     return NextResponse.json({ok:false,error:'工作区请求失败，请检查服务和数据库迁移'}, {status:500})
   } finally { db?.release() }
 }
-export async function projectScope(db: PoolClient, user: JwtPayload, projectId: string, lock = false) {
-  const access = projectAccessSql(user,2)
-  const found = await db.query(`SELECT p.id FROM projects p WHERE p.id=$1 AND (${access.sql}) ${lock?'FOR UPDATE':''}`, [id(projectId),...access.values])
-  if (lock && user.role!=='administrator' && (await db.query("SELECT 1 FROM project_memberships WHERE project_id=$1 AND user_id=$2 AND access_mode='view'",[projectId,user.userId])).rowCount) throw new InputError('此项目仅授予查看权限',403)
-  if (!found.rowCount) throw new InputError('项目不存在或无权访问',404)
+export async function projectScope(db: PoolClient, user: JwtPayload, projectId: string, lock = false, visibility: 'full'|'scoped' = 'full') {
+  const access = projectAccessSql(user, 2, visibility)
+  const mode = projectAccessModeSql(user, access.values.length + 2)
+  const found = await db.query<ProjectGrant & {id:string;user_id:string}>(
+    `SELECT p.id,p.user_id,${mode.sql} FROM projects p WHERE p.id=$1 AND (${access.sql}) ${lock?'FOR UPDATE OF p':''}`,
+    [id(projectId), ...access.values, ...mode.values])
+  const project=found.rows[0]
+  if (!project) throw new InputError('项目不存在或无权访问',404)
+  // Scoped writes have their own task and action checks, never general edit access.
+  if (lock && visibility === 'full' && (user.role==='view' || project.project_access!=='edit')) throw new InputError('此项目仅授予查看权限',403)
+  return project
 }

@@ -38,6 +38,8 @@ export type TaskCustomValues = Record<string, string>
 
 export interface Project {
   project_access?: 'view'|'edit'
+  project_right?: import('../lib/projectRights').ProjectRight | null
+  can_manage_people?: boolean
   is_project_manager?: boolean
   health_status?: import('../lib/projectWorkspace').ProjectHealth
   id: string
@@ -174,4 +176,3 @@ export interface ProjectLine {
   color: string
   visible: boolean
 }
-
