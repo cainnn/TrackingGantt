@@ -5,6 +5,7 @@ import './membership.css'
 import './workload.css'
 import './projects.css'
 import './project-actions.css'
+import './subscription.css'
 import { Toaster } from 'sonner'
 import { StoreProvider } from '@/store/provider'
 

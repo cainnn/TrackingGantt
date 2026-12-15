@@ -24,6 +24,12 @@ const authSlice = createSlice({
       state.token = action.payload.token
       state.error = null
     },
+    updateSubscription(state, action:PayloadAction<{team:string;subscription:NonNullable<User['subscription']>}>) {
+      const user=state.user
+      if (user?.teamId===action.payload.team && JSON.stringify(user.subscription)!==JSON.stringify(action.payload.subscription)) {
+        user.subscription=action.payload.subscription
+      }
+    },
     setLoading(state, action: PayloadAction<boolean>) {
       state.loading = action.payload
     },
@@ -38,5 +44,5 @@ const authSlice = createSlice({
   },
 })
 
-export const { setCredentials, setLoading, setError, logout } = authSlice.actions
+export const { setCredentials, updateSubscription, setLoading, setError, logout } = authSlice.actions
 export default authSlice.reducer

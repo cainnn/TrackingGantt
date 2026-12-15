@@ -20,15 +20,20 @@ import Teams from '@/components/TeamWorkspace/Teams'
 import Discussions from '@/components/TeamWorkspace/Discussions'
 import Activity from '@/components/TeamWorkspace/Activity'
 import Overview from '@/components/TeamWorkspace/Overview'
+import {includesBenefit,MIN_PLAN,PLAN_NAMES,FEATURE_NAMES,type Benefit} from '@/lib/subscription'
 import {TEAM_SECTIONS,isTeamSection} from '@/lib/teamWorkspace'
 import WorkspaceShell, {type DashboardSection} from '@/components/WorkspaceShell'
 
+const Membership = dynamic(()=>import('@/components/Subscription/Membership'),{ssr:false})
+const requiredPlan:Partial<Record<DashboardSection,Benefit>>={portfolios:'portfolio',time:'time',load:'workload',reports:'reports'}
 const ImportWizard = dynamic(() => import('@/components/ProjectImport/ImportWizard'), {ssr:false})
 
 export default function DashboardPage() {
   const dispatch = useAppDispatch()
   const router = useRouter()
   const { user, token } = useAppSelector(s => s.auth)
+  const sub=user?.subscription
+  const templatesAllowed=!!sub && !sub.expired && includesBenefit(sub.plan,'templates')
   const isViewOnly = user?.role === 'view'
   const isAdministrator = user?.role === 'administrator'
   const { projects } = useAppSelector(s => s.project)
@@ -42,7 +47,7 @@ export default function DashboardPage() {
   }
   useEffect(()=>{
     const read=()=>{const params=new URLSearchParams(window.location.search),v=params.get('view')
-      setActiveTab(isTeamSection(v)||v==='teams'||v==='portfolios'||v==='users'?v:'projects')
+      setActiveTab(isTeamSection(v)||v==='subscription'||v==='teams'||v==='portfolios'||v==='users'?v:'projects')
       setArchived(params.get('archived') === '1')
       const create = params.get('create') === '1'
       setCreating(create)
@@ -80,7 +85,7 @@ export default function DashboardPage() {
   const [createError, setCreateError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!creating || !isAdministrator) return
+    if (!creating || !isAdministrator || !templatesAllowed) return
     const controller = new AbortController()
     setTemplates([]); setTemplateError(''); setTemplateLoading(true)
     teamRequest<TemplateSummary[]>('/api/project-templates', { cache: 'no-store', signal: controller.signal })
@@ -88,7 +93,7 @@ export default function DashboardPage() {
       .catch(e => { if (!controller.signal.aborted) setTemplateError(e.message) })
       .finally(() => { if (!controller.signal.aborted) setTemplateLoading(false) })
     return () => controller.abort()
-  }, [creating, isAdministrator, token, templateRefresh])
+  }, [creating, isAdministrator, token, templateRefresh,templatesAllowed])
   useEffect(() => {
     if (template) setNewProgressMode(template.progressMode)
     setTemplateStart(template?.startDate ?? '')
@@ -105,6 +110,7 @@ export default function DashboardPage() {
       router.push('/login')
       return
     }
+    if (user.subscription?.expired) {dispatch(setProjects([]));setLoading(false);return}
     let current=true
     setLoading(true);setLoadError('')
     authFetch('/api/projects')
@@ -181,15 +187,17 @@ export default function DashboardPage() {
   }
 
   if (!user) return null
+  const needed=requiredPlan[activeTab]
+  const membership=activeTab==='subscription'||(sub?.expired&&activeTab!=='teams')
 
   return (
     <WorkspaceShell section={activeTab} username={user.username} administrator={isAdministrator}
       teamName={user.teamName} onSectionChange={navigate} onLogout={handleLogout}
-      onCreate={!isAdministrator ? undefined : () => { navigate('projects'); setCreating(true) }}>
+      onCreate={!isAdministrator || sub?.expired ? undefined : () => { navigate('projects'); setCreating(true) }}>
       <header className="dashboard-header">
         <div className="dashboard-title">
           <span>我的工作区</span><WorkspaceIcon name="right" size={15} />
-          <h1>{isTeamSection(activeTab) ? TEAM_SECTIONS[activeTab] : activeTab === 'teams' ? '账户设置'
+          <h1>{membership?'会员与订阅':isTeamSection(activeTab) ? TEAM_SECTIONS[activeTab] : activeTab === 'teams' ? '账户设置'
             : activeTab === 'users' ? '超级管理中心' : activeTab === 'portfolios' ? '项目组合' : showingArchive ? '已归档项目' : '所有项目'}</h1>
         </div>
         <div className="dashboard-account">
@@ -198,7 +206,12 @@ export default function DashboardPage() {
         </div>
       </header>
       <div className="dashboard-content">
-        {activeTab==='teams'?<Teams onEnter={()=>{navigate('mine')}}/>:
+        {membership?<Membership key={user.teamId} team={user.teamId!} openTeams={()=>navigate('teams')}/>:
+        needed&&sub&&!includesBenefit(sub.plan,needed)?<section className="sub-locked">
+          <WorkspaceIcon name="lock" size={26}/><h2>{FEATURE_NAMES[needed]}</h2>
+          <p>当前为 {PLAN_NAMES[sub.plan]}，开通 {PLAN_NAMES[MIN_PLAN[needed]]} 或更高版本后可使用此功能。</p>
+          <button className="sub-primary" onClick={()=>navigate('subscription')}>查看套餐与权益</button></section>:
+        activeTab==='teams'?<Teams onEnter={()=>{navigate('mine')}} onSubscription={()=>navigate('subscription')}/>:
          activeTab==='message'?<Discussions key={user.teamId} projects={projects} userId={user.id} readOnly={isViewOnly}/>:activeTab==='time'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:
          activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}/>:
          activeTab === 'portfolios' ? <PortfolioManager projects={projects} readOnly={isViewOnly} /> : activeTab === 'users' && isAdministrator ? (
@@ -229,10 +242,10 @@ export default function DashboardPage() {
                   onChange={e => { setSource(e.target.value); setTemplateStart(''); setCreateError(null) }}>
                   <option value="">空项目或默认模板</option>
                   {templateId && !template && <option value={source} disabled>{templateLoading ? '正在加载模板…' : '模板不可用'}</option>}
-                  <optgroup label="团队模板">
+                  {templatesAllowed&&<optgroup label="团队模板">
                     {templates.map(t => <option key={t.id} value={'template:' + t.id}>模板 · {t.name}</option>)}
                     {!templates.length && <option disabled>{templateLoading ? '正在加载…' : '暂无可用模板'}</option>}
-                  </optgroup>
+                  </optgroup>}
                   <optgroup label="复制自">
                     {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </optgroup>

@@ -5,10 +5,12 @@ import Link from 'next/link'
 import {teamRequest} from '@/lib/client/teamRequest'
 import {PROJECT_HEALTH,type ProjectHealth} from '@/lib/projectWorkspace'
 import WorkspaceIcon from './WorkspaceIcon'
+import {useAppSelector} from '@/store/hooks'
+import {PLAN_NAMES} from '@/lib/subscription'
 import AppLogo from './AppLogo'
 
 import {TEAM_SECTIONS,type TeamSection} from '@/lib/teamWorkspace'
-export type DashboardSection='projects'|'users'|'portfolios'|'teams'|TeamSection
+export type DashboardSection='projects'|'users'|'portfolios'|'teams'|'subscription'|TeamSection
 export type WorkspaceSection=DashboardSection|'gantt'
 
 /** Shared navigation shell. Navigation stays separate from plan state and saving. */
@@ -26,6 +28,7 @@ export default function WorkspaceShell({ children, section, username, administra
   onLeave?: (event: MouseEvent<HTMLAnchorElement>) => void
   onLogout?: () => void
 }) {
+  const subscription=useAppSelector(s=>s.auth.user?.subscription)
   const [collapsed, setCollapsed] = useState(false)
   const [mobile,setMobile]=useState(false),[directory,setDirectory]=useState(false)
   // Selecting the current section doesn't change the route, but still dismisses its drawer.
@@ -38,10 +41,11 @@ export default function WorkspaceShell({ children, section, username, administra
   const [assignments,setAssignments]=useState(0)
   useEffect(()=>{
     let current=true
+    if(subscription?.expired)return
     const check=()=>{teamRequest<{unread:boolean;assignments?:number}>('/api/workspace/discussions?badge=1').then(v=>{if(current){setUnread(v.unread);setAssignments(v.assignments??0)}}).catch(()=>{})}
     check();const timer=setInterval(check,30000);window.addEventListener('discussion-read',check)
     return()=>{current=false;clearInterval(timer);window.removeEventListener('discussion-read',check)}
-  },[teamName,username,section])
+  },[teamName,username,section,subscription?.expired])
   const [query,setQuery]=useState(''),[health,setHealth]=useState('')
   const [items,setItems]=useState<{id:string;name:string;health_status:ProjectHealth}[]>([]),[error,setError]=useState('')
   useEffect(()=>{setMobile(false);setDirectory(false)},[section,teamName])
@@ -86,6 +90,13 @@ export default function WorkspaceShell({ children, section, username, administra
         {administrator && <Link href="/dashboard?view=users" aria-current={section === 'users' ? 'page' : undefined} onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('users')}:onLeave} title="超级管理中心"><WorkspaceIcon name="admin" /><span className="sidebar-label">超级管理中心</span></Link>}
       </nav>
       <div className="workspace-sidebar-footer">
+        {subscription&&<Link className="sub-link" aria-current={section==='subscription'?'page':undefined}
+          data-state={subscription.expired?'expired':subscription.plan} href="/dashboard?view=subscription" title="会员与订阅"
+          onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('subscription')}:onLeave}>
+          <WorkspaceIcon name="subscription" size={18}/>
+          <span className="sidebar-label"><strong>{subscription.expired?'恢复会员':subscription.plan==='trial'?'升级账户':'会员与订阅'}</strong>
+            <small>{subscription.expired?'会员已到期':subscription.plan==='trial'?'剩余 '+subscription.daysLeft+' 天 · 全功能':subscription.plan==='legacy'?'长期有效':PLAN_NAMES[subscription.plan]+(subscription.autoRenew?' · 自动续期':' · 剩余 '+subscription.daysLeft+' 天')}</small></span>
+        </Link>}
         <Link className="workspace-logout" href="/dashboard?view=teams" onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('teams')}:onLeave} title="账户设置 · 团队与资源"><WorkspaceIcon name="settings" /><span className="sidebar-label">账户设置</span></Link>
         {onLogout && <button type="button" className="workspace-logout" onClick={onLogout} title="退出登录"><WorkspaceIcon name="logout" /><span className="sidebar-label">退出登录</span></button>}
       </div>

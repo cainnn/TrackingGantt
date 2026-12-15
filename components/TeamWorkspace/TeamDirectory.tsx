@@ -1,6 +1,7 @@
 'use client'
 import {useEffect,useState,type FormEvent} from 'react'
 import {postTeam,teamRequest,projectCandidates,type ProjectCandidate} from '@/lib/client/teamRequest'
+import {isPlan} from '@/lib/subscription'
 import {useAppSelector} from '@/store/hooks'
 import {RESOURCE_KINDS,costUnit,type VirtualResource,type ResourceKind} from '@/lib/teamWorkspace'
 
@@ -47,7 +48,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
     <p className="directory-note">{tab==='resources'?'虚拟资源只用于排期、工作负载与成本，无登录账号，不占席位。转换为真实用户请进入对应项目的「人员 → 虚拟资源」。':
       project?'已激活的成员可以分配任务。项目权限决定成员能查看和修改的内容，分配任务不会改变权限。':
       '接受邀请后才能登录工作区。加入具体项目后，成员才能查看该项目和接收任务分配。'}</p>
-    {!project&&seats&&<div className="seat-summary"><span>已激活 <strong>{seats.active}</strong></span><span>邀请预留 <strong>{seats.reserved}</strong></span><span>可用席位 <strong>{seats.seat_limit===null?'不限':seats.seat_limit-seats.active-seats.reserved}</strong></span>{user?.role==='administrator'&&<button onClick={()=>open('seats')}>设置席位</button>}{user?.role==='administrator'&&<button onClick={()=>open(action==='mail'?'':'mail')}>发件邮箱设置</button>}</div>}
+    {!project&&seats&&<div className="seat-summary"><span>已激活 <strong>{seats.active}</strong></span><span>邀请预留 <strong>{seats.reserved}</strong></span><span>可用席位 <strong>{seats.seat_limit===null?'不限':seats.seat_limit-seats.active-seats.reserved}</strong></span>{user?.role==='administrator'&&(isPlan(user.subscription?.plan)?<a href="/dashboard?view=subscription">调整套餐席位</a>:<button onClick={()=>open('seats')}>设置席位</button>)}{user?.role==='administrator'&&<button onClick={()=>open(action==='mail'?'':'mail')}>发件邮箱设置</button>}</div>}
     <div className="directory-tools"><input type="search" placeholder={tab==='resources'?'搜索虚拟资源':'搜索成员'} aria-label="搜索团队目录" value={search} onChange={e=>setSearch(e.target.value)}/>
       {manage&&tab==='members'&&<>{project&&<button onClick={()=>open('grant')}>从工作区添加</button>}<button className="primary-action" onClick={()=>open('invite')}>邀请成员</button></>}
       {manage&&tab==='resources'&&<button onClick={()=>open('resource')}>＋ 创建虚拟资源</button>}</div>
