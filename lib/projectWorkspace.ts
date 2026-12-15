@@ -1,9 +1,7 @@
 import type { ProgressMode, Task } from '../types'
 import type { ProjectSettings } from './projectSettings'
-import { allocationCalendar, capacityInSpan, capacityPerDay, estimatedHours, taskEfforts } from './effort'
-import { calendarDay } from './workCalendar'
 import { MAX_BUDGET_CENTS } from './projectBudget'
-import { dayString, leafTasks, taskDays, workday, workingDays } from './workloadDays'
+export { workload, combinedWorkload, type LoadCell } from './resourceWorkload'
 export { dayNumber, dayString, workday, workingDays, leafTasks, taskDays, calendarTasks } from './workloadDays'
 import { computeTaskProgress, dueAt, progressWindow } from './projectProgress'
 
@@ -123,92 +121,4 @@ export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDat
   if (stage && acceptsStage(task, stage, statusDate, mode)) return stage
   const p = computeTaskProgress(task, statusDate, mode, settings)
   return p >= 100 ? 'done' : p > 0 ? 'in_progress' : 'open'
-}
-export interface LoadCell { taskIds: string[]; hours: number; missingEstimates: number; capacity: number }
-/** Calculate in project working time when a project has explicit rules.
- * Distribute fixed estimates at capacity until exhausted. Show any excess on
- * the last assigned day so under-allocation stays visible. */
-function configuredWorkload(tasks: Task[], meta: Record<string, TaskMeta>, resources: Resource[], start: number, days: number, settings: ProjectSettings) {
-  const assignments = leafTasks(tasks).filter(t => !t.inactive).flatMap(task =>
-    taskEfforts(task, meta[task.id], resources).map(person => ({
-      task, person, span: taskDays(task), total: capacityInSpan(task, settings, person),
-      effort: estimatedHours(task, settings, person),
-    })))
-  const names = [...new Set([...resources.map(r => r.name), ...assignments.map(a => a.person.name)])]
-  return names.sort((a, b) => a.localeCompare(b, 'zh-CN')).map(name => {
-    const person = resources.find(p => p.name === name) ?? {name, hoursPerDay:8}
-    const calendar = allocationCalendar(settings, person)
-    const assigned = assignments.filter(a => a.person.name === name)
-    return { name, cells: Array.from({length: days}, (_, i): LoadCell => {
-      const day = start + i
-      const capacity = name === '未分配' || !calendarDay(calendar,day) ? 0 : capacityPerDay(settings,person)
-      const cell: LoadCell = { capacity, hours:0, taskIds:[], missingEstimates:0 }
-      for (const { task, span, effort, total } of assigned) {
-        if (!span || day < span.start || day > span.end) continue
-        const today = capacityInSpan(task, settings, person, day)
-        if (total && !today) continue
-        let hours = 0
-        if (effort == null) cell.missingEstimates++
-        else if (!total) hours = effort / (span.end - span.start + 1)
-        else if (settings.workloadMode === 'estimate') {
-          const prior = day === span.start ? 0 : capacityInSpan({ ...task, end_date: dayString(day) }, settings, person)
-          const remaining = Math.max(0, effort - prior)
-          if (!remaining && effort > 0) continue
-          hours = prior + today >= total - 1e-8 ? remaining : Math.min(today,remaining)
-        } else hours = effort * today / total
-        cell.taskIds.push(task.id)
-        cell.hours += hours
-      }
-      return cell
-    }) }
-  })
-}
-export function workload(tasks: Task[], meta: Record<string, TaskMeta>, resources: Resource[], start: number, days = 14, settings?: ProjectSettings | null) {
-  if (settings) return configuredWorkload(tasks, meta, resources, start, days, settings)
-  const leaves = leafTasks(tasks).filter(t => !t.inactive)
-  const spans=leaves.flatMap(task=>{
-    const span=taskDays(task),entry=meta[task.id]
-    if(entry?.people?.length)return entry.people.map(person=>({task,span,name:person.username,effort:person.hours}))
-    const name=entry?.people?'未分配':task.assignee?.trim()||'未分配'
-    return [{task,span,name,effort:entry?.effortHours}]
-  })
-  const names=[...new Set([...resources.map(r=>r.name),...spans.map(row=>row.name)])].sort((a,b)=>a.localeCompare(b,'zh-CN'))
-  return names.map(name => ({ name, cells: Array.from({ length: days }, (_, i): LoadCell => {
-    const day = start + i
-    const resource=resources.find(r=>r.name===name)
-    const capacity = name === '未分配' || !workday(day,resource?.workdays) ? 0 : resource?.hoursPerDay ?? 8
-    const assigned = spans.filter(({name: assignee, span}) => assignee === name && span && span.start <= day && span.end >= day)
-    let hours = 0, missingEstimates = 0
-    for (const { effort, span } of assigned) {
-      if (effort == null) { missingEstimates++; continue }
-      const count = workingDays(span!.start, span!.end,resource?.workdays)
-      // Weekend-only work is shown on its scheduled days, with zero normal capacity.
-      if (count ? workday(day,resource?.workdays) : true) hours += effort / (count || span!.end - span!.start + 1)
-    }
-    return { taskIds: assigned.map(x => x.task.id), hours, missingEstimates, capacity }
-  }) }))
-}
-
-// Each project's calendar determines its hours. A shared person's daily capacity is counted once.
-export function combinedWorkload(tasks:Task[],meta:Record<string,TaskMeta>,calendars:Record<string,Resource[]>,start:number,days:number,settings?:Record<string,ProjectSettings|null|undefined>) {
-  const byProject = new Map<string,Task[]>()
-  for(const t of tasks){
-    const group=byProject.get(t.project_id)
-    if(group)group.push(t);else byProject.set(t.project_id,[t])
-  }
-  const combined=new Map<string,LoadCell[]>()
-  for(const project of new Set([...byProject.keys(),...Object.keys(calendars)])){
-    for(const row of workload(byProject.get(project)??[],meta,calendars[project]??[],start,days,settings?.[project])){
-      const existing=combined.get(row.name)
-      if(!existing){combined.set(row.name,row.cells);continue}
-      row.cells.forEach((cell,i)=>{
-        const total=existing[i]
-        total.taskIds.push(...cell.taskIds)
-        total.hours+=cell.hours
-        total.missingEstimates+=cell.missingEstimates
-        total.capacity=Math.min(total.capacity,cell.capacity)
-      })
-    }
-  }
-  return [...combined].sort(([a],[b])=>a.localeCompare(b,'zh-CN')).map(([name,cells])=>({name,cells}))
 }
