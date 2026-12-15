@@ -27,6 +27,7 @@ async function run(){
   accounts.push(email)
   const owner=await api(null,'/auth/register','POST',{username:'owner_'+key,email,password},201)
   team=owner.user.teamId
+  await db.query("UPDATE teams SET name='华南工程协作组' WHERE id=$1",[team])
   const token=(await api(admin.token,'/teams','POST',{action:'switch',team})).token
   const get=(actor=owner.token)=>api(actor,'/subscription')
   const change=(actor,revision,action,data={},status)=>api(actor,'/subscription','POST',{teamId:team,revision,action,...data},status)
@@ -92,6 +93,7 @@ async function run(){
   await api(guest,'/subscription','GET',undefined,403)
   await api(guest,'/projects/'+project)
   const reserve=(await dir({action:'invite',emails:'reserved_'+key+'@example.invalid'})).links[0]
+  if(process.argv.includes('--browser'))await browserFlow({owner,token,admin,team,get,member})
   const beforeExpiration=await get()
   assert.equal(beforeExpiration.summary.plan,'trial')
   const expire=()=>db.query("UPDATE team_subscriptions SET anchor_at=now()-interval '15 days',period_start=now()-interval '15 days',ends_at=now()-interval '1 day',auto_renew=false WHERE team_id=$1",[team])
@@ -106,6 +108,7 @@ async function run(){
   await api(token,'/workspace/overview?view=mine','GET',undefined,402)
   await api(owner.token,'/teams','POST',{action:'invite',role:'member'},402)
   await api(token,'/teams')
+  if(process.argv.includes('--browser'))await expiredFlow(owner)
   const nextRevision=beforeExpiration.revision
   await change(owner.token,nextRevision,'apply',business)
   const pending=(await get()).pending
@@ -156,6 +159,7 @@ async function run(){
   await api(token,'/projects/'+project)
   await change(token,(await get()).revision,'restore',{},403)
   if(process.argv.includes('--benefits'))await benefitChecks({token,owner,guest,project,get,change,dir,advanced,business,enterprise})
+  if(process.argv.includes('--browser'))await finalFlow({owner,token,get})
   // Simulate a migrated license on this isolated fixture only.
   await db.query("UPDATE team_subscriptions SET legacy_eligible=true,legacy_limit=NULL WHERE team_id=$1",[team])
   await change(token,(await get()).revision,'restore')
@@ -211,6 +215,7 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
   await api(token,work,'PATCH',{action:'task',patch:{priority:'high'},taskId:t.id,revision})
   assert.equal((await api(token,'/workspace/dashboard?project='+project)).showCost,false)
   assert.equal((await api(token,'/workspace/resources?project='+project)).canConvert,false)
+  if(process.argv.includes('--browser'))await limitedFlow({owner,token,project})
   await set(advanced)
   await api(token,'/project-templates')
   await api(token,tasks,'PUT',[{id:t.id,custom_values:{[field.id]:'ADC'}}])
@@ -234,6 +239,209 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
   assert.ok(older.length && !older.some(e=>latest.some(o=>e.id===o.id)))
   await api(owner.token,'/subscription?before=NaN','GET',undefined,400)
 }
+  const puppeteer=require('puppeteer')
+  const fs=require('node:fs'),path=require('node:path')
+  const preview=process.env.MEMBERSHIP_PREVIEW_DIR
+  if(preview)fs.mkdirSync(preview,{recursive:true,mode:0o700})
+  const launch=async()=>{ browser=await puppeteer.launch({headless:true,args:['--no-sandbox']}) }
+  const errors=[],denied=[]
+  async function open(actor,route,width=1440) {
+    const context=await browser.createBrowserContext()
+    const page=await context.newPage()
+    page.setDefaultTimeout(18000)
+    await page.setViewport({width,height:width>=1000?900:844,deviceScaleFactor:1})
+    if(actor)await page.setCookie({name:'token',value:actor,url:url.origin})
+    page.on('pageerror',e=>errors.push(e.message.slice(0,140)))
+    page.on('response',r=>{if(r.status()>=400&&new URL(r.url()).pathname.startsWith('/api/'))denied.push([r.status(),new URL(r.url()).pathname])})
+    await page.goto(new URL(route,url).href,{waitUntil:'domcontentloaded'})
+    return page
+  }
+  async function click(page,scope,text) {
+    const button=await page.waitForFunction((s,t)=>[...document.querySelectorAll(s)].find(b=>b.textContent.trim()===t&&!b.disabled&&b.getClientRects().length),{},scope,text)
+    await button.asElement().click()
+  }
+  const close=page=>page.browserContext().close()
+  async function shot(page,name) {
+    if(!preview)return
+    await page.evaluate(()=>document.fonts.ready)
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
+    await page.screenshot({path:path.join(preview,name+'.png')})
+  }
+  async function fits(page,selector) {
+    assert.deepEqual(await page.$$eval(selector,nodes=>nodes.filter(el=>{
+      const r=el.getBoundingClientRect()
+      return r.width>0&&(r.left<-.9||r.right>innerWidth+.9||el.scrollWidth>el.clientWidth+2)
+    }).map(el=>[el.tagName,el.className,el.clientWidth,el.scrollWidth])),[],selector+' must fit on screen')
+  }
+
+  const root='/dashboard?view=subscription'
+  const waitText=(page,sel,txt)=>page.waitForFunction((s,t)=>document.querySelector(s)?.textContent.includes(t),{},sel,txt)
+  const dialog=async page=>{await page.waitForSelector('.sub-dialog[open]',{visible:true});await fits(page,'.sub-dialog,.sub-dialog-body,.sub-dialog footer')}
+  const confirm=async(page,success)=>{
+    await page.click('.sub-dialog [type=submit]')
+    await waitText(page,'.sub-success',success)
+    await page.waitForSelector('.sub-reload:not([disabled])')
+    await page.waitForSelector('.sub-dialog',{hidden:true})
+  }
+  const plan=name=>'.sub-plan[data-plan="'+name+'"] .sub-choose'
+  const fitAll=async page=>{
+    await fits(page,'.dashboard-content,.sub-page,.sub-toolbar,.sub-summary,.sub-plan,.sub-usage,.sub-current,.sub-plan h3,.sub-price,.sub-controls,.sub-tabs,.sub-stepper,.sub-pending,.sub-history')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  }
+  async function browserFlow({owner,token,admin,get,member}) {
+    await launch()
+    const trial=await open(owner.token,'/dashboard?view=teams')
+    await trial.waitForSelector('.sub-access')
+    await trial.click('.sub-access button')
+    await waitText(trial,'.sub-current','剩余 14 天')
+    await trial.waitForSelector(plan('business'))
+    assert.equal(new URL(trial.url()).searchParams.get('view'),'subscription')
+    assert.equal(await trial.$$eval('.sub-plan',e=>e.length),4)
+    assert.equal(await trial.$eval('#sub-seats',e=>e.value),'5')
+    await fitAll(trial)
+    await shot(trial,'trial')
+    await trial.click('.sub-compare summary')
+    await trial.$eval('.sub-compare',el=>el.scrollIntoView({block:'end'}))
+    await trial.waitForSelector('.sub-compare table',{visible:true})
+    await shot(trial,'comparison')
+    await trial.click('.sub-compare summary')
+    await click(trial,'.sub-cycle button','月付')
+    await waitText(trial,'.sub-plan[data-plan=business] .sub-total','$120')
+    await trial.click(plan('enterprise'))
+    assert.equal(await trial.$eval('.sub-cycle [aria-pressed=true]',el=>el.textContent),'年付')
+    for(let i=0;i<3;i++)await trial.click('[aria-label=增加席位]')
+    await waitText(trial,'.sub-plan[data-plan=business] .sub-total','$4,080')
+    await trial.click('#sub-seats',{clickCount:3})
+    await trial.keyboard.type('3')
+    assert.equal(await trial.$$eval('.sub-choose:disabled',els=>els.length),4)
+    await trial.click('[aria-label=增加席位]')
+    await trial.click(plan('business'))
+    await dialog(trial)
+    await waitText(trial,'.sub-dialog','$1,140')
+    await shot(trial,'quote')
+    await trial.keyboard.press('Escape')
+    await trial.waitForSelector('.sub-dialog',{hidden:true})
+    assert.equal((await get()).pending,null)
+    await trial.click(plan('business'))
+    await dialog(trial)
+    await trial.click('.sub-auto input')
+    await confirm(trial,'已提交')
+    await waitText(trial,'.sub-pending','Business')
+    assert.equal((await get()).pending.autoRenew,false)
+    await click(trial,'.sub-pending button','撤回申请')
+    await dialog(trial)
+    await confirm(trial,'已撤回')
+    await trial.click(plan('advanced'))
+    await dialog(trial)
+    await confirm(trial,'已提交')
+    await waitText(trial,'.sub-pending','Advanced')
+    await shot(trial,'pending')
+    await close(trial)
+    const read=await open(member.token,root,1024)
+    await read.waitForSelector('.sub-compare')
+    assert.equal(await read.$('.sub-choose,.sub-pending,.sub-history'),null)
+    assert.equal(await read.$$eval('.sub-tabs button',b=>b.length),1)
+    await fitAll(read)
+    await shot(read,'viewer')
+    await close(read)
+    const review=await open(admin.token,root)
+    await review.waitForSelector('.sub-tabs button:nth-child(3)')
+    await shot(review,'legacy')
+    await review.click('.sub-tabs button:nth-child(3)')
+    await waitText(review,'.sub-history','华南工程协作组')
+    await shot(review,'queue')
+    await click(review,'.sub-review','切换并查看')
+    await waitText(review,'.sub-toolbar','华南工程协作组')
+    await waitText(review,'.sub-pending','Advanced')
+    await review.click('.sub-pending .sub-primary')
+    await dialog(review)
+    await shot(review,'approve')
+    await click(review,'.sub-dialog footer button','取消')
+    await click(review,'.sub-pending button','退回')
+    await dialog(review)
+    assert.equal(await review.$eval('.sub-dialog button[type=submit]',b=>b.disabled),true)
+    await review.type('.sub-dialog textarea','请确认所需席位')
+    await confirm(review,'已退回')
+    assert.equal((await get()).pending,null)
+    await close(review)
+    for(const width of [320,390,540,710,850,984,1200,1366]){
+      const page=await open(token,root,width)
+      await page.waitForSelector('.sub-plans')
+      await fitAll(page)
+      if(width===390){
+        await shot(page,'phone')
+        await page.click(plan('business'))
+        await dialog(page)
+        await shot(page,'quote-phone')
+        await page.keyboard.press('Escape')
+        await page.waitForSelector('.sub-dialog',{hidden:true})
+        await page.click('.mobile-workspace-toggle')
+        await page.waitForSelector('.sub-link',{visible:true})
+        await shot(page,'sidebar-phone')
+      }
+      await close(page)
+    }
+    assert.deepEqual(errors,[])
+    assert.deepEqual(denied,[])
+    console.log('Desktop, phone, approval queue, eligibility and application flows passed')
+  }
+  async function expiredFlow(owner) {
+    const page=await open(owner.token,'/dashboard')
+    await waitText(page,'.sub-expired','到期')
+    await fitAll(page)
+    await shot(page,'expired')
+    await click(page,'.sub-usage button','切换工作区')
+    await page.waitForSelector('.team-picker')
+    assert.equal(await page.$('.seat-summary'),null)
+    await page.click('.sub-link')
+    await page.waitForSelector('.sub-expired')
+    await close(page)
+  }
+  async function limitedFlow({owner,token}) {
+    const blocked=await open(owner.token,'/dashboard?view=load')
+    await waitText(blocked,'.sub-locked','Business')
+    await shot(blocked,'locked')
+    await blocked.click('.sub-locked button')
+    await waitText(blocked,'.sub-current','Core')
+    await close(blocked)
+    const directory=await open(token,'/dashboard?view=teams')
+    await waitText(directory,'.seat-summary','调整套餐席位')
+    assert.equal(await directory.$eval('.seat-summary',el=>el.innerText.includes('设置席位')),false)
+    await close(directory)
+  }
+  async function finalFlow({token,get}){
+    const page=await open(token,root)
+    await waitText(page,'.sub-current','Enterprise')
+    await click(page,'.sub-current button','取消自动续期')
+    await dialog(page)
+    await confirm(page,'已更新')
+    await waitText(page,'.sub-current','到期停止')
+    assert.equal((await get()).summary.autoRenew,false)
+    await click(page,'.sub-current button','开启自动续期')
+    await dialog(page)
+    await confirm(page,'已更新')
+    await waitText(page,'.sub-current','自动续期')
+    await page.click(plan('business'))
+    await dialog(page)
+    await waitText(page,'.sub-dialog','结转下期')
+    await shot(page,'credit')
+    await confirm(page,'已开通')
+    await waitText(page,'.sub-current','Business')
+    assert.equal((await get()).summary.plan,'business')
+    await shot(page,'active')
+    await click(page,'.sub-tabs button','变更记录')
+    await page.waitForSelector('.sub-amount button')
+    await fitAll(page)
+    await shot(page,'history')
+    if(process.argv.includes('--benefits')){
+      await click(page,'.sub-history>button','更早记录')
+      await page.waitForFunction(()=>document.querySelectorAll('.sub-history article').length>20)
+    }
+    await close(page)
+    assert.deepEqual(errors,[])
+    assert.deepEqual(denied,[])
+    console.log('Expired, restore, renewal, downgrade, statement and workspace boundaries passed')
+  }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
   if(browser)await browser.close()
   if(team){
