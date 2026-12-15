@@ -152,7 +152,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
     )
     const headers = await planRevisionHeaders(client, id, req.headers)
     await client.query('COMMIT')
-    return NextResponse.json(success(result.rows[0]), { headers })
+    const {project_right,project_access,is_project_manager}=existing.rows[0]
+    return NextResponse.json(success(publicProject({...result.rows[0],project_right,project_access,is_project_manager},auth.value)), { headers })
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     if (err instanceof PlanSaveConflict) return NextResponse.json(failure(err.message, 409), { status: 409 })

@@ -33,7 +33,7 @@ export async function statusProject(client: PoolClient, id: string, auth: JwtPay
   if (review && !canRecordStatus({ ...auth, id: auth.userId }, project)) {
     throw new StatusVersionError('仅有编辑权限的项目经理、项目所有者和管理员可核对进度', 403)
   }
-  return isHourlyProject(project.time_granularity)
+  return {hourly:isHourlyProject(project.time_granularity),project}
 }
 
 export async function readStatusVersions(client: PoolClient, id: string, versionId: string | null) {

@@ -29,6 +29,7 @@ export default function ConvertResource({project,source,revision,count,onClose,o
     return ()=>{current=false;dialog.close()}
   },[project])
   const assigned=directory?.members.find(m=>m.id===member)
+  const viewer=!!candidates.find(m=>m.id===member)?.viewer
   const pending=directory?.invites.find(i=>i.conversion_resource_id===source.id&&i.status!=='expired')
   async function confirm() {
     if(busy||!directory||pending)return
@@ -63,11 +64,11 @@ export default function ConvertResource({project,source,revision,count,onClose,o
             <option value="">请选择团队成员</option>
             <optgroup label="已在项目中">{directory.members.map(m=><option key={m.id} value={m.id}>{m.username}</option>)}</optgroup>
             {candidates.length>0&&<optgroup label="工作区成员（将加入项目）">
-              {candidates.map(m=><option key={m.id} value={m.id}>{m.username}</option>)}
+              {candidates.map(m=><option key={m.id} value={m.id}>{m.username}{m.viewer?'（只读）':''}</option>)}
             </optgroup>}
           </select>
         </label>:<label>受邀人邮箱<input type="email" required value={email} placeholder="请输入对方的邮箱地址" autoComplete="off" onChange={e=>setEmail(e.target.value)}/></label>}
-        {method==='existing'&&assigned?<p>保留{assigned.owner?'项目所有者':assigned.super?'超级管理员':rightTitle(memberMode(assigned))}权限。同一任务的已有工时将合并。</p>:
+        {method==='existing'&&viewer?<p>该工作区成员拥有只读权限，加入项目后只能查看。</p>:method==='existing'&&assigned?<p>保留{assigned.owner?'项目所有者':assigned.super?'超级管理员':rightTitle(memberMode(assigned))}权限。同一任务的已有工时将合并。</p>:
           (method==='invite'||member)&&<div>项目权限<AccessSelect describe value={access} onChange={setAccess}/></div>}
         {method==='invite'&&<p>新成员接受邀请后再转交当时的任务。此前仍可使用虚拟资源。新账号将占用一个席位。</p>}
         <footer>

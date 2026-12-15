@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { applyImportedDetails } from '@/lib/server/importWorkspace'
 import { InputError } from '@/lib/server/teamApi'
 import { validReportedPercent } from '@/lib/projectProgress'
@@ -122,6 +123,8 @@ export async function GET(req: NextRequest, { params }: Params) {
         state.planBaseline=null
         state.lines=[]
         state.customFields=[]
+        // Reassignments change the visible plan without changing any scheduling field.
+        state.revision=createHash('sha256').update(JSON.stringify({...state,revision:undefined})).digest('hex')
       }
       await client.query('COMMIT')
       if (!saveState) return NextResponse.json(success({tasks:state.tasks,dependencies:state.dependencies}),{headers:{'Cache-Control':'no-store'}})

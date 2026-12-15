@@ -55,9 +55,9 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
       {action==='grant'&&<form className="member-form" onSubmit={e=>{e.preventDefault();void save({action,members:selected,...grantOptions(access)})}}>
         <h3>从工作区选择项目成员</h3>
         <div className="member-choices">{candidates?.map(m=><label key={m.id}>
-          <input type="checkbox" checked={selected.includes(m.id)} onChange={e=>setSelected(e.target.checked?[...selected,m.id]:selected.filter(v=>v!==m.id))}/>{m.username}
+          <input type="checkbox" disabled={m.viewer&&access!=='view'} checked={selected.includes(m.id)} onChange={e=>setSelected(e.target.checked?[...selected,m.id]:selected.filter(v=>v!==m.id))}/>{m.username}{m.viewer?'（仅允许只读）':''}
         </label>)}{!candidates&&<p>正在读取可添加成员…</p>}{candidates?.length===0&&<p>当前工作区的成员均已加入此项目</p>}</div>
-        <div>项目权限<AccessSelect managerOption describe value={access} onChange={setAccess}/></div>
+        <div>项目权限<AccessSelect managerOption describe value={access} onChange={v=>{setAccess(v);if(v!=='view')setSelected(prev=>prev.filter(id=>!candidates?.find(m=>m.id===id)?.viewer))}}/></div>
         <button type="submit" disabled={busy||!selected.length}>加入项目</button>
       </form>}
       {action==='invite'&&<form className="member-form" onSubmit={e=>{e.preventDefault();void save({action,emails,role,access})}}>

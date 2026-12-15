@@ -51,7 +51,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   async function addMember(m:ProjectCandidate){
     setAdding(true)
     try{
-      await postTeam('/api/team-directory',{action:'grant',members:[m.id],project,access})
+      await postTeam('/api/team-directory',{action:'grant',members:[m.id],project,access:m.viewer?'view':access})
       onReload();setExtra(null);setMessage('');setAdded(m.username+' 已加入项目。勾选后即可分配任务。')
     }
     catch(e){setMessage((e as Error).message)}finally{setAdding(false)}
@@ -93,7 +93,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
       {available&&<section className="picker-add-members">
         {available.length?<><strong>授予项目访问权限</strong>
           <AccessSelect value={access} onChange={setAccess} describe disabled={adding}/>
-          <div className="resource-tools">{available.map(m=><button type="button" key={m.id} disabled={adding||busy} onClick={()=>addMember(m)}>{m.username} · 加入项目</button>)}</div>
+          <div className="resource-tools">{available.map(m=><button type="button" key={m.id} disabled={adding||busy} onClick={()=>addMember(m)}>{m.username}{m.viewer?'（只读）':''} · 加入项目</button>)}</div>
         </>:'全部团队成员均已加入项目'}
       </section>}
       {(message||error)&&<p role="alert">{message||error} <button type="button" onClick={()=>{onReload();directory.reload();setVirtualDraft(null)}}>重新加载</button></p>}

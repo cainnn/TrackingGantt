@@ -17,10 +17,10 @@ export function GET(req:NextRequest) {
     if(params.has('candidates')) {
       if(!project) throw new InputError('请选择项目')
       if(!manage) throw new InputError('需要项目人员管理权限',403)
-      const candidates=await db.query(`SELECT u.id,u.username FROM team_members tm JOIN users u ON u.id=tm.user_id
+      const candidates=await db.query(`SELECT u.id,u.username,tm.role='viewer' AS viewer FROM team_members tm JOIN users u ON u.id=tm.user_id
         WHERE tm.team_id=$1 AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=$2 AND pm.user_id=u.id)
         ORDER BY u.username,u.id`,[team,project])
-      return {members:candidates.rows}
+      return {members:candidates.rows.map(({id,username,viewer})=>({id,username,...(viewer&&{viewer:true})}))}
     }
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
     const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId) : (await db.query(`SELECT u.id,u.username,u.email,m.role,
@@ -108,10 +108,10 @@ export function POST(req:NextRequest) {
       if(data.member){
         const member=id(data.member)
         if(data.emails) throw new InputError('请选择一位成员或填写一个邮箱')
-        const active=await db.query(`SELECT 1 FROM team_members WHERE team_id=$1 AND user_id=$2`,[team,member])
+        const active=await db.query(`SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2`,[team,member])
         if(!active.rowCount) throw new InputError('请选择当前工作区的已激活成员',409)
         await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode,project_right)
-          VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[project,member,mode.mode,mode.right])
+          VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[project,member,active.rows[0].role==='viewer'?'view':mode.mode,active.rows[0].role==='viewer'?null:mode.right])
         return convertResource(db,project,source,member)
       }
     }

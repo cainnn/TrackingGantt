@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import type { JwtPayload } from '../auth'
 import type { ImportDetails, ImportDirectory, ResourceTarget } from '../importPlan'
 import { validateTaskMeta, type TaskMeta } from '../projectWorkspace'
+import { canSeeBudget } from '../projectRights'
 import { projectMembers } from './projectMembers'
 import { id, InputError, label } from './teamApi'
 
@@ -44,6 +45,12 @@ export async function applyImportedDetails(db:PoolClient, project:string, user:J
     catch (e) { throw new InputError((e as Error).message) }
     return {id,meta,assignments:assignments?.map(target)}
   })
+  const permission=!creating&&user.role!=='administrator'?(await db.query(
+    'SELECT project_right FROM project_memberships WHERE project_id=$1 AND user_id=$2',[project,user.userId])).rows[0]:null
+  const costs=canSeeBudget(permission?.project_right)
+  if(!costs&&entries.some(e=>Object.hasOwn(e.meta,'budgetCents')||e.assignments?.some(a=>a.kind!=='member'))) {
+    throw new InputError('导入成本与虚拟资源需要项目管理员权限',403)
+  }
   const directory = await importDirectory(db,user, creating ? undefined : project)
   const members = new Map(directory.members.map(m=>[m.id,m.username]))
   const existing = new Map(directory.resources.map(r=>[r.id,r]))
@@ -99,7 +106,7 @@ export async function applyImportedDetails(db:PoolClient, project:string, user:J
   for (const row of entries) {
     const meta:TaskMeta = {...taskMeta[row.id],...row.meta}
     if (row.assignments) {
-      reassigned.push(row.id)
+      if(costs)reassigned.push(row.id)
       meta.people=[]
       const people = new Set<string>(), virtual = new Set<string>()
       for (const a of row.assignments) {
@@ -111,7 +118,10 @@ export async function applyImportedDetails(db:PoolClient, project:string, user:J
       const cents = Math.round((meta.effortHours ?? 0)*100)
       let ordinal=0
       const portion = () => (Math.floor(cents/count)+(ordinal++ < cents%count ? 1 : 0))/100
-      for (const userId of people) meta.people.push({userId,username:members.get(userId)!,hours:portion()})
+      for (const userId of people) {
+        const prior=taskMeta[row.id]?.people?.find(p=>p.userId===userId)?.convertedCostCents
+        meta.people.push({userId,username:members.get(userId)!,hours:portion(),...(prior!==undefined&&{convertedCostCents:prior})})
+      }
       for (const key of virtual) allocations.push({task:row.id,resource:key,
         quantity:existing.has(key) && existing.get(key)?.kind!=='labor' ? 0 : portion()})
     }

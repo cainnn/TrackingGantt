@@ -5,6 +5,7 @@ import { isUuid } from '@/lib/projectAccessPolicy'
 import { failure, success } from '@/lib/result'
 import { lockAndCheckPlan, PLAN_REVISION_HEADER } from '@/lib/server/planRevision'
 import { prepareStatus, readStatusVersions, saveStatusVersion, statusProject, StatusVersionError } from '@/lib/server/statusVersions'
+import { visibleMeta } from '@/lib/server/scopedProject'
 import { StatusInputError } from '@/lib/statusVersion'
 
 type Params = { params: Promise<{ id: string }> }
@@ -27,7 +28,7 @@ async function handle(req: NextRequest, { params }: Params, writing: boolean) {
     await client.query(writing ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
     // Revision validation must follow the idempotency check for a lost response.
     if (writing) await lockAndCheckPlan(client, id, new Headers(), true)
-    const hourly = await statusProject(client, id, auth.value, writing || prepare, writing)
+    const {hourly,project} = await statusProject(client, id, auth.value, writing || prepare, writing)
     if (writing) {
       if (!revision || !/^[a-f0-9]{64}$/.test(revision)) throw new StatusVersionError('请先读取最新计划再保存状态日期版本', 428)
       const result = await saveStatusVersion(client, id, auth.value, hourly, body, revision)
@@ -36,6 +37,10 @@ async function handle(req: NextRequest, { params }: Params, writing: boolean) {
         headers: { ...privateHeaders, [PLAN_REVISION_HEADER]: result.plan.revision } })
     }
     const value = prepare ? (await prepareStatus(client, id, hourly)).source : await readStatusVersions(client, id, versionId)
+    if(versionId && !prepare && value.snapshot?.workspace?.taskMeta) {
+      const workspace=value.snapshot.workspace
+      workspace.taskMeta=visibleMeta(workspace.taskMeta,project,auth.value.userId)
+    }
     await client.query('COMMIT')
     return NextResponse.json(success(value), { headers: privateHeaders })
   } catch (err) {
