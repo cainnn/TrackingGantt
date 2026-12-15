@@ -92,9 +92,9 @@ async function expect(width,position) {
       line.getBoundingClientRect().left-ticks[i]?.querySelector('line').getBoundingClientRect().left,
       Number(ticks[i]?.querySelector('line').getAttribute('y1'))])
     const bounds=header.getBoundingClientRect()
-    const labels=[...header.querySelectorAll('[data-period-label] text, [data-calendar-year] text')].map(text=>{
+    const labels=[...header.querySelectorAll('[data-period-label] text, [data-calendar-year] text, [data-hour-date]')].map(text=>{
       const r=text.getBoundingClientRect(), parent=text.parentElement.dataset
-      return [text.textContent,parent.periodLabel || parent.calendarYear,r.left-bounds.left,bounds.right-r.right]
+      return [text.textContent,parent.periodLabel || parent.calendarYear || text.dataset.hourDate,r.left-bounds.left,bounds.right-r.right]
     })
     return {width:Number(timeline.dataset.colWidth),text:document.querySelector('.timeline-scale').textContent,
       position:input.valueAsNumber,unit:timeline.dataset.timeUnit,aria:input.getAttribute('aria-valuetext'),
@@ -108,13 +108,14 @@ async function expect(width,position) {
   approx(result.position,position,'slider position',.01)
   approx(result.scrollDelta,0,'header scroll')
   assert.equal(result.overflow,0)
+  assert.ok(result.labels.length>0,'visible calendar captions at '+unit)
+  for(const [text,expected,left,right] of result.labels) {
+    if(unit==='小时') assert.ok(text.includes(expected.slice(-2)),JSON.stringify({text,expected}))
+    else assert.equal(text,expected)
+    assert.ok(left>=-1 && right>=-1,JSON.stringify({unit,text,left,right}))
+  }
   if(width<7) {
     assert.ok(result.grid.length>0)
-    assert.ok(result.labels.length>0,'visible calendar captions')
-    for(const [text,expected,left,right] of result.labels) {
-      assert.equal(text,expected)
-      assert.ok(left>=-1 && right>=-1,JSON.stringify({unit,text,left,right}))
-    }
     for(const [line,label,delta,y] of result.grid) {
       assert.ok(unit==='年'?y===0:y>0,'no month or quarter line through the year')
       assert.equal(line,label)
@@ -143,6 +144,7 @@ async function desktop() {
     const r=await choose(i)
     approx(r.center,initial.center,'date offset at '+marks[i],.51/r.width)
     assert.equal(r.zoom,'100')
+    if(i===5) assert.deepEqual(r.labels.map(t=>t[1]),[date(-1),today])
     await page.mouse.move(4,4)
     await page.$eval('[aria-label="时间轴缩放"]',e=>e.blur())
     await screenshot(tags[i])
@@ -220,7 +222,8 @@ async function phones() {
     for(const i of [1,0,5,4,3,2,1]) await choose(i,true)
     const list=await points(), offset=(list[1].x-list[0].x)*.28
     await page.touchscreen.tap(list[5].x-offset,list[5].y)
-    await expect(1440,5)
+    const hour=await expect(1440,5)
+    assert.deepEqual(hour.labels.map(t=>t[1]),[date(-1),today])
     await page.touchscreen.tap(list[4].x-offset,list[4].y)
     await expect(28,4)
     await choose(1,true)

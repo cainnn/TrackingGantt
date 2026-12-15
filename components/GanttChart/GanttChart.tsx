@@ -1189,6 +1189,12 @@ export default function GanttChart({
   const periods = unit === '小时' ? [] : timelinePeriods(firstTick, lastTick,
     unit === '年' || unit === '季度' ? unit : '月', dateToX)
   const years = unit === '季度' || unit === '月' ? timelinePeriods(firstTick, lastTick, '年', dateToX) : []
+  // At midnight a single day may be wider than the viewport on both sides.
+  // Center captions in the visible part of their band, leaving grid lines fixed.
+  function captionBounds(start: number, end: number) {
+    const left = Math.max(viewport.left, start), right = Math.min(end, viewport.left + viewport.width)
+    return { center: (left + right) / 2, space: right - left }
+  }
 
   const pendingCellReveal = useRef<{ taskId: string; col: string } | null>(null)
   const revealCell = (cell: { taskId: string; col: string }) => {
@@ -3904,22 +3910,21 @@ export default function GanttChart({
             {colW < 240 ? (
               <>
                 {years.map(({x, end, label}) => {
-                  const left = Math.max(viewport.left, x), right = Math.min(end, viewport.left + viewport.width)
+                  const { center, space } = captionBounds(x, end)
                   return <g key={label} data-calendar-year={label}>
                     <line x1={x} y1={0} x2={x} y2={HDR_H1} stroke="#c7d2e0" />
-                    {right - left >= 48 && <text x={(left + right) / 2} y={HDR_H1-8} fontSize={12}
+                    {space >= 48 && <text x={center} y={HDR_H1-8} fontSize={12}
                       textAnchor="middle" fill="#374151" fontWeight="600">{label}</text>}
                   </g>
                 })}
                 {years.length > 0 && <line x1={0} y1={HDR_H1} x2="100%" y2={HDR_H1} stroke="#dae3ee" />}
                 {periods.map(({ x, end, year, label }) => {
-                  const start = Math.max(colW < 7 ? viewport.left : 0, x)
-                  const finish = Math.min(colW < 7 ? viewport.left + viewport.width : totalDays * colW, end)
-                  const text = colW < 7 ? label : year + '年' + label
-                  const minLabelWidth = colW >= 7 ? 72 : unit === '月' ? 32 : 48
+                  const { center, space } = captionBounds(x, end)
+                  const text = colW >= 7 && space >= 76 ? year + '年' + label : label
+                  const minLabelWidth = unit === '年' || unit === '季度' ? 48 : 32
                   return <g key={x} data-period-label={text}>
                     <line x1={x} y1={years.length ? HDR_H1 : 0} x2={x} y2={colW < 7 ? HDR_H : HDR_H1} stroke="#dae3ee" />
-                    {finish - start >= minLabelWidth && <text x={(start+finish)/2}
+                    {space >= minLabelWidth && <text x={center}
                       y={unit === '年' ? HDR_H/2 + 4 : years.length ? HDR_H-6 : HDR_H1-8}
                       fontSize={12} textAnchor="middle" fill="#374151" fontWeight={years.length ? 400 : 600}>
                       {text}
@@ -3932,7 +3937,7 @@ export default function GanttChart({
                   ? (() => {
                       const nodes: React.ReactNode[] = []
                       for (const week of tickIndices(colW * 7, Math.ceil(totalDays / 7))) {
-                      const d = week * 7
+                        const d = week * 7
                         const date = addDays(origin, d)
                         const x = d * colW
                         const w7 = Math.min(7, totalDays - d) * colW
@@ -3981,13 +3986,11 @@ export default function GanttChart({
                   const x = d * colW
                   const wd = WEEKDAY_CN[dow]
                   const pad = (n: number) => String(n).padStart(2, '0')
-                  const label = colW < 24
-                    ? `${date.getDate()}`
-                    : colW < 60
-                    ? `${date.getDate()} ${wd}`
-                    : colW < 180
-                    ? `${pad(date.getMonth() + 1)}月${pad(date.getDate())}日(${wd})`
-                    : `${date.getFullYear()}年${pad(date.getMonth() + 1)}月${pad(date.getDate())}日(${wd})`
+                  const { center, space } = captionBounds(x, x + colW)
+                  const month = pad(date.getMonth() + 1), day = pad(date.getDate())
+                  const longDate = `${month}月${day}日(${wd})`
+                  const label = space >= 124 ? `${date.getFullYear()}年${longDate}`
+                    : space >= 80 ? longDate : space >= 40 ? `${month}/${day}` : `${day}日`
                   const prevDate = d > 0 ? addDays(origin, d - 1) : null
                   const monthBoundary = prevDate && prevDate.getMonth() !== date.getMonth()
                   return (
@@ -3997,8 +4000,8 @@ export default function GanttChart({
                       )}
                       <line x1={x} y1={0} x2={x} y2={HDR_H1}
                             stroke={monthBoundary ? '#9ca3af' : '#e5e7eb'} />
-                      {colW >= 7 && (
-                        <text x={x + colW / 2} y={HDR_H1 - 8} fontSize={11} textAnchor="middle"
+                      {space >= 28 && (
+                        <text data-hour-date={fmtDate(date)} x={center} y={HDR_H1 - 8} fontSize={11} textAnchor="middle"
                               fill={rest ? '#7589a4' : '#344a65'} fontWeight={600}>
                           {label}
                         </text>
