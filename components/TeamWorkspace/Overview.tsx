@@ -11,8 +11,7 @@ import { projectBudget } from '@/lib/projectBudget'
 import type {Resource,TaskMeta} from '@/lib/projectWorkspace'
 import { isHourlyProject } from '@/lib/projectPrecision'
 import {progressBasis,progressDate,computeProjectProgressPercent} from '@/lib/projectProgress'
-import {getTodayYmd} from '@/lib/statusDatePolicy'
-import WorkloadView from '../ProjectViews/WorkloadView'
+import CrossProjectWorkload from './CrossProjectWorkload'
 interface OverviewData {
   notices?:{project_id:string;task_id:string;project_name:string;name:string;assigned_at:string}[]
   projects:(Project&{resources:Resource[]|null;task_meta:Record<string,TaskMeta>|null})[]
@@ -21,10 +20,15 @@ interface OverviewData {
 export default function Overview({view,projects}:{view:'mine'|'load'|'reports';projects:Project[]}) {
   const [filter,setFilter]=useState(''),[scope,setScope]=useState('mine')
   const [data,setData]=useState<OverviewData|null>(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0)
+  const [refreshing,setRefreshing]=useState(false)
   useEffect(()=>{
-    let current=true;setData(null);setError('')
-    teamRequest<OverviewData>('/api/workspace/overview?'+new URLSearchParams({view:view==='mine'&&scope==='all'?'choices':view,project:filter}))
-      .then(d=>current&&setData(d)).catch(e=>current&&setError(e.message));return()=>{current=false}
+    let current=true
+    if(view!=='load')setData(null)
+    setRefreshing(true);setError('')
+    teamRequest<OverviewData>('/api/workspace/overview?'+new URLSearchParams({view:view==='mine'&&scope==='all'?'choices':view,project:view==='load'?'':filter}))
+      .then(d=>current&&setData(d)).catch(e=>{if(current){setData(null);setError(e.message)}})
+      .finally(()=>{if(current)setRefreshing(false)})
+    return()=>{current=false}
   },[view,filter,refresh,scope])
   async function markRead(ids:string[]){
     try{
@@ -33,11 +37,9 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
       setRefresh(n=>n+1)
     }catch(e){setError((e as Error).message)}
   }
-  const calendars=Object.fromEntries((data?.projects??[]).map(p=>[p.id,p.resources??[]]))
   const meta=Object.assign({},...(data?.projects??[]).map(p=>p.task_meta??{}))
-  const taskUrl=(t:Task)=>'/projects/'+t.project_id+'?task='+t.id
-  return <section className="team-overview"><div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-    {view==='mine'&&<select aria-label="任务范围" value={scope} onChange={e=>setScope(e.target.value)}><option value="mine">分配给我</option><option value="all">全部可访问任务</option></select>}<button onClick={()=>setRefresh(n=>n+1)}>刷新</button></div>
+  return <section className="team-overview">{view!=='load'&&<div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    {view==='mine'&&<select aria-label="任务范围" value={scope} onChange={e=>setScope(e.target.value)}><option value="mine">分配给我</option><option value="all">全部可访问任务</option></select>}<button onClick={()=>setRefresh(n=>n+1)}>刷新</button></div>}
     {error&&<p role="alert">{error}</p>}{!error&&!data&&<p>正在读取…</p>}
     {view==='mine'&&!!data?.notices?.length&&<section className="assignment-updates" aria-label="新任务分配">
       <header><strong>新分配给我的任务 · {data.notices.length}</strong>
@@ -54,6 +56,8 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
       const {costs}=projectBudget(tasks,p.task_meta??{},p.project_settings,data.allocations.filter(a=>a.project_id===p.id))
       const cost=Object.values(costs).reduce((sum,cents)=>sum+cents,0)/100
       return <tr key={p.id}><td><Link href={'/projects/'+p.id}>{p.name}</Link></td><td>{progressBasis(p)}</td><td>{computeProjectProgressPercent(tasks,progressDate(p.status_date,isHourlyProject(p.time_granularity)),p.progress_mode,p.project_settings)}%</td><td>{tasks.length}</td><td>{+((data.time.find(t=>t.project_id===p.id)?.minutes??0)/60).toFixed(2)} 小时</td><td>{canSeeBudget(p.project_right)?cost.toFixed(2)+' 元':'—'}</td></tr>})}</tbody></table>}
-    {data&&view==='load'&&<WorkloadView projectSettings={Object.fromEntries(data.projects.map(p=>[p.id,p.project_settings]))} tasks={data.tasks} allocations={data.allocations} calendars={calendars} meta={meta} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=data.tasks.find(t=>t.id===id);if(t)window.location.assign(taskUrl(t))}}/>}
+    {data&&view==='load'&&<CrossProjectWorkload projects={data.projects} tasks={data.tasks} allocations={data.allocations}
+      refresh={()=>setRefresh(n=>n+1)} refreshing={refreshing}/>}
+    {error&&view==='load'&&<button onClick={()=>setRefresh(n=>n+1)}>重新加载</button>}
   </section>
 }

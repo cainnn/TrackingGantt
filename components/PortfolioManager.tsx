@@ -8,24 +8,31 @@ import { authFetch } from '@/lib/client/authFetch'
 import { isHourlyProject } from '@/lib/projectPrecision'
 import { computeProjectProgressPercent, progressBasis, progressDate } from '@/lib/projectProgress'
 import { dayNumber, dayString, PROJECT_HEALTH, type TaskMeta, type Resource } from '@/lib/projectWorkspace'
-import WorkloadView from '@/components/ProjectViews/WorkloadView'
-import { getTodayYmd } from '@/lib/statusDatePolicy'
+import CrossProjectWorkload from './TeamWorkspace/CrossProjectWorkload'
 interface Portfolio { id:string; name:string; description:string; project_ids:string[]; revision:number }
 interface PortfolioDetail { allocations:import('@/lib/teamWorkspace').VirtualAllocation[];  portfolio:Portfolio; projects:(Project & {task_meta?:Record<string,TaskMeta>;resources?:Resource[]})[]; tasks:Task[] }
 export default function PortfolioManager({projects,readOnly}:{projects:Project[];readOnly:boolean}) {
   const [list,setList]=useState<Portfolio[]>([]),[selected,setSelected]=useState<string|null>(null),[detail,setDetail]=useState<PortfolioDetail|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[tab,setTab]=useState('summary')
+  const [refreshing,setRefreshing]=useState(false)
   const [expanded,setExpanded]=useState<string[]>([])
   const [editing,setEditing]=useState<Portfolio|null|undefined>(undefined),[name,setName]=useState(''),[description,setDescription]=useState(''),[ids,setIds]=useState<string[]>([]),[search,setSearch]=useState(''),[reload,setReload]=useState(0)
   const read=useCallback(async(path:string)=>{const r=await authFetch(path);const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error??'请求失败');return j.value},[])
   useEffect(()=>{let cancelled=false;setLoading(true);read('/api/portfolios').then(v=>{if(!cancelled){setList(v);setError('')}}).catch(e=>!cancelled&&setError(e.message)).finally(()=>!cancelled&&setLoading(false));return()=>{cancelled=true}},[read,reload])
-  useEffect(()=>{if(!selected){setDetail(null);return}let cancelled=false;setDetail(null);read(`/api/portfolios/${selected}`).then(v=>{if(!cancelled){setDetail(v);setError('')}}).catch(e=>!cancelled&&setError(e.message));return()=>{cancelled=true}},[read,selected,reload])
+  useEffect(()=>{
+    if(!selected){setDetail(null);setRefreshing(false);return}
+    let cancelled=false
+    setRefreshing(true);setDetail(old=>old?.portfolio.id===selected?old:null)
+    read('/api/portfolios/'+selected).then(v=>{if(!cancelled){setDetail(v);setError('')}})
+      .catch(e=>{if(!cancelled){setDetail(null);setError(e.message)}})
+      .finally(()=>{if(!cancelled)setRefreshing(false)})
+    return()=>{cancelled=true}
+  },[read,selected,reload])
   const open=(f:Portfolio|null)=>{setEditing(f);setName(f?.name??'');setDescription(f?.description??'');setIds(f?.project_ids??[])}
   const save=async(e:React.FormEvent)=>{e.preventDefault();if(busy)return;setBusy(true);try{const r=await authFetch(editing?`/api/portfolios/${editing.id}`:'/api/portfolios',{method:editing?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,description,projectIds:ids,revision:editing?.revision})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error??'保存失败');setEditing(undefined);setReload(n=>n+1);if(!editing)setSelected(j.value.id)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
   const remove=async(f:Portfolio)=>{if(!confirm(`删除组合「${f.name}」？组合内项目和任务不会删除。`))return;setBusy(true);try{const r=await authFetch(`/api/portfolios/${f.id}`,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:f.revision})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error??'删除失败');setSelected(null);setReload(n=>n+1)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
   const stats=useMemo(()=>detail?.projects.map(p=>{const tasks=detail.tasks.filter(t=>t.project_id===p.id),dates=tasks.flatMap(t=>[t.start_date,t.end_date]).filter((x):x is string=>!!x).sort();return {...p,progress:computeProjectProgressPercent(tasks,progressDate(p.status_date,isHourlyProject(p.time_granularity)),p.progress_mode,p.project_settings),first:dates[0]??p.start_date,last:dates.at(-1)??p.end_date}})??[],[detail])
   const starts=stats.map(p=>dayNumber(p.first)).filter((x):x is number=>x!==null),ends=stats.map(p=>dayNumber(p.last)).filter((x):x is number=>x!==null),first=starts.length?Math.min(...starts):0,last=ends.length?Math.max(...ends):first,span=Math.max(1,last-first+1)
   const meta=Object.assign({},...detail?.projects.map(p=>p.task_meta??{})??[]) as Record<string,TaskMeta>
-  const calendars=Object.fromEntries((detail?.projects??[]).map(p=>[p.id,p.resources??[]]))
   return <section className="portfolio-manager"><div className="view-heading"><div><h2>项目组合</h2><p>将多个项目放在同一个组合中，查看状态、进度和跨项目人员负载。组合属于当前账号。</p></div>{!readOnly&&<button className="view-primary" onClick={()=>open(null)}>＋ 创建项目组合</button>}</div>{error&&<div role="alert" className="view-error">{error}<button onClick={()=>setReload(n=>n+1)}>重新加载</button></div>}
     {editing!==undefined&&<form className="view-card portfolio-form" onSubmit={save}><h3>{editing?'编辑项目组合':'创建项目组合'}</h3><label>名称<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)} /></label><label>说明<textarea maxLength={2000} value={description} onChange={e=>setDescription(e.target.value)} /></label><fieldset><legend>包含项目</legend>{projects.map(p=><label key={p.id}><input type="checkbox" checked={ids.includes(p.id)} onChange={e=>setIds(e.target.checked?[...ids,p.id]:ids.filter(x=>x!==p.id))} />{p.name}</label>)}</fieldset><div className="view-controls"><button className="view-primary" disabled={busy} type="submit">{busy?'保存中…':'保存组合'}</button><button type="button" disabled={busy} onClick={()=>setEditing(undefined)}>取消</button></div></form>}
     <div className="view-controls"><input type="search" aria-label="搜索项目组合" placeholder="搜索组合…" value={search} onChange={e=>setSearch(e.target.value)} /></div>{loading?<p role="status">加载组合…</p>:<div className="portfolio-cards">{list.filter(f=>f.name.includes(search)).map(f=><button className={`view-card ${selected===f.id?'selected':''}`} key={f.id} onClick={()=>setSelected(f.id)}><h3>{f.name}</h3><p>{f.project_ids.length} 个可访问项目</p><p>{f.description||'暂无说明'}</p></button>)}</div>}{!loading&&!list.length&&<div className="workspace-empty">暂无项目组合</div>}
@@ -45,7 +52,8 @@ export default function PortfolioManager({projects,readOnly}:{projects:Project[]
           <p>{progressBasis(p)} · 进度 {p.progress}%</p><progress max={100} value={p.progress}/>
           <div>{Object.entries(BOARD_STAGES).map(([k,v])=><span key={k}>{v} {stages.filter(s=>s===k).length}　</span>)}</div>
           <small>{tasks.length} 项任务 · {tasks.filter(t=>t.is_milestone).length} 个里程碑</small></article>})}</div>}
-      {tab==='workload'&&<><p className="view-note">同名责任人跨项目合并，容量取各项目设置的最小值，不叠加容量。此视图按自然日期汇总工作分配；点击任务进入所属项目编辑。</p><WorkloadView projectSettings={Object.fromEntries(detail.projects.map(p=>[p.id,p.project_settings]))} allocations={detail.allocations} tasks={detail.tasks} meta={meta} calendars={calendars} statusDate={getTodayYmd()} readOnly onTask={id=>{const t=detail.tasks.find(t=>t.id===id);if(t)window.location.assign(`/projects/${t.project_id}?task=${t.id}`)}} /></>}
+      {tab==='workload'&&<CrossProjectWorkload key={detail.portfolio.id} projects={detail.projects} tasks={detail.tasks}
+        allocations={detail.allocations} refresh={()=>setReload(n=>n+1)} refreshing={refreshing}/>}
     </div>}
   </section>
 }
