@@ -1,0 +1,31 @@
+.member-directory .member-list td.member-availability {width:165px}
+.member-directory .member-list .availability-trigger {display:grid;text-align:left;line-height:1.35;justify-items:start;max-width:100%;white-space:normal}
+.member-directory .member-list .availability-trigger small {white-space:normal}
+.availability-dialog,.wl-detail {
+  position:fixed;margin:auto;inset:0;max-height:calc(100dvh - 32px);width:min(460px,calc(100vw - 24px));
+  padding:22px;color:#1b3656;background:white;border-radius:14px;box-shadow:0 14px 70px #0d244834;
+  font-size:14px;white-space:normal;text-align:left;overflow:auto
+}
+.availability-dialog::backdrop,.wl-detail::backdrop {background:#0e264644}
+.availability-dialog form,.availability-dialog form>label {display:grid;gap:16px}
+.availability-dialog form>label {gap:7px}
+.availability-dialog :is(header,footer),.availability-dialog fieldset>div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.availability-dialog header {justify-content:space-between;flex-wrap:nowrap}
+.availability-dialog header h3 {font-size:17px;font-weight:650;overflow-wrap:anywhere}
+.availability-dialog header button {font-size:22px;line-height:1;color:#62738d}
+.availability-dialog p {font-size:13px;line-height:1.6;color:#506987}
+.availability-dialog fieldset>div {margin-top:7px;gap:5px}
+.availability-dialog fieldset label {position:relative;flex:1;min-width:44px;cursor:pointer}
+.availability-dialog fieldset input {opacity:0;inset:0;width:100%;height:100%;position:absolute;cursor:pointer}
+.availability-dialog fieldset span {display:block;font-size:13px;padding:8px 1px;border:1px solid #d9e1eb;border-radius:7px;color:#536884;text-align:center}
+.availability-dialog input:checked+span {background:#e9f2ff;color:#1759b6;border-color:#8eb8f4}
+.availability-dialog input:focus-visible+span {outline:2px solid #246ad6}
+.availability-dialog output {color:#146151;background:#e7f7f3;border-radius:8px;padding:10px 12px}
+.member-directory .member-list .availability-dialog footer button {padding:8px 12px;border:1px solid #d3deeb;border-radius:7px}
+.member-directory .member-list .availability-dialog footer button:first-child {border:0;margin-right:auto;padding-inline:0}
+.member-directory .member-list .availability-dialog footer .primary-action {background:#205fda;color:white;border-color:#205fda}
+@media(max-width:540px){
+  .availability-dialog {padding:16px}
+  .availability-dialog fieldset label {flex:0 0 calc(25% - 4px)}
+  .member-directory .member-list .availability-dialog footer button {padding:8px}
+}

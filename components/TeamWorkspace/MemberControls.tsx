@@ -4,6 +4,7 @@ import {isProjectRight,PROJECT_RIGHTS,type ProjectRight} from '@/lib/projectRigh
 import {postTeam} from '@/lib/client/teamRequest'
 
 export type DirectoryMember={
+  calendar?:import('@/lib/workloadCalendar').Availability|null; calendarRevision?:number
   id:string; username:string; email:string|null; role:string; access:'view'|'edit'|null
   project_right?:ProjectRight|null; owner?:boolean; super:boolean; projectManager?:boolean
 }

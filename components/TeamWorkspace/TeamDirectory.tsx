@@ -4,6 +4,7 @@ import {postTeam,teamRequest,projectCandidates,type ProjectCandidate} from '@/li
 import {useAppSelector} from '@/store/hooks'
 import {RESOURCE_KINDS,costUnit,type VirtualResource,type ResourceKind} from '@/lib/teamWorkspace'
 
+import MemberCalendar from './MemberCalendar'
 import TeamMailSettings from './TeamMailSettings'
 import {AccessSelect,InviteLinks,grantOptions,memberMode,rightDescription,rightTitle,type DirectoryMember,type InviteLink} from './MemberControls'
 const roles:Record<string,string>={owner:'团队所有者',manager:'团队管理员',member:'团队成员',viewer:'只读成员'}
@@ -75,7 +76,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
       onClose={()=>setLinks([])} onSent={()=>setRevision(n=>n+1)}/>}
     {tab==='members'?<>
       <table className="workspace-table member-list">
-        <thead><tr><th>成员 · {members?.length}</th><th>{project?'项目权限':'工作区角色'}</th><th>账号状态</th>{project&&manage&&<th>操作</th>}</tr></thead>
+        <thead><tr><th>成员 · {members?.length}</th><th>{project?'项目权限':'工作区角色'}</th><th>账号状态</th>{!project&&manage&&<th>工作日历</th>}{project&&manage&&<th>操作</th>}</tr></thead>
         <tbody>{members?.map(m=>{
           const mode=memberMode(m),editable=project&&manage&&!m.super&&!m.owner&&m.id!==user?.id
           return <tr key={m.id}>
@@ -89,6 +90,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
               {project&&!m.owner&&!m.super&&<small>{rightDescription(mode)}</small>}
             </td>
             <td><span className="member-state">已激活</span></td>
+            {!project&&manage&&<td className="member-availability"><MemberCalendar member={m} onChanged={()=>setRevision(n=>n+1)}/></td>}
             {project&&manage&&<td>{editable&&<button disabled={busy}
               onClick={()=>confirm('移除 '+m.username+' 的项目访问权限？')&&save({action:'removeFromProject',member:m.id})}>移出项目</button>}</td>}
           </tr>
