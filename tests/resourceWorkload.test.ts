@@ -126,3 +126,24 @@ test('changing automatic hours to daily editing preserves the total at two decim
     '2026-12-14':0.33,'2026-12-15':0.34,'2026-12-16':0.33,
   })
 })
+
+test('a retained assignment resolves the same availability even when it precedes the current membership',()=>{
+  const present={...B,members:[{id:'p1',username:'甲现名',calendar:{hoursPerDay:6,workdays:[1,2,3,4]}}]}
+  for(const list of [[A,present],[present,A]]) {
+    const [row]=make(list,[x,y])
+    assert.equal(row.name,'甲现名')
+    assert.deepEqual(row.cells.map(c=>c.capacity),[6,6,6,6,0,0,0])
+    assert.equal(row.cells[0].hours,11)
+  }
+})
+test('a project-specific limit does not change global availability or create extra capacity',()=>{
+  const member={id:'p1',username:'甲',calendar:{hoursPerDay:6.25,workdays:[1,2,3,4,5,6]}}
+  const a={...A,members:[member],resources:[{name:'甲',hoursPerDay:4,workdays:[1,2]}]}
+  const q={...B,members:[member]}
+  const [single]=resourceWorkload({projects:[a],tasks:[x],start,days:7,scope:'project'})
+  assert.deepEqual(single.cells.map(c=>c.capacity),[4,4,0,0,0,0,0])
+  const [workspace]=make([a,q],[x,y])
+  assert.deepEqual(workspace.cells.map(c=>c.capacity),[6.25,6.25,6.25,6.25,6.25,6.25,0])
+  assert.equal(periodTotal(workspace.cells,week).capacity,37.5)
+  assert.deepEqual(workspace.projects.map(g=>g.cells[0].capacity),[4,6.25])
+})

@@ -31,10 +31,13 @@ export function summary(row:PersonLoad,period:LoadPeriod){
 // Each child uses a fraction of the same person's available time. No capacity
 // is created by expanding projects or tasks, including in exported percentages.
 export function subtotal(row:PersonLoad,period:LoadPeriod,group?:ProjectLoad,task?:TaskLoad){
-  const total=summary(row,period)
-  if(task)return taskPeriod(task,period,total.capacity)
-  if(!group)return total
-  return {...periodTotal(group.cells,period,false),capacity:total.capacity}
+  if(!group&&!task)return summary(row,period)
+  // Child rows need the person's capacity, not a second enumeration of all
+  // their task IDs. In large teams that would be quadratic in assignments.
+  let capacity=0
+  for(let day=period.from;day<period.to;day++)capacity+=row.cells[day].capacity
+  if(task)return taskPeriod(task,period,capacity)
+  return {...periodTotal(group!.cells,period,false),capacity}
 }
 export function workloadReport(rows:PersonLoad[],start:number,periods:LoadPeriod[],metric:LoadMetric) {
   const whole={from:0,to:periods.at(-1)?.to??0}

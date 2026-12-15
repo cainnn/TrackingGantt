@@ -20,7 +20,10 @@ export async function conversionSource(db:PoolClient, project:string, resource:s
 // move together or roll back together. No other project or team resource changes.
 export async function convertResource(db:PoolClient, project:string, resource:string, userId:string) {
   const source=await conversionSource(db,project,resource)
-  const member=(await db.query(`SELECT u.username FROM users u JOIN project_memberships m ON m.user_id=u.id
+  const member=(await db.query(`SELECT u.username,tm.workload_calendar AS calendar
+    FROM users u JOIN project_memberships m ON m.user_id=u.id
+    JOIN projects p ON p.id=m.project_id
+    LEFT JOIN team_members tm ON tm.user_id=m.user_id AND tm.team_id=p.team_id
     WHERE m.project_id=$1 AND m.user_id=$2`,[project,userId])).rows[0]
   if (!member) throw new InputError('受让人必须是该项目的真实成员',409)
   await db.query('INSERT INTO project_workspace(project_id) VALUES($1) ON CONFLICT DO NOTHING',[project])
@@ -44,7 +47,7 @@ export async function convertResource(db:PoolClient, project:string, resource:st
     let dailyHours
     if((task.daily_hours||prior?.dailyHours)&&source.project_settings?.workloadMode!=='duration'){
       const labor={name:source.name,hoursPerDay:source.capacity,workdays:source.workdays}
-      const person=current.resources.find(r=>r.name===member.username)??{name:member.username,hoursPerDay:8}
+      const person=current.resources.find(r=>r.name===member.username)??{name:member.username,hoursPerDay:8,...member.calendar}
       const incoming=task.daily_hours??automaticSplit(task,labor,quantity,source.project_settings)
       const existing=prior?.dailyHours??automaticSplit(task,person,prior?.hours??0,source.project_settings)
       try{

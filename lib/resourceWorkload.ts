@@ -132,6 +132,9 @@ export function resourceWorkload({projects,tasks,allocations=[],start,days,scope
     else byResourceProject.set(a.project_id,[a])
   }
   const rows=new Map<string,PersonLoad>()
+  // A project can retain historical assignments after membership is removed.
+  // Use the current account name and calendar from any visible membership.
+  const directory=new Map(projects.flatMap(p=>(p.members??[]).map(m=>[m.id,m] as const)))
   for(const project of projects) {
     const {id,project_settings:settings}=project
     const meta=project.task_meta??{}
@@ -173,7 +176,7 @@ export function resourceWorkload({projects,tasks,allocations=[],start,days,scope
     }
     const assignedPeople=new Set<string>()
     function member(uid:string,savedName:string) {
-      const info=people.get(uid)
+      const info=people.get(uid)??directory.get(uid)
       const name=info?.username??savedName
       assignedPeople.add(name)
       const personal=info?.calendar??standardAvailability
