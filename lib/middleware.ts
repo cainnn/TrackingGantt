@@ -2,7 +2,9 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { verifyToken, type JwtPayload } from './auth'
 import { type Result, failure } from './result'
 import pool from './db'
-import { accountScope } from './server/accountScope'
+import { accountScope, accountDetails } from './server/accountScope'
+import { settleRenewal } from './server/subscriptionStore'
+import { subscriptionSummary } from './subscription'
 import { isUuid } from './projectAccessPolicy'
 
 export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>> {
@@ -22,7 +24,12 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
       const result = await pool.query(`${accountScope} AND ($2::uuid IS NOT NULL OR t.legacy)`, [auth.value.userId, auth.value.teamId ?? null])
       const user = result.rows[0]
       if (!user || !['administrator', 'admin', 'view'].includes(user.role)) return failure('Unauthorized', 401)
-      return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role, teamId:user.teamId, teamRole:user.teamRole } }
+      let {subscription}=accountDetails(user)
+      if (subscription.autoRenew && subscription.daysLeft===0) subscription=await settleRenewal(user.teamId)
+      if(subscription.expired && !['/api/auth/session','/api/subscription','/api/teams'].includes(req.nextUrl.pathname)) {
+        return failure('工作区会员已到期，请在「会员与订阅」中恢复使用',402)
+      }
+      return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role, teamId:user.teamId, teamRole:user.teamRole,subscription } }
     } catch (error) {
       console.error('Authentication lookup failed:', error)
       return failure('数据库连接失败', 500)
@@ -36,7 +43,18 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
   if (blockedPaths.some(path => req.nextUrl.pathname === path || (path === '/api/users' && req.nextUrl.pathname.startsWith(`${path}/`)))) {
     return failure('分享会话仅限当前项目', 403)
   }
-  return auth
+  // A previously issued share token must stop working at the same instant as
+  // the workspace, even if the browser still has time left on its token.
+  try {
+    const {rows:[s]}=await pool.query(`SELECT s.plan,s.ends_at,s.auto_renew,statement_timestamp() AS now
+      FROM projects p JOIN team_subscriptions s ON s.team_id=p.team_id
+      WHERE p.id=$1 AND p.archived_at IS NULL AND team_has_access(p.team_id)`,[auth.value.shareProjectId])
+    if(!s) return failure('此分享暂不可用',410)
+    return {ok:true,value:{...auth.value,subscription:subscriptionSummary(s.plan,s.ends_at,s.auto_renew,s.now)}}
+  } catch(error) {
+    console.error('Share availability check failed',error)
+    return failure('无法核对分享状态',500)
+  }
 }
 
 /** 检查写权限，view 用户返回 403 响应，admin/administrator 返回 null（放行） */

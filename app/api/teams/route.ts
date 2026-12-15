@@ -24,11 +24,12 @@ export function POST(req:NextRequest) {
     }
     if (data.action==='join') {
       const secret=label(data.code,100)
-      const invite=(await db.query('DELETE FROM team_invites WHERE digest=$1 AND expires_at>now() RETURNING team_id,role',[digest(secret)])).rows[0]
+      const invite=(await db.query('DELETE FROM team_invites WHERE digest=$1 AND expires_at>now() AND team_has_access(team_id) RETURNING team_id,role',[digest(secret)])).rows[0]
       if (!invite) throw new InputError('邀请码已过期或已使用',404)
       if (!(await db.query('INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[invite.team_id,user.userId,invite.role])).rowCount) throw new InputError('你已加入该团队',409)
       return teamSession(db,req,user.userId,invite.team_id)
     }
+    if(user.subscription?.expired && data.action!=='remove')throw new InputError('请先恢复会员',402)
     await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[user.teamId])
     if (user.role!=='administrator' && (data.action==='invite'||!['owner','manager'].includes(user.teamRole??''))) throw new InputError('仅超级管理员可管理团队人员',403)
     if (data.action==='invite') {

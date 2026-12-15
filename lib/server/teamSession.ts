@@ -1,14 +1,14 @@
 import type {PoolClient} from 'pg'
 import {NextRequest,NextResponse} from 'next/server'
 import {signToken} from '../auth'
-import {accountScope} from './accountScope'
+import {accountScope,accountDetails} from './accountScope'
 import {InputError} from './teamApi'
 export async function teamSession(db:Pick<PoolClient,'query'>,req:NextRequest,userId:string,team:string|null=null,status=200) {
   const {rows:[user]}=await db.query(`${accountScope} ORDER BY COALESCE(t.id=u.last_team_id,false) DESC,t.legacy DESC,m.joined_at,t.id LIMIT 1`,[userId,team])
   if (!user) throw new InputError('无权进入该团队',403)
   if(team)await db.query('UPDATE users SET last_team_id=$2 WHERE id=$1',[userId,team])
   const token=signToken({userId,username:user.username,role:user.role,teamId:user.teamId})
-  const response=NextResponse.json({ok:true,value:{user,token}},{status})
+  const response=NextResponse.json({ok:true,value:{user:accountDetails(user),token}},{status})
   response.cookies.set('token',token,{httpOnly:true,sameSite:'lax',secure:req.headers.get('x-forwarded-proto')==='https',maxAge:604800})
   return response
 }

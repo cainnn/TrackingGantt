@@ -17,7 +17,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
        FROM project_share_links s
        JOIN projects p ON p.id = s.project_id
        JOIN users u ON u.id = p.user_id
-       WHERE s.token_hash = $1 AND s.expires_at > NOW() AND p.archived_at IS NULL`,
+       WHERE s.token_hash = $1 AND s.expires_at > NOW() AND p.archived_at IS NULL AND team_has_access(p.team_id)`,
       [hashShareCode(code)],
     )
     await client.query('COMMIT')

@@ -65,6 +65,8 @@ export function POST(req:NextRequest) {
     }
     if(data.action==='seats'){
       if(user.role!=='administrator') throw new InputError('仅超级管理员可配置席位',403)
+      const license=(await db.query('SELECT plan FROM team_subscriptions WHERE team_id=$1',[team])).rows[0]
+      if(!['legacy','trial'].includes(license?.plan))throw new InputError('已开通套餐，请在会员与订阅中调整席位',409)
       const limit=data.limit
       if(limit!==null && (!Number.isSafeInteger(limit)||limit<1||limit>1000000)) throw new InputError('席位数无效')
       const count=(await db.query('SELECT active+reserved AS used FROM team_seats($1)',[team])).rows[0]

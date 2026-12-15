@@ -100,3 +100,36 @@ export function estimate(selection:Selection,current:CreditSource,now:Date) {
   return {...price,creditCents,dueCents:Math.max(0,price.totalCents-creditCents),
     balanceCents:Math.max(0,creditCents-price.totalCents)}
 }
+export interface PendingChange extends Selection {
+  id:string
+  autoRenew:boolean
+  totalCents:number
+  requestedAt:string
+  requester:string|null
+}
+export type BillingAction = 'apply'|'withdraw'|'decline'|'activate'|'enable'|'cancel'|'renew'|'restore'
+export interface SubscriptionEvent {
+  id:string
+  at:string
+  actor:string|null
+  kind:BillingAction
+  detail:Partial<Selection & ReturnType<typeof estimate>> & {
+    requestId?:string; autoRenew?:boolean; note?:string; endsAt?:string; periods?:number; previous?:License
+  }
+}
+export interface SubscriptionDetails {
+  teamId:string
+  name:string
+  now:string
+  summary:SubscriptionSummary
+  manage:boolean
+  administrator:boolean
+  revision:number
+  seats:{active:number;reserved:number;seat_limit:number|null}
+  virtual:number
+  billing:(CreditSource & {cycle:Cycle|null;legacyEligible:boolean;legacyLimit:number|null})|null
+  pending:PendingChange|null
+  events:SubscriptionEvent[]
+  more:boolean
+  queue:{teamId:string;name:string;plan:Plan;seats:number;requestedAt:string}[]
+}

@@ -15,7 +15,7 @@ export async function POST(req:NextRequest) {
     const digest=inviteDigest(data.token)
     await db.query('BEGIN')
     const workspace=(await db.query(`SELECT t.id,t.name FROM teams t JOIN team_email_invites i ON t.id=i.team_id
-      WHERE i.digest=$1 AND i.status='pending' AND i.expires_at>now() FOR UPDATE OF t`,[digest])).rows[0]
+      WHERE i.digest=$1 AND team_has_access(t.id) AND i.status='pending' AND i.expires_at>now() FOR UPDATE OF t`,[digest])).rows[0]
     const invite=(await db.query("SELECT i.*,p.name AS project_name FROM team_email_invites i LEFT JOIN projects p ON p.id=i.project_id WHERE digest=$1 AND status='pending' AND expires_at>now() FOR UPDATE OF i",[digest])).rows[0]
     if(!workspace||!invite) throw new InputError('邀请已失效，请联系团队管理员重新邀请',410)
     if (invite.project_id && !(await db.query('SELECT id FROM projects WHERE id=$1 AND team_id=$2 AND archived_at IS NULL FOR UPDATE', [invite.project_id, workspace.id])).rowCount) {

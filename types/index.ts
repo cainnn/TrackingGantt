@@ -2,6 +2,7 @@ export interface User {
   teamId?: string
   teamName?: string
   teamRole?: string
+  subscription?: import('../lib/subscription').SubscriptionSummary
   id: string
   username: string
   email: string
