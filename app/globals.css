@@ -383,11 +383,17 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .project-shell .project-view-date i { border-radius:1px; width:3px; height:14px; background:#ce4b55; }
 .gantt-task-panel { container:gantt-panel / inline-size; }
 .gantt-schedule[data-gantt-gesture] .group-add-row { pointer-events:none; }
-.gantt-task-grid { width:var(--grid-width); }
+.gantt-task-grid { width:var(--grid-width); --number-width:var(--outline-width); }
+.gantt-task-grid [data-grid-part=sequence] { width:var(--number-width); }
+.task-outline-number { margin-left:4px; font-size:12px; font-weight:400; color:#25282a; }
+.task-outline-number[data-summary] { font-weight:650; }
+@media (hover:hover) and (pointer:fine) {
+  [data-task-row]:not(:hover,:focus-within) [data-task-drag-handle] svg { visibility:hidden; }
+}
 .group-add-row {
   position:absolute; inset-inline:0; display:flex; align-items:center; overflow:clip;
   background:white; border-bottom:1px solid #e8edf4; font-size:12px; color:#1262d4;
-  --child-offset:calc(112px + var(--child-level) * var(--task-indent,16px));
+  --child-offset:calc(var(--number-width) + 60px + var(--child-level) * var(--task-indent,16px));
   --group-gutter:clamp(5px,var(--child-offset),100cqw - 182px);
 }
 .group-add-actions, .group-add-form {
@@ -427,9 +433,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 }
 /* Fit the default task column on phones without replacing a saved custom width. */
 @media (max-width:540px) {
-  .gantt-task-grid[data-fit-grid] { width:calc(100% + var(--extra-fields)); --task-indent:10px; }
-  [data-fit-grid] .group-add-row { --child-offset:calc(69px + var(--child-level) * var(--task-indent)); }
-  [data-fit-grid] [data-grid-part=sequence] { flex-basis:36px; }
+  .gantt-task-grid[data-fit-grid] { width:calc(100% + var(--extra-fields)); --task-indent:10px; --number-width:min(92px,calc(var(--outline-width) - 16px)); }
+  [data-fit-grid] .group-add-row { --child-offset:calc(var(--number-width) + 33px + var(--child-level) * var(--task-indent)); }
+  [data-fit-grid] .task-outline-number { margin-left:1px; font-size:11px; }
   [data-fit-grid] [data-task-drag-handle] { width:12px; }
   [data-fit-grid] [data-grid-part=selection] { flex-basis:25px; }
   [data-fit-grid] [data-grid-part=name] { flex:1 1 0; }

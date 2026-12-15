@@ -126,7 +126,10 @@ async function checkDisplay(f) {
     [f.children.at(-1), f.second])
   assert.equal(await page.$eval(grid, e => Number(e.dataset.rowCount)), f.tasks.length)
   assert.equal(await page.$$eval('[data-task-row]', rows => rows.length), f.tasks.length)
-  assert.equal(await page.$eval(row(f.second) + ' [data-grid-part=sequence]', e => e.textContent.trim()), '11')
+  const number = id => page.$eval(row(id) + ' [data-grid-part=sequence]', e => e.textContent.trim())
+  assert.deepEqual(await Promise.all([f.group,f.children.at(-1),f.second,f.target,f.nested,f.final,f.other].map(number)),
+    ['1','1.9','2','2.1','2.2','2.2.1','3'])
+  assert.equal(await page.$eval(add(f.nested)+' small', el=>el.dataset.number), '2.2')
   const offset = await page.evaluate((last, action) => document.querySelector(last + ' span[title]').getBoundingClientRect().x -
     document.querySelector(action + ' svg').getBoundingClientRect().x, cell(f.children.at(-1)), add(f.group))
   assert.ok(Math.abs(offset) < 3, 'Button indentation: ' + offset)
@@ -134,6 +137,7 @@ async function checkDisplay(f) {
   await page.click(toggle(f.second))
   await gone(add(f.nested))
   await gone(add(f.second))
+  assert.equal(await number(f.other), '3')
   await page.mouse.move(0,0)
   await shot('01-group')
   await page.click(toggle(f.second))
@@ -380,6 +384,9 @@ async function checkDay(f) {
   await openProject(f)
   assert.equal(await page.$eval(add(f.group), e => e.previousElementSibling.dataset.taskRow), milestone)
   assert.equal(await page.$eval(add(f.second), e => e.previousElementSibling.dataset.taskRow), outer)
+  const numbers = await Promise.all([task,milestone,f.second,nested,outer,f.other].map(id =>
+    page.$eval(row(id)+' [data-grid-part=sequence]', e => e.textContent.trim())))
+  assert.deepEqual(numbers, ['1.10','1.11','2','2.2.2','2.3','3'])
   await alignment(f)
   console.log('PASS draft isolation, cancel, task and milestone, undo/redo, parent rollup, confirmed save and reload')
 }

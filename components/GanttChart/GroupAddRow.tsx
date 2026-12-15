@@ -11,7 +11,7 @@ interface Props {
   top: number
   height: number
   adjacent: boolean
-  sequence: number
+  sequence: string | null
   disabled: boolean
   editor: GroupEditor | null
   onEdit: (editor: GroupEditor | null) => void
@@ -63,7 +63,7 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
       <span aria-hidden="true" />
       <button type="button" data-add-kind="milestone" disabled={disabled} onClick={() => open(true)}
         title={`在「${owner}」中添加里程碑`}>添加里程碑</button>
-      {parent && <small title={parent.name} data-number={sequence} data-adjacent={adjacent || undefined} aria-hidden="true">{parent.name}</small>}
+      {parent && <small title={parent.name} data-number={sequence ?? undefined} data-adjacent={adjacent || undefined} aria-hidden="true">{parent.name}</small>}
     </div>}
   </div>
 }

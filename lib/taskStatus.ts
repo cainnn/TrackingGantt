@@ -21,7 +21,7 @@ export function computeTaskStatus(
     allTasks: Task[]
     deps: { from_task_id: string; to_task_id: string; active?: boolean; lag?: number }[]
     planBaseline?: PlanBaseline | null
-    seqMap?: Map<string, number>  // 左列"编号"的 DFS 序号映射，用于归因显示
+    seqMap?: ReadonlyMap<string, string | number>  // 归因使用甘特图中的层级编号
     summaryProgress?: ReadonlyMap<string, number>
     progressMode?: ProgressMode
     settings?: import('./projectSettings').ProjectSettings | null
@@ -62,7 +62,7 @@ export function computeTaskStatus(
       const endDeltaMins = (tk: Task): number => varianceOf(tk)?.finish ?? 0
       const impactOf = (p: Task): number => isNew(p.id) ? (p.duration ?? 0) : endDeltaMins(p)
 
-      // 编号显示优先用左列 seq（可视位置）；没传 seqMap 时 fallback 到 task_code
+      // 编号显示优先用左侧层级编号；没传 seqMap 时 fallback 到 task_code
       const displayCode = (p: Task): string => {
         const seq = ctx.seqMap?.get(p.id)
         return seq != null ? String(seq) : p.task_code

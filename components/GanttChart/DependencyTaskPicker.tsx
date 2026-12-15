@@ -5,7 +5,7 @@ import type { Task } from '@/types'
 import { buildDependencyTaskLookup, findDependencyTasks, type DependencyTaskOption } from '@/lib/dependencyTaskLookup'
 
 export default function DependencyTaskPicker({ tasks, numbers, taskId, selectedIds, label, mode = 'add', readOnly = false, onPick, onCancel }: {
-  tasks: Task[]; numbers: Map<string, number>; taskId: string; selectedIds: string[]; label: string
+  tasks: Task[]; numbers: ReadonlyMap<string, string>; taskId: string; selectedIds: string[]; label: string
   mode?: 'add' | 'toggle'; readOnly?: boolean
   onPick: (id: string) => string | void
   onCancel?: () => void
@@ -29,7 +29,7 @@ export default function DependencyTaskPicker({ tasks, numbers, taskId, selectedI
     <label htmlFor={`${listId}-input`} className="mb-1.5 block text-xs font-medium text-gray-600">{label}</label>
     <input id={`${listId}-input`} autoFocus role="combobox" aria-label={label} aria-autocomplete="list"
       aria-controls={listId} aria-expanded={options.length > 0} aria-activedescendant={current ? `${listId}-${current.id}` : undefined}
-      placeholder="输入列表编号，或搜索任务名称" value={query}
+      placeholder="输入层级编号（如 7.1.1）或任务名称" value={query}
       onChange={e => { setQuery(e.target.value); setActive(0); setError('') }}
       onKeyDown={e => {
         e.stopPropagation()
@@ -53,7 +53,7 @@ export default function DependencyTaskPicker({ tasks, numbers, taskId, selectedI
         aria-selected={selected.has(option.id)} aria-disabled={readOnly || (mode === 'add' && selected.has(option.id))}
         tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => pick(option)}
         className={`flex w-full items-center gap-2 px-2 py-2 text-left text-xs ${i === active ? 'bg-blue-50' : 'hover:bg-gray-50'} ${readOnly ? 'text-gray-400' : 'text-gray-700'}`}>
-        <span className="w-9 shrink-0 font-mono text-gray-500">#{option.number}</span>
+        <span title={option.number} className="min-w-9 max-w-[45%] shrink-0 truncate font-mono text-gray-500">#{option.number}</span>
         <span className="min-w-0 flex-1 truncate" title={option.name}>{option.name}</span>
         {selected.has(option.id) && <span className="shrink-0 text-blue-600">已关联</span>}
       </button>)}

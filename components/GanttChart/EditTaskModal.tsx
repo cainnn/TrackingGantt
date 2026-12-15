@@ -1,4 +1,5 @@
 'use client'
+import { buildTaskOutline } from '@/lib/taskOutline'
 import { moveToWork } from '@/lib/effort'
 import { DURATION_STEPS } from '@/lib/projectSettings'
 import { durationValue, parseWorkDuration, spanForWork } from '@/lib/workCalendar'
@@ -184,27 +185,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   const [selectedSuccId, setSelectedSuccId] = useState<string | null>(null)
   const [activeEdits, setActiveEdits] = useState<Record<string, boolean>>({})
 
-  // Sequential number map (same logic as GanttChart)
-  const seqMap = useMemo(() => {
-    const map = new Map<string, number>()
-    const kids: Record<string, Task[]> = {}
-    allTasks.forEach(t => {
-      const k = t.parent_id ?? '__root__'
-      if (!kids[k]) kids[k] = []
-      kids[k].push(t)
-    })
-    let counter = 0
-    function walk(pid: string | null) {
-      const key = pid ?? '__root__'
-      const sorted = (kids[key] ?? []).slice().sort((a, b) => a.order_index - b.order_index)
-      sorted.forEach(t => {
-        map.set(t.id, ++counter)
-        walk(t.id)
-      })
-    }
-    walk(null)
-    return map
-  }, [allTasks])
+  const wbsMap = useMemo(() => buildTaskOutline(allTasks).numbers, [allTasks])
 
   // 仅在 taskId 变化时初始化表单
   const prevTaskId = useRef<string | null>(null)
@@ -775,7 +756,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
               maxLength={255} placeholder="任务名称" title={name} onChange={e=>setName(e.target.value)} />}
           </div>
           <div className="detail-subtitle">
-            <span>#{seqMap.get(taskId)}</span>
+            <span title={wbsMap.get(taskId)} className="max-w-[45%] truncate tabular-nums">#{wbsMap.get(taskId)}</span>
             <span>{isSummary?'摘要任务':isMilestone?'里程碑':'普通任务'}</span>
             {task.created_at && saved && <span>创建于 {task.created_at.slice(0,10).replaceAll('-','/')}</span>}
           </div>
@@ -888,8 +869,8 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                          className={`grid grid-cols-[1fr_160px_80px_60px] items-center border-b border-gray-100 text-sm cursor-pointer
                                      ${isSel ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
                       <div className="px-3 py-1.5 flex items-center gap-1.5 min-w-0">
-                        <span className="text-[11px] font-mono text-gray-400 bg-white border border-gray-200 rounded px-1 flex-none">
-                          {fromTask ? (seqMap.get(fromTask.id) ?? '?') : '?'}
+                        <span className="text-[11px] font-mono text-gray-500 bg-white border border-gray-200 rounded px-1 flex-none max-w-[50%] truncate">
+                          {fromTask ? (wbsMap.get(fromTask.id) ?? '?') : '?'}
                         </span>
                         <span className="truncate text-gray-700">{fromTask?.name ?? '未知任务'}</span>
                       </div>
@@ -919,7 +900,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                 })}
               </div>
               {!isSummary && <div className="mt-4">
-                <DependencyTaskPicker tasks={allTasks} numbers={seqMap} taskId={taskId}
+                <DependencyTaskPicker tasks={allTasks} numbers={wbsMap} taskId={taskId}
                   selectedIds={incomingDeps.map(d => d.from_task_id)} label="前置任务编号"
                   onPick={handleAddPredecessor} />
               </div>}
@@ -957,8 +938,8 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                          className={`grid grid-cols-[1fr_160px_80px_60px] items-center border-b border-gray-100 text-sm cursor-pointer
                                      ${isSel ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
                       <div className="px-3 py-1.5 flex items-center gap-1.5 min-w-0">
-                        <span className="text-[11px] font-mono text-gray-400 bg-white border border-gray-200 rounded px-1 flex-none">
-                          {toTask ? (seqMap.get(toTask.id) ?? '?') : '?'}
+                        <span className="text-[11px] font-mono text-gray-500 bg-white border border-gray-200 rounded px-1 flex-none max-w-[50%] truncate">
+                          {toTask ? (wbsMap.get(toTask.id) ?? '?') : '?'}
                         </span>
                         <span className="truncate text-gray-700">{toTask?.name ?? '未知任务'}</span>
                       </div>
@@ -988,7 +969,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                 })}
               </div>
               {!isSummary && <div className="mt-4">
-                <DependencyTaskPicker tasks={allTasks} numbers={seqMap} taskId={taskId}
+                <DependencyTaskPicker tasks={allTasks} numbers={wbsMap} taskId={taskId}
                   selectedIds={outgoingDeps.map(d => d.to_task_id)} label="后续任务编号"
                   onPick={handleAddSuccessor} />
               </div>}

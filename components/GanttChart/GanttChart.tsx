@@ -22,6 +22,7 @@ import {
 import { setStatusDate } from '@/store/slices/projectSlice'
 import type { Task, Dependency } from '@/types'
 import { taskBranchIds } from '@/lib/taskTree'
+import { buildTaskOutline } from '@/lib/taskOutline'
 import { planDependencyRemoval } from '@/lib/dependencyRemoval'
 import { buildSaveDiff } from '@/lib/clientSave'
 import EditTaskModal from './EditTaskModal'
@@ -743,59 +744,28 @@ export default function GanttChart({
     }
     return result
   }, [traceHighlight, tasks])
+  const { rows: outline, numbers: wbsMap } = useMemo(() => buildTaskOutline(tasks), [tasks])
+  const numberW = useMemo(() => {
+    // Reserve room for the drag grip, tabular digits and narrower separators.
+    let width = COL_NUM
+    for (const { task, level } of outline) {
+      const digits = wbsMap.get(task.id)!.length - level
+      width = Math.max(width, 30 + digits * 8 + level * 4)
+      if (width >= 160) return 160
+    }
+    return width
+  }, [outline, wbsMap])
   const flatRows = useMemo((): FlatRow[] => {
-    const kids: Record<string,Task[]> = {}
-    tasks.forEach(t => {
-      // 防止自引用
-      if (t.parent_id === t.id) { if (!kids['__root__']) kids['__root__']=[]; kids['__root__'].push(t); return }
-      const k = t.parent_id ?? '__root__'
-      if (!kids[k]) kids[k]=[]
-      kids[k].push(t)
-    })
     const rows: FlatRow[] = []
-    const visited = new Set<string>()
-    function walk(pid: string|null, lvl: number) {
-      const key = pid ?? '__root__'
-      ;(kids[key]??[]).sort((a,b)=>a.order_index-b.order_index).forEach(t => {
-        if (visited.has(t.id)) return // 防止循环引用
-        visited.add(t.id)
-        const has = !!(kids[t.id]?.length)
-        const isExpanded = traceExpanded.has(t.id) || (expanded[t.id] ?? true)
-        rows.push({ task:t, level:lvl, hasChildren:has, expanded:isExpanded })
-        if (has && isExpanded) walk(t.id, lvl+1)
-      })
+    let collapsedLevel = Infinity
+    for (const row of outline) {
+      if (row.level > collapsedLevel) continue
+      const isExpanded = traceExpanded.has(row.task.id) || (expanded[row.task.id] ?? true)
+      rows.push({ ...row, expanded: isExpanded })
+      collapsedLevel = row.hasChildren && !isExpanded ? row.level : Infinity
     }
-    walk(null,0)
     return rows
-  }, [tasks, expanded, traceExpanded])
-
-  // ── WBS numbering + sequential index ─────────────────────────────────────
-  const { wbsMap, seqMap } = useMemo(() => {
-    const wbs = new Map<string, string>()
-    const seq = new Map<string, number>()
-    const kids: Record<string, Task[]> = {}
-    tasks.forEach(t => {
-      const k = (t.parent_id && t.parent_id !== t.id) ? t.parent_id : '__root__'
-      if (!kids[k]) kids[k] = []
-      kids[k].push(t)
-    })
-    let counter = 0
-    const visited = new Set<string>()
-    function walk(pid: string | null, prefix: string) {
-      const key = pid ?? '__root__'
-      const sorted = (kids[key] ?? []).slice().sort((a, b) => a.order_index - b.order_index)
-      sorted.forEach((t, i) => {
-        if (visited.has(t.id)) return
-        visited.add(t.id)
-        const w = prefix ? `${prefix}.${i + 1}` : String(i + 1)
-        wbs.set(t.id, w)
-        seq.set(t.id, ++counter)
-        walk(t.id, w)
-      })
-    }
-    walk(null, '')
-    return { wbsMap: wbs, seqMap: seq }
-  }, [tasks])
+  }, [outline, expanded, traceExpanded])
 
   // ── Date range ──────────────────────────────────────────────────────────
   const { origin: firstDay, totalDays: spanDays } = useMemo(() => {
@@ -1216,15 +1186,6 @@ export default function GanttChart({
     element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     pendingCellReveal.current = null
   })
-
-  // ── 序号 map for predecessor display（覆盖所有任务） ────
-  const flatRowIdx = useMemo(() => {
-    const m: Record<string, string> = {}
-    for (const [id, num] of seqMap) {
-      m[id] = String(num)
-    }
-    return m
-  }, [seqMap])
 
   // ── Project start date（用于"空"类型任务的自动对齐）──────────────────────
   const projectStartDate = useMemo(() => {
@@ -1741,7 +1702,7 @@ export default function GanttChart({
         const delta = Math.round((e.clientX - nameDrag.startX) / scale)
         // The splitter sits outside the task panel. Its width is already excluded.
         const maxNameW = (panelCollapsed ? 0 : panelW) - COL_NUM - COL_CHECK
-        setNameW(Math.max(MIN_NAME_W, Math.min(maxNameW, nameDrag.startW + delta)))
+        setNameW(Math.max(MIN_NAME_W + numberW - COL_NUM, Math.min(maxNameW, nameDrag.startW + delta)))
       }
 
       if (depDrag) {
@@ -1759,7 +1720,7 @@ export default function GanttChart({
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [scheduleOptions, scheduleEnabled, drag, tasks, deps, getSvgX, colW, axis, originDay, scale, splitterDrag, panelCollapsed, panelW, nameW, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
+  }, [scheduleOptions, scheduleEnabled, drag, tasks, deps, getSvgX, colW, axis, originDay, scale, splitterDrag, panelCollapsed, panelW, nameW, numberW, throttledSetPreview, downstreamIds, nameDrag, depDrag, withSummaryRollupPreview, dragStep, subdayDrag, isMinute, statusDateDrag, throttledSetStatusPreview, xToStatusDate, selectedIds, statusDate])
 
   // ── Global mouseup ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -2642,8 +2603,9 @@ export default function GanttChart({
   const RIGHT_COLS_TOTAL = RIGHT_COL_BASES.reduce((a, b) => a + b, 0)
   const rightColWidths = RIGHT_COL_BASES
   const actionWidth = 38
-  const nameColW = autoFitColWidths ? autoFitColWidths.name + actionWidth : nameW
-  const leftNaturalW = COL_NUM + COL_CHECK + nameColW + RIGHT_COLS_TOTAL
+  // Share the original fixed-column space so existing layouts keep their splitter position.
+  const nameColW = autoFitColWidths ? autoFitColWidths.name + actionWidth : Math.max(MIN_NAME_W, nameW - (numberW - COL_NUM))
+  const leftNaturalW = numberW + COL_CHECK + nameColW + RIGHT_COLS_TOTAL
   const leftInnerW = Math.max(leftNaturalW, effectivePanelW)
   // Map visible column keys to their computed widths
   const visibleColWidths = useMemo(() => {
@@ -2996,7 +2958,7 @@ export default function GanttChart({
             : `${Math.round(task.duration / 1440)}天`
           case 'pct': return `${summaryProgressMap.get(id) ?? (summary ? 0 : computeTaskProgress(task, progressAt, progressMode, activeSettings))}%`
           case 'pred': case 'succ': return summary ? '—' : (col === 'pred' ? incoming : dependencyIndex.outgoing.get(id) ?? [])
-            .map(dep => flatRowIdx[col === 'pred' ? dep.from_task_id : dep.to_task_id]).filter(Boolean).join(',')
+            .map(dep => wbsMap.get(col === 'pred' ? dep.from_task_id : dep.to_task_id)).filter(Boolean).join(',')
           case 'lag': return summary || !incoming.length ? '—' : String(depLagToInput(incoming[0].lag))
           case 'taskType': return summary ? '—' : task.auto_schedule === false ? '手动' : '自动'
           case 'ctype': return summary || task.auto_schedule === false ? '—' : CONSTRAINT_TYPES.find(c => c.value === (task.constraint_type || DEFAULT_CONSTRAINT_TYPE))?.label ?? ''
@@ -3006,7 +2968,7 @@ export default function GanttChart({
           case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(task, col)
           case 'status': {
             const { status } = computeTaskStatus(task, statusDateObj,
-              { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, seqMap, isMinute })
+              { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, seqMap: wbsMap, isMinute })
             const prefix = statusBaseline && !baselineTaskMap.has(id) ? '新任务，' : ''
             const delta = baselineTaskMap.has(id) ? taskScheduleVariance(task, baselineTaskMap.get(id)!).finish : null
             return `${prefix}${STATUS_META[status].label}${delta ? ` ${formatBaselineDuration(delta, isMinute, true)}` : ''}`
@@ -3217,18 +3179,18 @@ export default function GanttChart({
              const panel = event.currentTarget
              const offset = Math.max(0, panel.scrollLeft)
              panel.style.setProperty('--group-scroll-x', offset + 'px')
-             panel.toggleAttribute('data-group-context', offset > COL_NUM + COL_CHECK)
+             panel.toggleAttribute('data-group-context', offset > numberW + COL_CHECK)
            }}
            style={{ width: rightCollapsed ? undefined : effectivePanelW,
                     maxWidth: rightCollapsed ? undefined : 'max(60%, calc(100% - 184px))',
                     minWidth: 0, overflowX: 'scroll', overflowY: 'hidden', transition: splitterDrag || restoringView ? undefined : 'width 0.15s ease' }}>
        <div className="gantt-task-grid flex flex-col h-full" data-fit-grid={(nameW === COL_NAME && !autoFitColWidths) || undefined}
-            style={{ '--grid-width': leftInnerW + 'px', '--extra-fields': RIGHT_COLS_TOTAL + 'px' } as React.CSSProperties}>
+            style={{ '--grid-width': leftInnerW + 'px', '--outline-width': numberW + 'px', '--extra-fields': RIGHT_COLS_TOTAL + 'px' } as React.CSSProperties}>
         {/* Column headers */}
         <div className="gantt-grid-head flex-none flex items-end border-b font-semibold text-[12px]"
              style={{ height: HDR_H + MARKER_H }}>
           {/* 任务编号 header */}
-          <div data-grid-part="sequence" style={{ width: COL_NUM }}
+          <div data-grid-part="sequence" title="按任务层级编号，折叠和筛选保留原编号"
                className="h-full flex items-center justify-center border-r border-gray-200 flex-none text-gray-400">
             编号
           </div>
@@ -3285,7 +3247,7 @@ export default function GanttChart({
           {renderedSlots.map(({ kind, row, index, taskIndex: i }) => {
             const t = row.task
             if (kind === 'add') return <GroupAddRow key={'add-' + t.id} parent={t} level={row.level}
-              top={index * ROW_H} height={ROW_H} sequence={seqMap.get(t.id) ?? i + 1} disabled={draftBusy}
+              top={index * ROW_H} height={ROW_H} sequence={wbsMap.get(t.id)!} disabled={draftBusy}
               adjacent={slots[index - 1]?.kind === 'add' || slots[index + 1]?.kind === 'add'}
               editor={groupEditor?.parentId === t.id ? groupEditor : null}
               onEdit={setGroupEditor} onCreate={createGroupChild} />
@@ -3294,12 +3256,12 @@ export default function GanttChart({
             const isDraggingThis = rowDrag?.dragging && movingRowIds.has(t.id)
             const incomingDeps = dependencyIndex.incoming.get(t.id) ?? []
             const predNums = incomingDeps
-              .map(d => flatRowIdx[d.from_task_id])
+              .map(d => wbsMap.get(d.from_task_id))
               .filter(Boolean)
               .join(',')
             const outgoingDeps = dependencyIndex.outgoing.get(t.id) ?? []
             const succNums = outgoingDeps
-              .map(d => flatRowIdx[d.to_task_id])
+              .map(d => wbsMap.get(d.to_task_id))
               .filter(Boolean)
               .join(',')
             const fmtCell = (s: string | null) => {
@@ -3350,7 +3312,7 @@ export default function GanttChart({
                   onContextMenu={e=>openTaskMenu(e,t.id)}
                 >
                   {/* ── WBS number cell with drag handle ── */}
-                  <div data-grid-part="sequence" style={{ width: COL_NUM }}
+                  <div data-grid-part="sequence" data-outline={wbsMap.get(t.id)} title={`层级编号 ${wbsMap.get(t.id)} · 任务编码 ${t.task_code}`}
                        className="flex items-center border-r border-gray-100 h-full flex-none flex-shrink-0 relative group/wbs">
                     {/* Drag handle */}
                     <div
@@ -3365,8 +3327,8 @@ export default function GanttChart({
                         <circle cx="1.5" cy="8.5" r="1" /><circle cx="4.5" cy="8.5" r="1" />
                       </svg>
                     </div>
-                    <span className="text-[11px] tabular-nums text-slate-500 truncate flex-1 text-center">
-                      {seqMap.get(t.id) ?? (i + 1)}
+                    <span className="task-outline-number tabular-nums truncate" data-summary={row.hasChildren || undefined}>
+                      {wbsMap.get(t.id)}
                     </span>
                   </div>
 
@@ -3451,7 +3413,7 @@ export default function GanttChart({
                   {colStatusW > 0 && (() => {
                     const { status: st, reason: statusReason } = computeTaskStatus(
                       t, parseLocal(effectiveChartStatusDate),
-                      { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, seqMap, isMinute },
+                      { allTasks: tasks, deps, planBaseline: statusBaseline, summaryProgress: summaryProgressMap, settings: activeSettings, progressMode, seqMap: wbsMap, isMinute },
                     )
                     const meta = STATUS_META[st]
                     const delta = baselineTaskMap.has(t.id) ? taskScheduleVariance(t, baselineTaskMap.get(t.id)!).finish : null
@@ -3587,7 +3549,7 @@ export default function GanttChart({
                          const yPos = spaceBelow < popupH ? rect.top - popupH : rect.bottom
                          setPredPopup({ taskId: t.id, x: rect.left, y: yPos })
                        }}>
-                    <span className="text-[11px] text-gray-600 truncate flex-1">{row.hasChildren ? '—' : predNums}</span>
+                    <span title={predNums} className="text-[11px] text-gray-600 truncate flex-1">{row.hasChildren ? '—' : predNums}</span>
                     {!row.hasChildren && <span className="text-[9px] text-gray-400 flex-none group-hover:text-gray-600">▾</span>}
                   </div>
                   )}
@@ -3606,7 +3568,7 @@ export default function GanttChart({
                          const yPos = spaceBelow < popupH ? rect.top - popupH : rect.bottom
                          setSuccPopup({ taskId: t.id, x: rect.left, y: yPos })
                        }}>
-                    <span className="text-[11px] text-gray-600 truncate flex-1">{row.hasChildren ? '—' : succNums}</span>
+                    <span title={succNums} className="text-[11px] text-gray-600 truncate flex-1">{row.hasChildren ? '—' : succNums}</span>
                     {!row.hasChildren && <span className="text-[9px] text-gray-400 flex-none group-hover:text-gray-600">▾</span>}
                   </div>
                   )}
@@ -3804,7 +3766,7 @@ export default function GanttChart({
             )
           })}
           {showRootActions && <GroupAddRow parent={null} level={-1}
-            top={slots.length * ROW_H} height={ROW_H} sequence={0} disabled={draftBusy} adjacent={false}
+            top={slots.length * ROW_H} height={ROW_H} sequence={null} disabled={draftBusy} adjacent={false}
             editor={groupEditor?.parentId === null ? groupEditor : null}
             onEdit={setGroupEditor} onCreate={createGroupChild} />}
           {rowDrag?.dragging && dropIdx !== null && (
@@ -4739,7 +4701,7 @@ export default function GanttChart({
             <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">{label}</h3>
               <button type="button" aria-label={`关闭${label}选择`} onClick={close} className="text-xl leading-none text-gray-400">×</button>
             </div>
-            <DependencyTaskPicker tasks={tasks} numbers={seqMap} taskId={popup.taskId} selectedIds={linkedIds}
+            <DependencyTaskPicker tasks={tasks} numbers={wbsMap} taskId={popup.taskId} selectedIds={linkedIds}
               label={`${label}编号`} mode="toggle" readOnly={!!readOnly} onCancel={close}
               onPick={id => predecessor ? togglePredecessor(id, popup.taskId) : togglePredecessor(popup.taskId, id)} />
           </div>
