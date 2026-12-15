@@ -1,3 +1,4 @@
+import { allowed, requireBenefit, omitBudget } from '@/lib/server/benefits'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
 import { getAuthUser, requireWrite } from '@/lib/middleware'
@@ -33,10 +34,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       ...(m.project_right&&m.role!=='viewer'&&{project_right:m.project_right}),
     }))
     const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project,auth.value.userId)
-    if (auth.value.shareProjectId) for (const entry of Object.values(taskMeta)) {
-      delete entry.budgetCents
-      entry.people?.forEach(p=>{delete p.convertedCostCents})
-    }
+    if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
     return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: project.project_right==='limited'?[]:state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
 }
@@ -79,6 +77,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       await checkParticipation(client,auth.value,project,body.taskId,'progress')
     }
     if (body.reportPercent!==undefined && project.progress_mode!=='manual') throw new InputError('自动进度由状态日期计算，不能手动填写比例',409)
+    if(patch && Object.hasOwn(patch,'budgetCents'))requireBenefit(auth.value,'budget')
+    if(patch && Object.hasOwn(patch,'effortHours'))requireBenefit(auth.value,'time')
+    if(body.action==='resources')requireBenefit(auth.value,'workload')
     if (!canSeeBudget(project.project_right) && (body.action==='resources'||body.virtual!==undefined||patch && Object.hasOwn(patch,'budgetCents'))) {
       throw new InputError('此角色不能修改资源与成本',403)
     }

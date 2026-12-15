@@ -4,7 +4,7 @@ import { type Result, failure } from './result'
 import pool from './db'
 import { accountScope, accountDetails } from './server/accountScope'
 import { settleRenewal } from './server/subscriptionStore'
-import { subscriptionSummary } from './subscription'
+import { benefitMessage, includesBenefit, routeBenefit, subscriptionSummary } from './subscription'
 import { isUuid } from './projectAccessPolicy'
 
 export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>> {
@@ -29,6 +29,8 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
       if(subscription.expired && !['/api/auth/session','/api/subscription','/api/teams'].includes(req.nextUrl.pathname)) {
         return failure('工作区会员已到期，请在「会员与订阅」中恢复使用',402)
       }
+      const required=routeBenefit(req.nextUrl.pathname)
+      if(required && !includesBenefit(subscription.plan,required))return failure(benefitMessage(required),403)
       return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role, teamId:user.teamId, teamRole:user.teamRole,subscription } }
     } catch (error) {
       console.error('Authentication lookup failed:', error)

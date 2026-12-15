@@ -1,3 +1,4 @@
+import {includesBenefit,benefitMessage} from '@/lib/subscription'
 import {NextRequest,NextResponse} from 'next/server'
 import bcrypt from 'bcryptjs'
 import pool from '@/lib/db'
@@ -14,7 +15,7 @@ export async function POST(req:NextRequest) {
     if(typeof data.token!=='string'||!/^[\w-]{43}$/.test(data.token)) throw new InputError('邀请链接无效',404)
     const digest=inviteDigest(data.token)
     await db.query('BEGIN')
-    const workspace=(await db.query(`SELECT t.id,t.name FROM teams t JOIN team_email_invites i ON t.id=i.team_id
+    const workspace=(await db.query(`SELECT t.id,t.name,s.plan FROM teams t JOIN team_subscriptions s ON s.team_id=t.id JOIN team_email_invites i ON t.id=i.team_id
       WHERE i.digest=$1 AND team_has_access(t.id) AND i.status='pending' AND i.expires_at>now() FOR UPDATE OF t`,[digest])).rows[0]
     const invite=(await db.query("SELECT i.*,p.name AS project_name FROM team_email_invites i LEFT JOIN projects p ON p.id=i.project_id WHERE digest=$1 AND status='pending' AND expires_at>now() FOR UPDATE OF i",[digest])).rows[0]
     if(!workspace||!invite) throw new InputError('邀请已失效，请联系团队管理员重新邀请',410)
@@ -22,6 +23,7 @@ export async function POST(req:NextRequest) {
       throw new InputError('受邀项目目前不可用，请联系团队管理员', 410)
     }
     if (!await canHonorInvitation(db,invite)) throw new InputError('邀请所需的权限已更改，请联系管理员重新邀请',410)
+    if(invite.conversion_resource_id&&!includesBenefit(workspace.plan,'conversion'))throw new InputError(benefitMessage('conversion'),403)
     const source=invite.conversion_resource_id?await conversionSource(db,invite.project_id,invite.conversion_resource_id):null
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[invite.email])
     const accounts=(await db.query('SELECT id,password_hash FROM users WHERE lower(trim(email))=$1',[invite.email])).rows

@@ -1,3 +1,4 @@
+import { allowed, omitBudget, requireBenefit } from '@/lib/server/benefits'
 import type { NextRequest } from 'next/server'
 import { teamApi, InputError, id } from '@/lib/server/teamApi'
 import { virtualAllocations } from '@/lib/server/virtualAllocations'
@@ -11,6 +12,8 @@ export function GET(req:NextRequest) {
   return teamApi(req,async(db,user)=>{
     const params=req.nextUrl.searchParams, mode=params.get('view'), project=params.get('project')
     if (!['mine','load','reports','choices'].includes(mode||'')) throw new InputError('视图无效')
+    if(mode==='load')requireBenefit(user,'workload')
+    if(mode==='reports')requireBenefit(user,'reports')
     const access=projectAccessSql(user,2,'scoped')
     const grant=projectAccessModeSql(user,access.values.length+2)
     const projects=(await db.query(`SELECT p.id,p.name,p.status_date,p.time_granularity,p.progress_mode,p.project_settings,p.health_status,w.task_meta,w.resources,${grant.sql}
@@ -22,6 +25,7 @@ export function GET(req:NextRequest) {
     const costProjects=projects.filter(p=>canSeeBudget(p.project_right)).map(p=>p.id)
     for(const p of projects){
       p.task_meta=visibleMeta(p.task_meta??{},p,user.userId)
+      if(!allowed(user,'budget'))omitBudget(p.task_meta)
       if(p.project_right==='limited')p.resources=[]
     }
     const tasks=(await db.query(`SELECT t.id,t.project_id,t.name,t.assignee,t.start_date,t.end_date,t.duration,t.percent_done,t.is_milestone,t.inactive

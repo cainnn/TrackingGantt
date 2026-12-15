@@ -1,3 +1,4 @@
+import { allowed, requireBenefit } from '@/lib/server/benefits'
 import type {NextRequest} from 'next/server'
 import {teamApi,projectScope,id,amount,body,label,InputError} from '@/lib/server/teamApi'
 import {issueInvite,emailAddress} from '@/lib/server/teamInvites'
@@ -35,7 +36,8 @@ export function GET(req:NextRequest) {
     const seats=project?null:(await db.query('SELECT * FROM team_seats($1)',[team])).rows[0]
     const resources=project?[]:(await db.query('SELECT id,name,kind,rate::float8,capacity::float8,workdays FROM team_resources WHERE team_id=$1 ORDER BY name,id',[team])).rows
     const mailReady=manage&&!!(await db.query('SELECT 1 FROM team_mail_settings WHERE team_id=$1',[team])).rowCount
-    return {mailReady,manage,members,invites,seats,resources}
+    const budget=allowed(user,'budget')
+    return {mailReady,manage,members,invites,seats,resources:budget?resources:resources.filter(r=>r.kind!=='fixed').map(r=>({...r,rate:0}))}
   })
 }
 export function POST(req:NextRequest) {
@@ -53,6 +55,7 @@ export function POST(req:NextRequest) {
     if(!grant) throw new InputError('无效项目权限')
     const protectedMember=(member:string)=>user.role!=='administrator' && (scope?.user_id===member||member===user.userId)
     if(data.action==='calendar'){
+      requireBenefit(user,'personalCalendar')
       if(!Number.isSafeInteger(data.revision)||data.revision<0)throw new InputError('请先刷新成员日历')
       let calendar
       try{calendar=validateAvailability(data.calendar)}catch(e){throw new InputError((e as Error).message)}
@@ -75,6 +78,8 @@ export function POST(req:NextRequest) {
     }
     if(data.action==='resource'){
       const {kind,workdays}=data
+      if(kind==='fixed'||data.rate!==0)requireBenefit(user,'budget')
+      if(data.resource && !allowed(user,'budget') && (await db.query("SELECT 1 FROM team_resources WHERE id=$1 AND team_id=$2 AND (rate<>0 OR kind='fixed')",[id(data.resource),team])).rowCount)requireBenefit(user,'budget')
       if(typeof kind!=='string'||!Object.hasOwn(RESOURCE_KINDS,kind)||!Array.isArray(workdays)||!workdays.length||workdays.length>7||workdays.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(workdays).size!==workdays.length) throw new InputError('资源类型或工作日无效')
       const values=[team,label(data.name,100),kind,amount(data.rate),amount(data.capacity,24),workdays]
       if(data.resource){
@@ -116,6 +121,7 @@ export function POST(req:NextRequest) {
     }
     let emails:string[],role=data.role??'member',mode=grant,target=project,source:string|null=null
     if(data.action==='convert'){
+      requireBenefit(user,'conversion')
       if(!project) throw new InputError('请在项目人员中转换虚拟资源')
       source=id(data.resource)
       const resource=await conversionSource(db,project,source)
@@ -138,6 +144,7 @@ export function POST(req:NextRequest) {
       emails=[invite.email];role=invite.project_id?'member':invite.account_role
       mode={mode:invite.access_mode,right:invite.project_right}
       target=invite.project_id;source=invite.conversion_resource_id
+      if(source)requireBenefit(user,'conversion')
       if(source && target) await conversionSource(db,target,source)
     } else if(data.action==='invite'||data.action==='convert'){
       emails=[...new Set(label(data.emails,15000).toLowerCase().split(/[\s,;，；]+/).filter(Boolean))]

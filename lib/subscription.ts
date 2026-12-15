@@ -133,3 +133,7 @@ export interface SubscriptionDetails {
   more:boolean
   queue:{teamId:string;name:string;plan:Plan;seats:number;requestedAt:string}[]
 }
+export function routeBenefit(path:string):Benefit|undefined {
+  if(/^\/api\/project-templates(?:\/|$)/.test(path))return 'templates'
+  if(/^\/api\/portfolios(?:\/|$)/.test(path))return 'portfolio'
+}

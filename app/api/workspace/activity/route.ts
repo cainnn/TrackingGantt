@@ -1,3 +1,4 @@
+import { requireBenefit } from '@/lib/server/benefits'
 import type { NextRequest } from 'next/server'
 import { teamApi, body, InputError, id, label, projectScope } from '@/lib/server/teamApi'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
@@ -19,6 +20,7 @@ export function GET(req: NextRequest) {
         'Cache-Control':'private, no-store','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.file_name)}})
     }
     const kind=params.get('kind'), offset=Number(params.get('offset')||0), project=params.get('project')
+    if(kind==='time')requireBenefit(user,'time')
     if (!['time','message','file'].includes(kind||'') || !Number.isSafeInteger(offset) || offset<0) throw new InputError('无效查询')
     const from=params.get('from')||null,to=params.get('to')||null
     if ((from&&!isCalendarDate(from))||(to&&!isCalendarDate(to))||(from&&to&&from>to)) throw new InputError('日期范围无效')
@@ -74,11 +76,13 @@ export function POST(req:NextRequest) {
     }
     const data=await body(req), project=id(data.project)
     const grant=await projectScope(db,user,project,true,'scoped')
+    if(data.kind==='time')requireBenefit(user,'time')
     // Editing or deleting an entry must check its original task, never a client-selected one.
     if (data.action==='edit' || data.action==='remove') {
       const item=(await db.query('SELECT task_id,kind FROM workspace_entries WHERE id=$1 AND project_id=$2 AND user_id=$3 FOR UPDATE',
         [id(data.id),project,user.userId])).rows[0]
       if (!item || (data.action==='edit' && (data.kind!==item.kind || item.kind==='file'))) throw new InputError('记录不存在或无权修改',404)
+      if(item.kind==='time')requireBenefit(user,'time')
       await checkParticipation(db,user,grant,item.task_id,item.kind)
     }
     if (data.action==='remove') {

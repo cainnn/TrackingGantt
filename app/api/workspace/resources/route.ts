@@ -1,3 +1,4 @@
+import { allowed, requireBenefit } from '@/lib/server/benefits'
 import type { NextRequest } from 'next/server'
 import { teamApi, InputError, body, label, amount, id, projectScope } from '@/lib/server/teamApi'
 import { managesProjectPeople } from '@/lib/server/projectMembers'
@@ -16,11 +17,12 @@ export function GET(req: NextRequest) {
     const assignments = await db.query(`SELECT a.resource_id,a.task_id,a.quantity::float8,a.daily_hours AS "dailyHours" FROM virtual_assignments a
       JOIN tasks t ON t.id=a.task_id AND NOT t.is_deleted WHERE a.project_id=$1`,[project])
     const {rows:[{resource_revision:revision}]} = await db.query('SELECT resource_revision FROM projects WHERE id=$1',[project])
-    const showCost = canSeeBudget(grant.project_right)
+    const canManage = canSeeBudget(grant.project_right) && grant.project_access==='edit' && user.role!=='view'
+    const showCost = canSeeBudget(grant.project_right) && allowed(user,'budget')
     const safe=(rows:typeof resources.rows)=>showCost?rows:rows.filter(r=>r.kind!=='fixed').map(r=>({...r,rate:0}))
     const shown=safe(resources.rows)
     const visible=new Set(shown.map(r=>r.id))
-    return {revision,showCost,canConvert:managesProjectPeople(user,grant),resources:shown,catalog:showCost?safe(catalog.rows):[],assignments:assignments.rows.filter(a=>visible.has(a.resource_id)),canManage:showCost && grant.project_access==='edit' && user.role!=='view'}
+    return {revision,showCost,canConvert:allowed(user,'conversion') && managesProjectPeople(user,grant),resources:shown,catalog:canManage?safe(catalog.rows):[],assignments:assignments.rows.filter(a=>visible.has(a.resource_id)),canManage}
   })
 }
 
@@ -38,6 +40,7 @@ export function POST(req: NextRequest) {
     }
     if (['create','link','edit'].includes(data.action)) {
       const kind=data.kind, rate=amount(data.rate), capacity=amount(data.capacity,24)
+      if(kind==='fixed' || rate>0)requireBenefit(user,'budget')
       if (typeof kind!=='string' || !Object.hasOwn(RESOURCE_KINDS,kind)) throw new InputError('无效资源类型')
       let resourceId: string
       if (data.action==='create') {
@@ -50,6 +53,7 @@ export function POST(req: NextRequest) {
           if (!found.rowCount) throw new InputError('团队资源不存在',404)
         }
       }
+      if(!allowed(user,'budget') && data.action==='edit' && (await db.query("SELECT 1 FROM project_resources WHERE project_id=$1 AND resource_id=$2 AND (rate>0 OR kind='fixed')",[project,resourceId])).rowCount)requireBenefit(user,'budget')
       if (data.action==='edit') {
         const changed=await db.query('UPDATE project_resources SET rate=$3,capacity=$4 WHERE project_id=$1 AND resource_id=$2 AND kind=$5',[project,resourceId,rate,capacity,kind])
         if (!changed.rowCount) throw new InputError('资源不存在或类型已改变',409)
