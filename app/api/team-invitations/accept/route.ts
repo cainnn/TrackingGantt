@@ -3,9 +3,8 @@ import bcrypt from 'bcryptjs'
 import pool from '@/lib/db'
 import {body,InputError,label} from '@/lib/server/teamApi'
 import {teamSession} from '@/lib/server/teamSession'
-import {inviteDigest} from '@/lib/server/teamInvites'
+import {canHonorInvitation,inviteDigest} from '@/lib/server/teamInvites'
 import { conversionSource, convertResource } from '@/lib/server/convertResource'
-import { canHonorInvitation } from '@/lib/server/teamInvites'
 import {reservedUsername} from '@/lib/server/accountScope'
 
 export async function POST(req:NextRequest) {
@@ -22,7 +21,7 @@ export async function POST(req:NextRequest) {
     if (invite.project_id && !(await db.query('SELECT id FROM projects WHERE id=$1 AND team_id=$2 AND archived_at IS NULL FOR UPDATE', [invite.project_id, workspace.id])).rowCount) {
       throw new InputError('受邀项目目前不可用，请联系团队管理员', 410)
     }
-    if (!await canHonorInvitation(db,invite)) throw new InputError('邀请人的管理权限已更改，请联系管理员重新邀请',410)
+    if (!await canHonorInvitation(db,invite)) throw new InputError('邀请所需的权限已更改，请联系管理员重新邀请',410)
     const source=invite.conversion_resource_id?await conversionSource(db,invite.project_id,invite.conversion_resource_id):null
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[invite.email])
     const accounts=(await db.query('SELECT id,password_hash FROM users WHERE lower(trim(email))=$1',[invite.email])).rows

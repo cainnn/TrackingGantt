@@ -6,7 +6,22 @@ import {accountScope} from './accountScope'
 import {InputError} from './teamApi'
 export const inviteDigest=(token:string)=>createHash('sha256').update(token).digest('hex')
 export const emailAddress=(value:string)=>value.length<=254 && /^[^\s@<>",;:]+@[^\s@<>",;:]+\.[^\s@<>",;:]+$/u.test(value)
-export async function canHonorInvitation(db:Pick<PoolClient,'query'>,invite:{invited_by?:string;team_id:string;project_id:string|null}) {
+type PendingInvite = {
+  team_id:string; invited_by?:string; project_id:string|null; email:string
+  access_mode:string; project_right:ProjectRight|null
+}
+
+// Keep the same workspace ceiling as a direct grant. Never turn a request for
+// limited access into read access to the entire project.
+async function recipientAllowed(db:Pick<PoolClient,'query'>,team:string,email:string,mode:string,right:ProjectRight|null) {
+  if(mode==='view' && right===null) return true
+  const member=await db.query(`SELECT 1 FROM team_members tm JOIN users u ON u.id=tm.user_id
+    WHERE tm.team_id=$1 AND tm.role='viewer' AND lower(trim(u.email))=$2 LIMIT 1`,[team,email])
+  return !member.rowCount
+}
+
+export async function canHonorInvitation(db:Pick<PoolClient,'query'>,invite:PendingInvite) {
+  if(invite.project_id && !await recipientAllowed(db,invite.team_id,invite.email,invite.access_mode,invite.project_right))return false
   if(!invite.invited_by) return true // outstanding invitations issued before the rights migration
   const inviter=(await db.query(accountScope,[invite.invited_by,invite.team_id])).rows[0]
   if(!inviter||inviter.role==='view')return false
@@ -20,6 +35,9 @@ export async function canHonorInvitation(db:Pick<PoolClient,'query'>,invite:{inv
 
 export async function issueInvite(db:PoolClient,team:string,project:string|null,email:string,role:string,
   grant:{mode:string;right:ProjectRight|null},inviter:string,resource:string|null=null) {
+  if(project && !await recipientAllowed(db,team,email,grant.mode,grant.right)) {
+    throw new InputError('该邮箱属于工作区只读成员。如需开放全部任务的查看权限，请选择「只读」。',409)
+  }
   const token=randomBytes(32).toString('base64url')
   if(resource) {
     await db.query("UPDATE team_email_invites SET status='revoked' WHERE project_id=$1 AND conversion_resource_id=$2 AND status='pending' AND expires_at<=now()",[project,resource])

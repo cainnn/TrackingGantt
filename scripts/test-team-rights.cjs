@@ -78,6 +78,26 @@ async function run(){
   await api(outsider.token,urlProject,'GET',undefined,404)
   await api(outsider.token,tasks,'GET',undefined,404)
   await api(limited.token,'/projects/'+other,'GET',undefined,404)
+  // A workspace restriction applies to previously issued invitations as well.
+  const workspaceRole=role=>api(token,'/teams','POST',{action:'role',role,user:outsider.user.id})
+  const inviteReserve=(access,status)=>dir({action:'invite',project:other,emails:outsider.user.email,access},status)
+  const beforeDemotion=(await inviteReserve('admin')).links[0]
+  await workspaceRole('viewer')
+  await accept(beforeDemotion,'preview',{},410)
+  await accept(beforeDemotion,'accept',{password},410)
+  await api(outsider.token,'/projects/'+other,'GET',undefined,404)
+  await inviteReserve('admin',409)
+  await inviteReserve('limited',409)
+  await inviteReserve('commenter',409)
+  const readOnly=(await inviteReserve('view')).links[0]
+  assert.equal((await accept(readOnly)).projectRight,'view')
+  await accept(readOnly,'accept',{password})
+  await workspaceRole('member')
+  const stillReadOnly=await api(outsider.token,'/projects/'+other)
+  assert.equal(stillReadOnly.project_access,'view')
+  assert.equal(stillReadOnly.project_right,null)
+  assert.equal(stillReadOnly.can_manage_people,false)
+  await api(outsider.token,'/tasks/'+other,'POST',{name:'不能新增'},403)
   for(const [actor,right] of [[limited,'limited'],[advanced,'advanced'],[commenter,'commenter'],[editor,'editor'],[manager,'admin']]){
     const p=await api(actor.token,urlProject)
     assert.equal(p.project_right,right)
@@ -509,7 +529,7 @@ async function testUI({token,project,limited,advanced,commenter,editor,manager,o
   assert.ok(!(await api(token,'/workspace/resources?project='+project)).resources.some(r=>r.id===crew))
   assert.ok((await api(token,work)).taskMeta[toTransfer].people.some(p=>p.username==='现场成员'+key&&p.hours===2))
   await close(joiner)
-  if(process.argv.includes('--smtp'))await localSmtp({admin,project,token,roster,click,openRoster,open,close})
+  if(process.argv.includes('--smtp'))await localSmtp({admin,project,token,roster,click,openRoster,open,close,editor})
   await close(admin)
   const notifications=await open(incoming.token,'/dashboard?view=mine')
   await notifications.waitForSelector('.assignment-updates')
@@ -524,7 +544,7 @@ async function testUI({token,project,limited,advanced,commenter,editor,manager,o
   assert.deepEqual(denied,[],'the UI must not request forbidden or missing endpoints')
   console.log('Member interface and page permissions verified,',checked,'requests including browser fixture setup')
 }
-async function localSmtp({admin,project,token,roster,click,openRoster,open,close}) {
+async function localSmtp({admin,project,token,roster,click,openRoster,open,close,editor}) {
   const ports=JSON.parse(process.env.TEAM_TEST_SMTP_PORTS)
   const sender='sender@example.invalid'
   const recipient='delivery-'+key+'@example.invalid'
@@ -572,6 +592,16 @@ async function localSmtp({admin,project,token,roster,click,openRoster,open,close
     const link=await admin.$eval('.invite-links input',el=>el.value)
     assert.equal(new URL(link).origin,publicOrigin)
     assert.equal(!!await admin.$('.invite-local-warning'),tls==='implicit')
+    const delivery={action:'send',token:new URL(link).hash.slice(1)}
+    await api(editor.token,'/team-mail','POST',delivery,403)
+    if(tls==='starttls'){
+      const account=(await api(token,roster)).members.find(m=>m.email===recipient)
+      assert.ok(account)
+      const change=role=>api(token,'/teams','POST',{action:'role',user:account.id,role})
+      await change('viewer')
+      await api(token,'/team-mail','POST',delivery,410)
+      await change('member')
+    }
     assert.equal((await api(token,roster)).invites.find(i=>i.email===recipient).sent_at,null)
     await click(admin,'.invite-links button','用团队邮箱发送')
     await admin.waitForFunction(()=>document.querySelector('.invite-links .primary-action')?.innerText==='邮件已提交')

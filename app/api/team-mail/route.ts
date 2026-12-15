@@ -52,7 +52,7 @@ export async function POST(req:NextRequest){
         if(!invite)throw new InputError('邀请链接已失效',410)
         const project=invite.project_id ? (await getAccessibleProject(invite.project_id,user)).rows[0]:null
         if(invite.project_id ? !project || !managesProjectPeople(user,project) : !managesWorkspace(user)) throw new InputError('无权发送此邀请',403)
-        if(!await canHonorInvitation(pool,invite))throw new InputError('原邀请人权限已变更，请重新邀请',410)
+        if(!await canHonorInvitation(pool,invite))throw new InputError('邀请所需的权限已变更，请核对后重新邀请',410)
         sentId=invite.id
         const code:unknown=invite.project_right
         const right=isProjectRight(code)?PROJECT_RIGHTS[code].label:invite.access_mode==='edit'?'可编辑':'只读'
