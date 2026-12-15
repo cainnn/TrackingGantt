@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { teamApi, InputError, body, label, amount, id, projectScope } from '@/lib/server/teamApi'
+import { managesProjectPeople } from '@/lib/server/projectMembers'
 import { canSeeBudget } from '@/lib/projectRights'
 import { RESOURCE_KINDS } from '@/lib/teamWorkspace'
 
@@ -19,7 +20,7 @@ export function GET(req: NextRequest) {
     const safe=(rows:typeof resources.rows)=>showCost?rows:rows.filter(r=>r.kind!=='fixed').map(r=>({...r,rate:0}))
     const shown=safe(resources.rows)
     const visible=new Set(shown.map(r=>r.id))
-    return {revision,resources:shown,catalog:showCost?safe(catalog.rows):[],assignments:assignments.rows.filter(a=>visible.has(a.resource_id)),canManage:showCost && grant.project_access==='edit' && user.role!=='view'}
+    return {revision,showCost,canConvert:managesProjectPeople(user,grant),resources:shown,catalog:showCost?safe(catalog.rows):[],assignments:assignments.rows.filter(a=>visible.has(a.resource_id)),canManage:showCost && grant.project_access==='edit' && user.role!=='view'}
   })
 }
 

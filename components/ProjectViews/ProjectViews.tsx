@@ -53,7 +53,7 @@ export default function ProjectViews({ onResourcesChanged, settings, initialFiel
     {view === 'calendar' && <Calendar calendar={settings?.calendar} todayMarker={progressMode === 'manual' && !historical} create={create} disabled={disabled} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}
     {view === 'workload' && <WorkloadView onAllocate={onAllocate} allocations={allocations} tasks={filtered} meta={workspace.taskMeta} resources={resources} statusDate={statusDate} onTask={setEditing} readOnly={disabled||shared} onEstimate={(taskId, effortHours) => void onSave({ action:'task', taskId, patch:{effortHours} })} />}
-    {view==='people'&&!shared&&<div className="resource-tabs" aria-label="项目资源类别">{(['people','virtual'] as const).map(k=><button key={k} aria-pressed={resourceTab===k} onClick={()=>setResourceTab(k)}>{k==='people'?'人员':'虚拟资源'}</button>)}</div>}
+    {view==='people'&&!shared&&<div className="resource-tabs" aria-label="项目资源类别">{(['people','virtual'] as const).map(k=><button key={k} aria-pressed={resourceTab===k} onClick={()=>setResourceTab(k)}>{k==='people'?'团队成员':'虚拟资源'}</button>)}</div>}
     {view==='people'&&!shared&&resourceTab==='virtual'&&(historical?<p>此历史版本未记录虚拟资源。</p>:<VirtualResources onResourcesChanged={onResourcesChanged} project={projectId} tasks={filtered} readOnly={disabled}/>)}
     {view==='people'&&!shared&&resourceTab==='people'&&!historical&&<TeamDirectory key={projectId} project={projectId} readOnly={readOnly} onChanged={onMembershipChange}/>}
     {view==='people'&&shared&&<p className="view-note">项目成员可在团队工作区查看人员和资源。</p>}

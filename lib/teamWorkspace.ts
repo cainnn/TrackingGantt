@@ -9,7 +9,7 @@ export const RESOURCE_KINDS = { labor: '人工', material: '材料', fixed: '固
 export type ResourceKind = keyof typeof RESOURCE_KINDS
 export interface VirtualResource { workdays?:number[]; id: string; name: string; kind: ResourceKind; rate: number; capacity: number }
 export interface ResourceAssignment { resource_id: string; task_id: string; quantity: number }
-export interface ResourceDirectory { revision: number; resources: VirtualResource[]; catalog: VirtualResource[]; assignments: ResourceAssignment[] }
+export interface ResourceDirectory { canManage?:boolean; canConvert?:boolean; showCost?:boolean; revision: number; resources: VirtualResource[]; catalog: VirtualResource[]; assignments: ResourceAssignment[] }
 export const costUnit = { labor: '元／小时', material: '元／件', fixed: '元／次' }
 export const quantityUnit = { labor: '小时', material: '件', fixed: '元' }
 export function resourceCost(kind: ResourceKind, rate: number, quantity: number) {

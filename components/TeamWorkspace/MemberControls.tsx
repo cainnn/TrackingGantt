@@ -41,7 +41,7 @@ export function AccessSelect({value,onChange,managerOption=false,label='项目�
 }
 
 export function InviteLinks({links,mailReady,onSent,onClose}:{
-  links:InviteLink[];mailReady:boolean;onSent:()=>void;onClose:()=>void
+  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void
 }) {
   const [sent,setSent]=useState<string[]>([])
   const [copied,setCopied]=useState(''),[error,setError]=useState(''),[sending,setSending]=useState('')
@@ -49,7 +49,7 @@ export function InviteLinks({links,mailReady,onSent,onClose}:{
     setSending(link.email);setError('')
     try {
       await postTeam('/api/team-mail',{action:'send',token:link.path.split('#')[1]})
-      setSent(prev=>[...prev,link.email]);onSent()
+      setSent(prev=>[...prev,link.email]);onSent?.()
     }catch(e){setError((e as Error).message)}finally{setSending('')}
   }
   return <section className="team-editor invite-links" aria-live="polite">

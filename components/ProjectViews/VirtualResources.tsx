@@ -1,14 +1,18 @@
 'use client'
 import {useState} from 'react'
+import ConvertResource from './ConvertResource'
 import type {Task} from '@/types'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import { resourceQuantity } from '@/lib/projectBudget'
 import {useResourceDirectory} from '@/lib/client/useResourceDirectory'
 import {RESOURCE_KINDS,costUnit,quantityUnit,resourceCost,type ResourceKind,type VirtualResource} from '@/lib/teamWorkspace'
 
-export default function VirtualResources({project,tasks,readOnly,onResourcesChanged}:{project:string;tasks:Task[];readOnly:boolean;onResourcesChanged?:(ids:string[])=>void}) {
+export default function VirtualResources({project,tasks,readOnly:locked,onResourcesChanged}:{project:string;tasks:Task[];readOnly:boolean;onResourcesChanged?:(ids:string[])=>void}) {
   const {data,error,busy,reload,save:persist}=useResourceDirectory(project,true)
   const { settings } = useScheduleOptions()
+  const readOnly=locked||!data?.canManage
+  const [conversion,setConversion]=useState<VirtualResource|null>(null)
+  const [notice,setNotice]=useState('')
   async function save(patch: Record<string, unknown>) {
     if (!await persist(patch)) return false
     const ids = typeof patch.task === 'string' ? [patch.task] : data?.assignments.filter(a =>
@@ -30,7 +34,15 @@ export default function VirtualResources({project,tasks,readOnly,onResourcesChan
   }
   function open(action:typeof form,r?:VirtualResource){values(r);setForm(action)}
   return <div className="resource-directory">
-    <p>为任务分配岗位、外部服务或设备，并设置资源成本。</p>
+    <p>虚拟资源仅用于排期、工作负载和成本，不可登录、不占席位，也不会收到任务通知。</p>
+    {notice&&<p className="conversion-success" role="status">{notice}</p>}
+    {conversion&&data?.canConvert&&<ConvertResource key={conversion.id} source={conversion} project={project} revision={data.revision}
+      count={data.assignments.filter(a=>a.resource_id===conversion.id).length}
+      onClose={()=>setConversion(null)} onSuccess={(ids,username)=>{
+        setNotice('已将「'+conversion.name+'」的 '+ids.length+' 项任务转交给 '+username)
+        setSelected(items=>items.filter(id=>id!==conversion.id));setConversion(null);setDetail('');reload()
+        onResourcesChanged?.(ids)
+      }}/>}
     <div className="resource-tools"><input type="search" aria-label="按资源名称搜索" placeholder="按资源名称搜索" value={search} onChange={e=>setSearch(e.target.value)} />
       {!readOnly&&<><button disabled={!data||busy} onClick={()=>open('create')}>＋ 创建资源</button>
       <button disabled={!data||busy} onClick={()=>open('link',data?.catalog[0])}>从团队选择</button>
@@ -38,7 +50,7 @@ export default function VirtualResources({project,tasks,readOnly,onResourcesChan
     </div>
     {error&&<p role="alert">{error} <button onClick={reload}>重新加载</button></p>}
     {!data&&!error&&<p role="status">正在读取资源…</p>}
-    {form&&<form className="resource-form" onSubmit={async e=>{e.preventDefault();if(await save({action:form,resource,name,kind,rate:Number(rate),capacity:Number(capacity)}))setForm(null)}}>
+    {!readOnly&&form&&<form className="resource-form" onSubmit={async e=>{e.preventDefault();if(await save({action:form,resource,name,kind,rate:Number(rate),capacity:Number(capacity)}))setForm(null)}}>
       {form==='link'?<label>团队资源<select required value={resource} onChange={e=>values(data?.catalog.find(r=>r.id===e.target.value))}>
         <option value="">选择可用资源</option>{data?.catalog.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>:
         <label>资源名称<input required maxLength={100} disabled={form==='edit'} value={name} onChange={e=>setName(e.target.value)} /></label>}
@@ -50,18 +62,20 @@ export default function VirtualResources({project,tasks,readOnly,onResourcesChan
     </form>}
     <div className="load-table-scroll"><table className="workspace-table"><thead><tr>
       {!readOnly&&<th><input type="checkbox" aria-label="全选当前资源" checked={!!rows.length&&rows.every(r=>selected.includes(r.id))} onChange={e=>setSelected(e.target.checked?rows.map(r=>r.id):[])} /></th>}
-      <th>资源</th><th>类型</th><th>成本</th><th>已分配任务</th><th>操作</th></tr></thead>
+      <th>资源</th><th>类型</th>{data?.showCost&&<th>成本</th>}<th>已分配任务</th><th>操作</th></tr></thead>
       <tbody>{rows.map(r=><tr key={r.id}>{!readOnly&&<td><input type="checkbox" aria-label={'选择'+r.name} checked={selected.includes(r.id)} onChange={e=>setSelected(e.target.checked?[...selected,r.id]:selected.filter(v=>v!==r.id))} /></td>}
-        <td>{r.name}</td><td>{RESOURCE_KINDS[r.kind]}</td><td>{r.rate} {costUnit[r.kind]}</td><td>{data?.assignments.filter(a=>a.resource_id===r.id).length}</td><td>
+        <td>{r.name}</td><td>{RESOURCE_KINDS[r.kind]}</td>{data?.showCost&&<td>{r.rate} {costUnit[r.kind]}</td>}<td>{data?.assignments.filter(a=>a.resource_id===r.id).length}</td><td>
           <button onClick={()=>{setDetail(r.id);setTask('');setQuantity(String(r.kind==='fixed'?r.rate:1))}}>任务分配</button>
-          {!readOnly&&<button onClick={()=>open('edit',r)}>设置成本</button>}</td></tr>)}</tbody></table></div>
+          {!readOnly&&<button onClick={()=>open('edit',r)}>设置成本</button>}
+          {!readOnly&&data?.canConvert&&r.kind==='labor'&&<button className="convert-trigger" disabled={busy}
+            onClick={()=>{setForm(null);setNotice('');setConversion(r)}}>转换为真实用户</button>}</td></tr>)}</tbody></table></div>
     {data&&!rows.length&&<p className="workspace-empty">{search?'没有匹配的资源':'项目中还没有虚拟资源'}</p>}
     {active&&<section className="resource-assignments"><div className="view-heading"><h3>{active.name} · 任务分配</h3><button onClick={()=>setDetail('')}>关闭</button></div>
       {!readOnly&&<form className="resource-form" onSubmit={async e=>{e.preventDefault();if(await save({action:'assign',resource:active.id,task,quantity:automatic ? allocations.find(a=>a.task_id===task)?.quantity ?? effective : effective}))setTask('')}}>
         <label>任务<select required value={task} onChange={e=>{setTask(e.target.value);const existing=allocations.find(a=>a.task_id===e.target.value);setQuantity(String(existing?.quantity??(active.kind==='fixed'?active.rate:1)))}}>
           <option value="">选择任务</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label>{active.kind==='fixed'?'固定金额':'分配量'}（{quantityUnit[active.kind]}）<input required type="number" min="0" max="100000000" step=".01" disabled={automatic} value={automatic?effective:quantity} onChange={e=>setQuantity(e.target.value)} /></label><button disabled={!task||busy}>保存分配</button></form>}
-      {allocations.map(a=>{const t=tasks.find(t=>t.id===a.task_id);const qty=resourceQuantity(active,a.quantity,t,settings);return t&&<div className="resource-allocation" key={a.task_id}><strong>{t.name}</strong><span>{qty} {quantityUnit[active.kind]}{automatic?'（按工期计算）':''} · {resourceCost(active.kind,active.rate,qty)} 元</span>
+      {allocations.map(a=>{const t=tasks.find(t=>t.id===a.task_id);const qty=resourceQuantity(active,a.quantity,t,settings);return t&&<div className="resource-allocation" key={a.task_id}><strong>{t.name}</strong><span>{qty} {quantityUnit[active.kind]}{automatic?'（按工期计算）':''}{data?.showCost&&' · '+resourceCost(active.kind,active.rate,qty)+' 元'}</span>
         {!readOnly&&<button disabled={busy} onClick={()=>save({action:'unassign',resource:active.id,task:a.task_id})}>取消分配</button>}</div>})}
       {!allocations.length&&<p>尚未分配任务</p>}</section>}
   </div>

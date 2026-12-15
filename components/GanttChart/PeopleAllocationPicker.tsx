@@ -10,6 +10,7 @@ import { allocationCalendar, capacityInSpan } from '@/lib/effort'
 import { resourceQuantity } from '@/lib/projectBudget'
 import { workdayCount } from '@/lib/workCalendar'
 import { WORKLOAD_MODES } from '@/lib/projectSettings'
+import {AccessSelect} from '../TeamWorkspace/MemberControls'
 import {quantityUnit} from '@/lib/teamWorkspace'
 type VirtualSelection={id:string;quantity:number}
 export type Member={id:string;username:string;role:string}
@@ -28,7 +29,9 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   const directory=useResourceDirectory(project,true)
   const [virtualDraft,setVirtualDraft]=useState<VirtualSelection[]|null>(null)
   const virtual=virtualDraft??directory.data?.assignments.filter(a=>a.task_id===target.task.id).map(a=>({id:a.resource_id,quantity:a.quantity}))??[]
-  const resources=[...(directory.data?.resources??[]),...(directory.data?.catalog??[])]
+  const resources=directory.data?.resources??[]
+  const [access,setAccess]=useState('limited')
+  const [added,setAdded]=useState('')
   const dialog=useRef<HTMLDivElement>(null)
   const span=taskDays(target.task)
   const legacyDays=span?(workingDays(span.start,span.end)||span.end-span.start+1):0
@@ -47,7 +50,10 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   }
   async function addMember(m:ProjectCandidate){
     setAdding(true)
-    try{await postTeam('/api/team-directory',{action:'grant',members:[m.id],project,access:'edit'});onReload();setExtra(null);setHours(m.id,0)}
+    try{
+      await postTeam('/api/team-directory',{action:'grant',members:[m.id],project,access})
+      onReload();setExtra(null);setMessage('');setAdded(m.username+' 已加入项目。勾选后即可分配任务。')
+    }
     catch(e){setMessage((e as Error).message)}finally{setAdding(false)}
   }
   const available=extra?.filter(m=>!members.some(old=>old.id===m.id))
@@ -59,6 +65,8 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     <form onSubmit={async e=>{e.preventDefault();if(await onSave(selected.filter(p=>members.some(m=>m.id===p.userId)),virtualDraft??undefined,directory.data?.revision))onClose()}}>
       {settings && <p className="view-note">{WORKLOAD_MODES[settings.workloadMode]} · {automatic ? '按工作时段与每日容量计算工时' :
         settings.workloadMode === 'estimate' ? '分配即时保存，排期变化加入计划草稿' : '按总工时分摊每日工作量'}</p>}
+      {added&&<p role="status" className="view-note">{added}</p>}
+      <p className="allocation-heading">团队成员 · 分配不会更改登录或项目权限</p>
       {members.filter(m=>m.username.toLowerCase().includes(search.toLowerCase())).map(m=>{
         const person=selected.find(p=>p.userId===m.id)
         const member=workspace?.resources.find(r=>r.name===m.username) ?? { name:m.username,hoursPerDay:8 }
@@ -72,18 +80,24 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
             onChange={e=>setHours(m.id,Number(e.target.value))}/> 时</label><small>{days?days+' 天':'未排期'}</small></div>
       })}
       {!members.length&&<p>暂无项目成员</p>}
-      {resources.length>0&&<fieldset><legend>虚拟资源</legend>{resources.filter(r=>r.name.toLowerCase().includes(search.toLowerCase())).map(r=>{
+      {resources.length>0&&<fieldset><legend>虚拟资源 · 无账号，不发送通知</legend>{resources.filter(r=>r.name.toLowerCase().includes(search.toLowerCase())).map(r=>{
         const item=virtual.find(v=>v.id===r.id)
         const calculated=automatic && r.kind==='labor'
         const quantity=resourceQuantity(r,item?.quantity??1,target.task,settings)
         function change(quantity:number|null){const rest=virtual.filter(v=>v.id!==r.id);setVirtualDraft(quantity===null?rest:[...rest,{id:r.id,quantity}])}
-        return <div className="allocation-person" key={r.id}><label><input type="checkbox" checked={!!item} onChange={e=>change(e.target.checked?quantity:null)}/>{r.name}</label>
-          <label><input type="number" aria-label={r.name+'分配数量'} min="0" step=".01" disabled={!item||calculated} value={item?quantity:0} onChange={e=>change(Number(e.target.value))}/>{quantityUnit[r.kind]}</label></div>
+        return <div className="allocation-person" key={r.id}><label><input type="checkbox" checked={!!item} disabled={!directory.data?.canManage} onChange={e=>change(e.target.checked?quantity:null)}/>{r.name}</label>
+          <label><input type="number" aria-label={r.name+'分配数量'} min="0" step=".01" disabled={!directory.data?.canManage||!item||calculated} value={item?quantity:0} onChange={e=>change(Number(e.target.value))}/>{quantityUnit[r.kind]}</label></div>
       })}</fieldset>}
       {directory.error&&<p role="alert">{directory.error} <button type="button" onClick={directory.reload}>重新加载资源</button></p>}
-      {available&&<div className="resource-tools">{available.map(m=><button type="button" key={m.id} disabled={adding} onClick={()=>addMember(m)}>添加 {m.username}</button>)}{!available.length&&'全部团队成员均已加入项目'}</div>}
+      {directory.data?.canManage&&!!directory.data.catalog.length&&<p className="view-note">更多资源可先从「人员 → 虚拟资源」加入项目。</p>}
+      {available&&<section className="picker-add-members">
+        {available.length?<><strong>授予项目访问权限</strong>
+          <AccessSelect value={access} onChange={setAccess} describe disabled={adding}/>
+          <div className="resource-tools">{available.map(m=><button type="button" key={m.id} disabled={adding||busy} onClick={()=>addMember(m)}>{m.username} · 加入项目</button>)}</div>
+        </>:'全部团队成员均已加入项目'}
+      </section>}
       {(message||error)&&<p role="alert">{message||error} <button type="button" onClick={()=>{onReload();directory.reload();setVirtualDraft(null)}}>重新加载</button></p>}
-      <footer>{canAdd&&<button type="button" disabled={busy||adding} onClick={loadExtra}>＋ 从工作区添加</button>}
+      <footer>{canAdd&&<button type="button" disabled={busy||adding} onClick={()=>available?setExtra(null):void loadExtra()}>{available?'取消添加':'＋ 从工作区添加'}</button>}
         <button type="submit" disabled={busy||adding}>好的</button></footer>
     </form>
   </div>,document.body)

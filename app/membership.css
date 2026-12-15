@@ -101,3 +101,36 @@
   .member-form button[type=submit] { margin-top:0 }
   .member-directory .project-right-field,.member-directory .team-editor input:not([type=checkbox]) { width:100% }
 }
+.resource-directory .convert-form {
+  position:fixed; inset:0; margin:auto; width:min(480px,calc(100vw - 24px)); max-height:calc(100dvh - 32px);
+  padding:22px; border-radius:14px; background:white; color:#223952; box-shadow:0 16px 80px #112b5138;
+  overflow:auto; font-size:14px; overflow-wrap:anywhere;
+}
+.convert-form::backdrop { background:rgb(20 39 65 / 35%) }
+.resource-directory .convert-form[open],.convert-form form,.convert-form form>label,.convert-form form>div:not(.resource-tabs) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:14px;
+}
+.convert-form form>label,.convert-form form>div:not(.resource-tabs) { gap:6px }
+.convert-form header,.transfer-summary,.convert-form footer { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.convert-form header h3 { font-size:18px; font-weight:650 }
+.convert-form header>button,.convert-form .editor-close { font-size:20px; border:0; padding:2px 8px }
+.convert-form .transfer-summary,.conversion-success { padding:11px 13px; color:#145b50; background:#e9f8f1; border-radius:8px }
+.convert-form .transfer-summary span { flex:none }
+.convert-form p { font-size:13px; line-height:1.65; color:#546a82 }
+.convert-form .resource-tabs { margin:0; width:100%; max-width:100% }
+.convert-form .resource-tabs button { border:none }
+.convert-form label input,.convert-form select,.convert-form .project-right-field {
+  width:100%; max-width:100%; min-width:0;
+}
+.convert-form input,.convert-form select,.convert-form footer button,.convert-form .directory-tools button {
+  border:1px solid #cad6e4; border-radius:6px; background:white; padding:8px 10px; min-height:38px;
+}
+.convert-form footer { justify-content:flex-end; padding-top:12px; border-top:1px solid #dfe8f1 }
+.convert-form button:disabled { opacity:.55; cursor:default }
+.allocation-picker .allocation-heading { margin-top:10px; color:#3d5774; font-size:12px; font-weight:600 }
+.picker-add-members { display:grid; gap:8px; padding:12px; background:#f4f8fe; border-radius:8px }
+@media(max-width:520px) {
+  .resource-directory .convert-form { padding:16px }
+  .convert-form .invite-links { padding:12px }
+  .convert-form .invite-links h3 { padding-right:26px }
+}
