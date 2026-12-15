@@ -45,6 +45,8 @@ async function main() {
   page.on('pageerror', e => errors.push(e.message)); page.on('dialog', async d => { if (/失败|冲突/.test(d.message())) errors.push(d.message()); await d.accept(); });
   for (const precision of ['day', 'minute']) {
     const minute = precision === 'minute', unit = minute ? 60 : 1440;
+    const percent = process.argv.includes('--zoom') ? (minute ? 150 : 80) : 100;
+    const scale = percent / 100;
     const at = n => new Date(Date.UTC(2030, 0, 1, minute ? 9 : 0) + n * unit * 60000).toISOString().slice(0, 19);
     const project = await api('/projects', 'POST', { name: `虚拟滚动保存验收-${precision}-${randomUUID().slice(0, 8)}`, time_granularity: precision, planning_status: 'draft', status_date: at(0), use_template: false }); projects.push(project.id);
     const tasks = Array.from({ length: 500 }, (_, i) => ({ id: randomUUID(), name: `任务 ${i}`, task_code: String(i + 1), order_index: i, parent_id: null,
@@ -54,11 +56,18 @@ async function main() {
     await api(`/dependencies/${project.id}`, 'POST', { from_task_id: first, to_task_id: last, type: 0, lag: 0 });
     await api(`/projects/${project.id}/view-preferences`, 'PUT', { revision: 0, views: [], currentView: { id: 'current', name: '保存验收布局', search: '', columnLayoutVersion: 1, columns: ['assigned', 'start', 'end', 'pred'], colW: minute ? 1440 : 28, critical: false,
       appearance: { taskName: 'inside', avatars: true, strikeCompleted: false, fadeCompleted: false, advanced: true,
+        ...(percent === 100 ? {} : { chartZoom: percent }),
         today: true, daysOff: true, weekdays: true, skin: 'horizontal', mode: minute ? 'touch' : 'compact' },
       indicators: { deadlineDate: true, constraintDate: true }, chart: { expanded: {}, filters: {}, sortCol: null, sortDir: null, widths: {}, nameWidth: 160, panelWidth: 850, panelCollapsed: false, rightCollapsed: false,
         centerTime: new Date(`${at(0)}+08:00`).getTime(), scrollTop: 0 } } });
     const before = await api(`/tasks/${project.id}`); await open(project);
     assert.equal(await page.$eval('[data-task-row]', el => el.offsetHeight), minute ? 44 : 26);
+    const checkScale = async () => {
+      assert.equal(await page.$eval('[data-chart-zoom]', el => Number(el.dataset.chartZoom)), percent);
+      const height = await page.$eval('[data-task-row]', el => el.getBoundingClientRect().height);
+      assert.ok(Math.abs(height - (minute ? 44 : 26) * scale) < 0.1);
+    };
+    await checkScale();
     assert.ok(await page.$$eval('[data-task-row]', rows => rows.length) < 60);
     // Reorder using actual viewport coordinates far below row zero, then undo.
     await scroll(200, tasks[200].id);
@@ -71,7 +80,11 @@ async function main() {
     await button('撤销'); console.log('PASS', precision, 'scrolled row reorder');
     // Drag the first task: its automatic successor is several hundred rows off screen.
     await scroll(0, first); await click(cell(first));
-    const point = await page.$eval(`[data-task-bar="${first}"] rect[fill=transparent]`, (el, minute) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, dx: Number(document.querySelector('[data-timeline-scroll]').dataset.colWidth) / (minute ? 24 : 1) }; }, minute);
+    const point = await page.$eval(`[data-task-bar="${first}"] rect[fill=transparent]`, (el, minute, scale) => {
+      const r = el.getBoundingClientRect();
+      const day = Number(document.querySelector('[data-timeline-scroll]').dataset.colWidth);
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, dx: scale * day / (minute ? 24 : 1) };
+    }, minute, scale);
     await page.$eval(`[data-task-bar="${first}"] rect[fill=transparent]`, (el, p) => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 0 })), point);
     await page.evaluate(p => window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: p.x + p.dx, clientY: p.y, buttons: 1 })), point); await frame();
     await page.evaluate(p => window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: p.x + p.dx, clientY: p.y, button: 0 })), point); await frame();
@@ -98,9 +111,10 @@ async function main() {
     for (const task of before.tasks.filter(t => t.id !== first && t.id !== last)) { const actual = saved.tasks.find(t => t.id === task.id); assert.equal(actual.start_date, task.start_date); assert.equal(actual.end_date, task.end_date); assert.equal(actual.assignee, task.assignee); }
     await open(project); await scroll(499, last); await page.waitForFunction((selector, date) => document.querySelector(selector)?.textContent.includes(date), {}, cell(last, 'start'), minute ? '10:00' : '01-02');
     assert.equal(await page.$eval('[data-gantt-grid]', el => Number(el.dataset.rowCount)), 502);
+    await checkScale();
     assert.deepEqual(await api(`/tasks/${project.id}`), saved);
     await page.screenshot({ path: path.join(output, `${precision}-saved.png`), fullPage: true });
-    console.log(`PASS ${precision}: 500 rows, offscreen reorder/cascade, cross-screen copy dependencies, undo/redo, full save and reopen`);
+    console.log(`PASS ${precision} ${percent}%: 500 rows, offscreen reorder/cascade, cross-screen copy dependencies, undo/redo, full save and reopen`);
   }
   assert.deepEqual(errors, []); console.log(JSON.stringify({ passed: true, output, projects: projects.length }));
 }
