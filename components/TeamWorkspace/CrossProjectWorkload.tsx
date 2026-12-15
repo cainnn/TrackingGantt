@@ -87,7 +87,7 @@ export default function CrossProjectWorkload({projects,tasks,allocations,refresh
       <WorkloadFilter kind="project" title="全部项目" value={projectIds} choices={projects.map(p=>({id:p.id,label:p.name}))}
         onChange={ids=>{setProjectIds(ids);setKeys(null)}}/>
       <WorkloadFilter kind="member" title="全部人员与资源" value={keys}
-        choices={people.map(p=>({id:p.key,label:p.name,note:resourceInfo(p)+' · '+p.projects.map(g=>g.name).join('、')}))}
+        choices={people.map(p=>({id:p.key,label:p.name,note:p.kind==='legacy'?resourceInfo(p):resourceInfo(p)+' · '+p.projects.map(g=>g.name).join('、')}))}
         onChange={setKeys}/>
       <label className="wl-search"><WorkspaceIcon name="search" size={15}/>
         <input type="search" aria-label="搜索资源" placeholder="搜索人员或虚拟资源" value={query} onChange={e=>setQuery(e.target.value)}/>

@@ -115,7 +115,7 @@
 .wl-grid th {font-weight:500;white-space:nowrap}
 .wl-grid thead {position:sticky;top:0;z-index:3;background:#f6f9fd;color:#47617e;font-size:12px}
 .wl-grid thead th {background:#f6f9fd;border-color:var(--wl-border);padding-block:5px}
-.wl-grid thead th>span {display:block;position:sticky;left:calc(var(--wl-name) + 9px);width:max-content;margin-inline:auto;padding-inline:3px}
+.wl-grid thead th>span {display:block;position:sticky;left:calc(var(--wl-name) + 9px);right:8px;width:max-content;margin-inline:auto;padding-inline:3px}
 .wl-grid thead tr+tr th:first-child {position:static;min-width:0;background:#f6f9fd}
 .wl-grid thead th strong {display:inline-block;min-width:56px;color:inherit;font-weight:600;font-size:13px}
 .wl-grid.by-week thead th strong {min-width:105px}
@@ -140,6 +140,7 @@
 .wl-grid :is(.wl-person,.wl-branch,.wl-task) b {font-weight:600}
 .wl-grid :is(.wl-person,.wl-branch,.wl-task) small {margin:0;font-weight:400;font-size:11px;color:var(--wl-muted)}
 .wl-grid .wl-person span {min-width:0}
+.wl-grid .wl-person small.wl-mobile-total {display:none}
 .wl-grid .wl-person:disabled>svg {visibility:hidden}
 .wl-grid .wl-avatar {
   flex:none;display:grid;place-items:center;line-height:1;background:#dfedff;color:#205eba;border-radius:50%;
@@ -226,6 +227,10 @@
   .wl-legend small {font-size:11px}
   .wl-grid {--wl-name:clamp(120px,39cqi,168px)}
   .wl-grid .wl-total {display:none}
+  .wl-grid thead th>span {margin-inline:0}
+  .wl-grid .wl-person small.wl-mobile-total {display:block;color:#355780}
+  .wl-grid .wl-person small.wl-mobile-total.wl-conflict {color:#b5263f}
+  .wl-grid .wl-name .wl-person:has(.wl-mobile-total) {height:58px}
   .wl-grid .wl-name .wl-avatar {display:none}
   .wl-grid .wl-name :is(.wl-person,.wl-branch,.wl-task) {gap:4px;font-size:12px}
   .wl-grid .wl-name .wl-branch {padding-left:5px}
@@ -250,6 +255,8 @@
 
 .open-global-load {display:inline-block;color:#175abc;margin-left:10px;font-weight:500}
 .open-global-load:hover {text-decoration:underline}
+.allocation-picker {scroll-padding-bottom:68px}
+.allocation-picker form footer {position:sticky;bottom:-16px;padding:9px 0;background:#fff;border-top:1px solid #e0e8f2;z-index:1}
 .allocation-picker fieldset,.allocation-picker .view-heading strong {min-width:0;overflow-wrap:anywhere}
 .allocation-picker .view-heading button {flex:none}
 .allocation-picker .daily-allocation {
@@ -275,6 +282,7 @@
 .daily-editor p {margin-top:9px;line-height:1.55;font-size:11px}
 @media(max-width:540px) {
   .allocation-picker {padding:12px}
+  .allocation-picker form footer {bottom:-12px}
   .allocation-picker .allocation-person {flex-wrap:wrap;gap:5px 9px}
   .allocation-picker .allocation-person label:first-child {flex:1 0 100%}
   .allocation-picker .allocation-person label input[type=number] {width:65px}

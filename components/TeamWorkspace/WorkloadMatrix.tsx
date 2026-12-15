@@ -4,7 +4,7 @@ import Link from 'next/link'
 import {dayNumber,dayString} from '@/lib/workloadDays'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 import {type LoadPeriod,type PersonLoad,type ProjectLoad,type TaskLoad} from '@/lib/resourceWorkload'
-import {dateCaption,loadValue,prettyHours,resourceInfo,subtotal,taskHref,type LoadMetric} from '@/lib/workloadReport'
+import {dateCaption,loadValue,prettyHours,resourceInfo,subtotal,summary,taskHref,type LoadMetric} from '@/lib/workloadReport'
 import type {LoadSelectionDetail} from './WorkloadDetail'
 import WorkspaceIcon from '../WorkspaceIcon'
 
@@ -76,6 +76,8 @@ export default function WorkloadMatrix({rows,periods,weekly,metric,start,expande
       <Header start={start} periods={periods} weekly={weekly} today={today}/>
       <tbody>{rows.map(row=>{
         const open=expanded.has(row.key)
+        const total=summary(row,{from:0,to:periods.at(-1)!.to})
+        const mobileValue=loadValue(total,metric,row.kind==='unassigned')
         const projects=row.projects.filter(g=>g.tasks.length)
         return <Fragment key={row.key}>
           <tr data-load-key={row.key} className={'wl-summary-row'+(open?' is-open':'')}>
@@ -84,7 +86,9 @@ export default function WorkloadMatrix({rows,periods,weekly,metric,start,expande
                 disabled={!projects.length} onClick={()=>toggle(row.key)} title={row.name+' · '+resourceInfo(row)}>
                 <WorkspaceIcon name={open?'down':'right'} size={14}/>
                 <i className={'wl-avatar '+row.kind}>{row.kind==='virtual'?<WorkspaceIcon name="load" size={15}/>:row.kind==='unassigned'?'?':Array.from(row.name)[0]}</i>
-                <span><b>{row.name}</b><small>{resourceInfo(row)}</small></span>
+                <span><b>{row.name}</b><small>{resourceInfo(row)}</small>
+                  {mobileValue!==''&&<small className={'wl-mobile-total'+(total.overDays.length?' wl-conflict':'')}>合计 {mobileValue}{metric==='hours'&&typeof mobileValue==='number'?'h':''}</small>}
+                </span>
               </button>
             </th>
             <Cells {...shared} row={row}/>

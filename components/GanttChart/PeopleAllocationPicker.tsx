@@ -67,9 +67,15 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     catch(e){setMessage((e as Error).message)}finally{setAdding(false)}
   }
   const available=extra?.filter(m=>!members.some(old=>old.id===m.id))
-  const top=Math.max(8,Math.min(target.bottom+2,window.innerHeight-520))
+  const [windowSize,resize]=useState(()=>({width:window.innerWidth,height:window.innerHeight}))
+  useEffect(()=>{
+    const resized=()=>resize({width:window.innerWidth,height:window.innerHeight})
+    window.addEventListener('resize',resized)
+    return()=>window.removeEventListener('resize',resized)
+  },[])
+  const top=Math.max(8,Math.min(target.bottom+2,windowSize.height-610))
   return createPortal(<div ref={dialog} className="allocation-picker" role="dialog" aria-label={'分配人员 · '+target.task.name}
-    style={{top,left:Math.max(8,Math.min(target.left,window.innerWidth-570)),maxHeight:window.innerHeight-top-8}}>
+    style={{top,left:Math.max(8,Math.min(target.left,windowSize.width-570)),maxHeight:windowSize.height-top-8}}>
     <div className="view-heading"><strong>人员 · {target.task.name}</strong><button aria-label="关闭分配面板" onClick={onClose}>×</button></div>
     <input type="search" aria-label="搜索项目成员" placeholder="搜索项目成员" value={search} onChange={e=>setSearch(e.target.value)}/>
     <form onSubmit={submit}>

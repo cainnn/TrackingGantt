@@ -307,7 +307,17 @@ async function testUI({token,member,a,b,c,first,second,crew,different,uid,monday
     const fieldWidths=await page.$$eval('.wl-date-inputs input',els=>els.map(el=>el.getBoundingClientRect().width))
     assert.ok(fieldWidths.every(n=>n>=94),'date field space at '+width+' '+fieldWidths)
     if(width===390||width===320){
+      const monthVisible=()=>page.$eval('.wl-grid thead th>span',el=>{
+        const rect=el.getBoundingClientRect()
+        const box=el.closest('.wl-scroll').getBoundingClientRect()
+        return rect.left>=el.closest('thead').querySelector('th.wl-name').getBoundingClientRect().right-1&&rect.right<=box.right+1
+      })
+      assert.ok(await monthVisible(),'visible month at '+width)
+      assert.equal(await page.$eval(person+' .wl-mobile-total',s=>s.innerText),'合计 18h')
       await shot(page,'phone-'+width)
+      await page.$eval('.wl-scroll',el=>{el.scrollLeft=el.scrollWidth})
+      assert.ok(await monthVisible(),'month while scrolling at '+width)
+      await page.$eval('.wl-scroll',el=>{el.scrollLeft=0})
       await page.click(userDay)
       await page.waitForSelector(dialog)
       await fits(page,'.wl-detail[open],.wl-detail-task,.wl-detail[open]>div,.wl-day-note')
@@ -386,7 +396,7 @@ async function testUI({token,member,a,b,c,first,second,crew,different,uid,monday
   assert.equal(saved.taskMeta[first].people[0].hours,8)
   assert.deepEqual((await directory(a)).assignments.find(x=>x.resource_id===crew&&x.task_id===first).dailyHours,
     {[monday]:2.5,[tuesday]:1.5})
-  await one.waitForFunction(q=>document.querySelector(q)?.textContent==='6.3h',{},projectDays)
+  await one.waitForFunction(q=>document.querySelector(q)?.textContent==='6.25h',{},projectDays)
   await openPicker()
   await one.click(toggle(name))
   await one.setViewport({width:390,height:844,deviceScaleFactor:1})
