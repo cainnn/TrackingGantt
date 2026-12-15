@@ -135,6 +135,8 @@ export function POST(req:NextRequest) {
       if(!target && (await db.query('SELECT 1 FROM users u JOIN team_members m ON m.user_id=u.id WHERE m.team_id=$1 AND lower(trim(u.email))=$2',[team,email])).rowCount) throw new InputError(email+' 已加入团队',409)
       links.push(await issueInvite(db,team,target,email,role,mode,user.userId,source))
     }
-    return {links}
+    // A manager may be working over localhost while invitees use the public site.
+    const origin=(await db.query('SELECT public_url FROM team_mail_settings WHERE team_id=$1',[team])).rows[0]?.public_url
+    return {links:origin ? links.map(link=>({...link,origin})) : links}
   })
 }

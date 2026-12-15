@@ -24,7 +24,7 @@ export default function TeamMailSettings({onSaved}:{onSaved:()=>void}){
     <label>SMTP 服务器<input name="host" required defaultValue={settings?.host} placeholder="smtp.example.com"/></label>
     <label>端口<input name="port" type="number" required min={1} max={65535} defaultValue={settings?.port??465}/></label>
     <label>连接方式<select name="tls" defaultValue={settings?.tls??'implicit'}><option value="implicit">TLS</option><option value="starttls">STARTTLS</option></select></label>
-    <label>邀请链接的网站地址<input name="public_url" type="url" required defaultValue={settings?.public_url??window.location.origin}/></label>
+    <label>邀请链接的网站地址（请填写收件人能访问的地址）<input name="public_url" type="url" required defaultValue={settings?.public_url??window.location.origin}/></label>
     <button disabled={busy}>保存邮箱设置</button><button type="button" disabled={busy||!settings} onClick={()=>act('verify')}>测试已保存的连接</button>
   </form>}{message&&<p role="status">{message}</p>}</div>
 }

@@ -435,6 +435,7 @@ async function testUI({token,project,limited,advanced,commenter,editor,manager,o
   await admin.waitForSelector('.invite-links input')
   const fresh=await admin.$eval('.invite-links input',input=>input.value)
   assert.ok(fresh.startsWith(url.origin+'/invite#'))
+  assert.ok(await admin.$('.invite-local-warning'))
   assert.equal(await admin.$('.invite-links .primary-action'),null,'mail disabled until configured')
   await admin.click('[aria-label="关闭邀请链接"]')
   await admin.waitForFunction(email=>document.querySelector('.pending-list')?.innerText.includes(email),{},newEmail)
@@ -538,6 +539,11 @@ async function localSmtp({admin,project,token,roster,click,openRoster,open,close
     await admin.click(field('port'),{clickCount:3})
     await admin.keyboard.type(String(port))
     await admin.select(field('tls'),tls)
+    const publicOrigin=tls==='implicit'?url.origin:'https://gantt.example.invalid'
+    if(tls==='starttls'){
+      await admin.$eval(field('public_url'),e=>{e.value=''})
+      await admin.type(field('public_url'),publicOrigin)
+    }
     await click(admin,'.team-editor button','保存邮箱设置')
     await admin.waitForFunction(()=>document.querySelector('.team-editor [role=status]')?.innerText==='设置已保存')
     assert.equal(await admin.$eval(field('password'),e=>e.value),'')
@@ -545,7 +551,7 @@ async function localSmtp({admin,project,token,roster,click,openRoster,open,close
     assert.equal(config.port,port)
     assert.equal(config.host,'localhost')
     assert.equal(config.tls,tls)
-    assert.equal(config.public_url,url.origin)
+    assert.equal(config.public_url,publicOrigin)
     assert.ok(!('secret' in config||'password' in config))
     await click(admin,'.team-editor button','测试已保存的连接')
     await admin.waitForFunction(()=>document.querySelector('.team-editor [role=status]')?.innerText.includes('登录成功'))
@@ -557,12 +563,16 @@ async function localSmtp({admin,project,token,roster,click,openRoster,open,close
     await click(admin,'.member-form button','生成邀请链接')
     await admin.waitForSelector('.invite-links input')
     const link=await admin.$eval('.invite-links input',el=>el.value)
+    assert.equal(new URL(link).origin,publicOrigin)
+    assert.equal(!!await admin.$('.invite-local-warning'),tls==='implicit')
     assert.equal((await api(token,roster)).invites.find(i=>i.email===recipient).sent_at,null)
     await click(admin,'.invite-links button','用团队邮箱发送')
     await admin.waitForFunction(()=>document.querySelector('.invite-links .primary-action')?.innerText==='邮件已提交')
     assert.equal(await admin.$eval('.invite-links .primary-action',e=>e.disabled),true)
     assert.ok((await api(token,roster)).invites.find(i=>i.email===recipient).sent_at)
-    const recipientPage=await open(null,link,390)
+    // Only navigate to the same local test server, even with a different public origin.
+    const address=new URL(link)
+    const recipientPage=await open(null,new URL(address.pathname+address.hash,url).href,390)
     await recipientPage.waitForSelector('.invite-scope')
     assert.equal(await recipientPage.$eval('.invite-scope strong',e=>e.innerText),'受限成员')
     const existing=tls==='starttls'

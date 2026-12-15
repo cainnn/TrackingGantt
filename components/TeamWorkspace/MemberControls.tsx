@@ -7,7 +7,7 @@ export type DirectoryMember={
   id:string; username:string; email:string|null; role:string; access:'view'|'edit'|null
   project_right?:ProjectRight|null; owner?:boolean; super:boolean; projectManager?:boolean
 }
-export type InviteLink={email:string;path:string}
+export type InviteLink={email:string;path:string;origin?:string}
 
 export function memberMode(m:DirectoryMember) {
   if(m.role==='viewer') return 'view'
@@ -52,11 +52,15 @@ export function InviteLinks({links,mailReady,onSent,onClose}:{
       setSent(prev=>[...prev,link.email]);onSent?.()
     }catch(e){setError((e as Error).message)}finally{setSending('')}
   }
+  const origin=links[0]?.origin||window.location.origin
+  const hostname=new URL(origin).hostname
+  const local=/^(?:127\.|0\.0\.0\.0$|\[::1\]$|(?:.*\.)?localhost$)/.test(hostname)
   return <section className="team-editor invite-links" aria-live="polite">
     <h3>邀请链接已生成</h3>
     <p>{mailReady?'可用团队邮箱发送，也可以单独复制链接。':'尚未配置 SMTP，请复制链接发给对应的受邀人。'}链接 7 天内有效，关闭后需重新生成。</p>
+    {local&&<p className="invite-local-warning"><strong>此链接仅限本机打开。</strong> 邀请其他设备上的成员前，请使用对方能访问的网站地址。</p>}
     {links.map(link=>{
-      const url=new URL(link.path,window.location.origin).href
+      const url=new URL(link.path,origin).href
       return <div className="directory-tools" key={link.email}>
         <label>{link.email}<input aria-label={link.email+'的邀请链接'} readOnly value={url} onFocus={e=>e.target.select()}/></label>
         <button type="button" onClick={async e=>{

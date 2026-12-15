@@ -122,7 +122,8 @@ def test():
                 assert str(message["From"]) == "sender@example.invalid"
                 assert re.fullmatch(r"delivery-[a-z0-9]+@example\.invalid", str(message["To"]))
                 body = message.get_content()
-                assert origin + "/invite#" in body and "受限成员" in body and "城域网扩容" in body
+                public = origin if mode == "implicit" else "https://gantt.example.invalid"
+                assert public + "/invite#" in body and "受限成员" in body and "城域网扩容" in body
                 print(mode, "one scoped invitation accepted by loopback server")
         finally:
             proc.terminate()
