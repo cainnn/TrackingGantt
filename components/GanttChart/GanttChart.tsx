@@ -5,6 +5,7 @@ import { layoutTaskLabel, customBarInk, dateBadges, taskAvatars } from '@/lib/ga
 import TaskAvatars from './TaskAvatars'
 import { CHART_ZOOM, DEFAULT_GANTT_VIEW, ganttRowSize, type GanttViewOptions } from '@/lib/ganttView'
 import { civilDayNumber, civilOffset, workingDayAxis } from '@/lib/ganttDayAxis'
+import { clampTimelineZoom, timelinePeriods, timelineScale } from '@/lib/timelineScale'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { DURATION_STEPS } from '@/lib/projectSettings'
@@ -390,7 +391,8 @@ export default function GanttChart({
   const scale = zoom / 100
   const { row: ROW_H, bar: BAR_H } = useRowSize(appearance.mode)
   const BAR_TOP = (ROW_H - BAR_H) / 2
-  const dayScale = colW >= 14 && colW < 240
+  const unit = timelineScale(colW)
+  const dayScale = unit === '天'
   const showWeekdays = appearance.weekdays && dayScale
   const HDR_H = HDR_H1 + (showWeekdays ? 32 : 20)
   const dragStep=taskDragStep(colW,isMinute)
@@ -787,7 +789,7 @@ export default function GanttChart({
   }, [tasks])
 
   // ── Date range ──────────────────────────────────────────────────────────
-  const { origin, totalDays: calendarDays } = useMemo(() => {
+  const { origin: firstDay, totalDays: spanDays } = useMemo(() => {
     if (!tasks.length) {
       const o=sod(new Date()); o.setDate(o.getDate()-o.getDay())
       return { origin:o, totalDays:isMinute ? MINUTE_TIMELINE_DAYS : 60 }
@@ -810,6 +812,12 @@ export default function GanttChart({
     return { origin:o, totalDays:civilDayNumber(mx) + 21 - civilDayNumber(o) }
   }, [tasks, currentProject?.start_date, currentProject?.end_date, isMinute, statusDate, showComparison, diffFilter, comparisonMap])
 
+  // A short project can fit into a small part of one quarter. Leave room
+  // on both sides so that changing scale can still center the same date.
+  // Whole weeks preserve the existing boundaries of the weekly grid.
+  const paddingDays = colW < 14 ? Math.ceil(2048 / (7 * colW)) * 7 : 0
+  const origin = useMemo(() => paddingDays ? addDays(firstDay, -paddingDays) : firstDay, [firstDay, paddingDays])
+  const calendarDays = spanDays + paddingDays * 2
   const workWeek = activeSettings?.calendar
   const originDay = civilDayNumber(origin)
   const workAxis = useMemo(() => appearance.daysOff ? null : workingDayAxis(originDay, workWeek),
@@ -1160,25 +1168,18 @@ export default function GanttChart({
   // The time axis keeps its full width; only ticks near the horizontal viewport
   // are created. This also bounds the hourly grid on long plans.
   const tickIndices = (size: number, count: number) => rangeIndices(viewportRange(count, size, viewport.left, viewport.width, 2))
-  const dayTicks = tickIndices(colW, totalDays)
+  const visibleDays = viewportRange(totalDays, colW, viewport.left, viewport.width, 2)
+  const dayTicks = colW >= 14 ? rangeIndices(visibleDays) : []
   const restDays = new Set(appearance.daysOff ? dayTicks.filter(d => workWeek
     ? !calendarDay(workWeek, originDay + d)
     : [0, 6].includes((origin.getDay() + d) % 7)) : [])
   const offHours = appearance.daysOff && workWeek && isMinute && colW >= 48 ? [
     [0, workWeek.startHour], [workWeek.breakStart ?? 0, workWeek.breakEnd ?? 0], [workWeek.endHour, 24],
   ].filter(([a, b]) => b > a) : []
-  const visibleMonths = (() => {
-    const months: { label: string; startD: number; endD: number }[] = []
-    const first = tickDate(dayTicks[0] ?? 0), last = tickDate(dayTicks.at(-1) ?? 0)
-    let date = new Date(first.getFullYear(), first.getMonth(), 1)
-    while (date <= last) {
-      const next = new Date(date.getFullYear(), date.getMonth() + 1, 1)
-      const startD = Math.max(0, dateToX(date) / colW), endD = Math.min(totalDays, dateToX(next) / colW)
-      if (endD > startD) months.push({ label: `${date.getFullYear()}年${date.getMonth() + 1}月`, startD, endD })
-      date = next
-    }
-    return months
-  })()
+  const firstTick = tickDate(visibleDays.start), lastTick = tickDate(Math.max(0, visibleDays.end - 1))
+  const periods = unit === '小时' ? [] : timelinePeriods(firstTick, lastTick,
+    unit === '年' || unit === '季度' ? unit : '月', dateToX)
+  const years = unit === '季度' || unit === '月' ? timelinePeriods(firstTick, lastTick, '年', dateToX) : []
 
   const pendingCellReveal = useRef<{ taskId: string; col: string } | null>(null)
   const revealCell = (cell: { taskId: string; col: string }) => {
@@ -3059,6 +3060,7 @@ export default function GanttChart({
     }
     // Center only after the new scale has committed. Otherwise the generic
     // zoom effect could rescale an already-centered scroll position twice.
+    scale = clampTimelineZoom(scale)
     if (scale !== colW && onColWChange) {
       pendingTimelineCenter.current = center
       onColWChange(scale)
@@ -3890,23 +3892,27 @@ export default function GanttChart({
             <line x1={0} y1={HDR_H} x2="100%" y2={HDR_H} stroke="#dae3ee" />
             {colW < 240 ? (
               <>
-                {/* ── 天级项目：月头 + 周/日（保持稳定版样式） ─── */}
-                {(() => {
-                  const months = visibleMonths
-                  return months.map((m, i) => {
-                    const x = m.startD * colW
-                    const w = (m.endD - m.startD) * colW
-                    return (
-                      <g key={`hm${i}`}>
-                        <line x1={x} y1={0} x2={x} y2={HDR_H1} stroke="#dae3ee" />
-                        <text x={x + w/2} y={HDR_H1-8} fontSize={12} textAnchor="middle"
-                              fill="#374151" fontWeight="600">
-                          {m.label}
-                        </text>
-                      </g>
-                    )
-                  })
-                })()}
+                {years.map(({x, end, label}) => {
+                  const left = Math.max(viewport.left, x), right = Math.min(end, viewport.left + viewport.width)
+                  return <g key={label} data-calendar-year={label}>
+                    <line x1={x} y1={0} x2={x} y2={HDR_H1} stroke="#c7d2e0" />
+                    {right - left >= 48 && <text x={(left + right) / 2} y={HDR_H1-8} fontSize={12}
+                      textAnchor="middle" fill="#374151" fontWeight="600">{label}</text>}
+                  </g>
+                })}
+                {years.length > 0 && <line x1={0} y1={HDR_H1} x2="100%" y2={HDR_H1} stroke="#dae3ee" />}
+                {periods.map(({ x, end, year, label }) => {
+                  const start = Math.max(0, x), finish = Math.min(totalDays * colW, end)
+                  const text = colW < 7 ? label : year + '年' + label
+                  return <g key={x} data-period-label={text}>
+                    <line x1={x} y1={0} x2={x} y2={colW < 7 ? HDR_H : HDR_H1} stroke="#dae3ee" />
+                    {finish - start >= (colW < 7 ? 36 : 72) && <text x={(start+finish)/2}
+                      y={unit === '年' ? HDR_H/2 + 4 : years.length ? HDR_H-6 : HDR_H1-8}
+                      fontSize={12} textAnchor="middle" fill="#374151" fontWeight={years.length ? 400 : 600}>
+                      {text}
+                    </text>}
+                  </g>
+                })}
                 {colW < 7
                   ? null
                   : colW < 14
@@ -4106,7 +4112,7 @@ export default function GanttChart({
         </div>
         <div
           ref={rightRef}
-          data-timeline-scroll data-rendered-dependency-count={visibleDependencies.length} data-col-width={colW} data-origin={fmtDt(origin)}
+          data-timeline-scroll data-rendered-dependency-count={visibleDependencies.length} data-col-width={colW} data-origin={fmtDt(origin)} data-time-unit={unit}
           onScroll={onRightBodyScroll}
           className="flex-1 overflow-auto min-h-0"
           style={{ cursor: statusDateDrag ? 'col-resize' : drag ? 'ew-resize' : connect ? 'crosshair' : 'default' }}
@@ -4137,15 +4143,8 @@ export default function GanttChart({
           </defs>
 
           {colW < 7
-            ? /* 月视图：只画月分隔线 */
-              (() => {
-                const nodes: React.ReactNode[] = []
-                for (const month of visibleMonths) {
-                  const x = month.startD * colW
-                  nodes.push(<line key={`bm${month.startD}`} x1={x} y1={0} x2={x} y2={plotHeight} stroke="#dae3ee" />)
-                }
-                return nodes
-              })()
+            ? periods.map(({x, label}) => <line key={x} data-grid-period={label}
+                x1={x} y1={0} x2={x} y2={plotHeight} stroke="#dae3ee" />)
             : colW < 14
             ? /* 周视图：每7天画分隔线 */
               (() => {

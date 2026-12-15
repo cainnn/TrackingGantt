@@ -23,13 +23,11 @@ export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, m
   const p = workspaceProgress(task, meta, statusDate, mode, settings)
   return filters.progress === 'all' || (filters.progress === 'completed' ? p >= 100 : filters.progress === 'started' ? p > 0 && p < 100 : p <= 0)
 }
-export const TIMELINE_ZOOM = [3, 7, 14, 28, 56, 240, 720, 1440] as const
-export function clampTimelineZoom(width: number): number { return Math.max(3, Math.min(1440, Number.isFinite(width) ? width : 28)) }
+export { TIMELINE_ZOOM, clampTimelineZoom, timelineScale } from './timelineScale'
 export function taskDragStep(width:number, minuteProject:boolean) {
   if(minuteProject) return 60
   return width>=240 ? 60 : 1440
 }
-export function timelineScale(width: number): string { return width >= 240 ? '小时' : width >= 14 ? '天' : width >= 7 ? '周' : '月' }
 export function normalizeWorkspaceFilters(value: unknown): WorkspaceFilters | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as WorkspaceFilters
