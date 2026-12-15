@@ -1,0 +1,156 @@
+'use client'
+import {useEffect,useMemo,useRef,useState} from 'react'
+import type {Task,ProgressMode} from '@/types'
+import type {ProjectSettings} from '@/lib/projectSettings'
+import {acceptsStage,BOARD_STAGES,boardStage,leafTasks,workspaceProgress,type BoardStage,type WorkspaceData} from '@/lib/projectWorkspace'
+import {PROJECT_RIGHTS,explicitlyAssigned,mayParticipate,type ProjectRight} from '@/lib/projectRights'
+import {getTodayYmd} from '@/lib/statusDatePolicy'
+import {downloadWorkspaceFile,postTeam,teamRequest} from '@/lib/client/teamRequest'
+import type {WorkspacePatch} from '@/lib/client/useWorkspace'
+import {Conversation} from '../TeamWorkspace/Discussions'
+
+type Props={
+  project:string; projectName:string; userId:string; right:ProjectRight; tasks:Task[]; selected?:string
+  workspace:WorkspaceData; progressMode:ProgressMode; statusDate:string|null; settings?:ProjectSettings|null
+  busy:boolean; error:string; onSave:(data:WorkspacePatch)=>Promise<boolean>; reload:()=>void
+}
+type Activity='message'|'time'|'file'
+const labels={message:'评论',time:'工时',file:'附件'}
+const notifyRead=()=>window.dispatchEvent(new Event('discussion-read'))
+
+export default function TaskParticipation(props:Props) {
+  const {project,userId,right,tasks,workspace,selected,busy}=props
+  const [open,setOpen]=useState(false),[choice,setChoice]=useState('')
+  const [tab,setTab]=useState<Activity>('message')
+  const dialog=useRef<HTMLDialogElement>(null)
+  const options=useMemo(()=>leafTasks(tasks).map(task=>({
+    task,assigned:explicitlyAssigned(workspace.taskMeta[task.id],userId),
+  })).filter(item=>right!=='limited'||item.assigned),[right,tasks,userId,workspace])
+  const mine=options.filter(t=>t.assigned)
+  const active=options.find(t=>t.task.id===(open?choice:selected))??mine[0]??options[0]
+  const canReport=!!active&&mayParticipate({project_right:right},'progress',active.assigned)
+  const visibleTab=canReport?tab:'message'
+  function show() {
+    if(!active)return
+    setChoice(active.task.id)
+    setTab('message');setOpen(true)
+  }
+  useEffect(()=>{
+    if(!open)return
+    const el=dialog.current!
+    el.showModal()
+    return ()=>el.close()
+  },[open])
+  return <section className="task-participation" aria-label="我的项目权限">
+    <div><strong>{PROJECT_RIGHTS[right].label}</strong>
+      <span>{right==='commenter'?'可查看任务并评论':mine.length?'分配给我 '+mine.length+' 项':'暂未分配任务'}</span>
+      <small>{right==='limited'?'仅显示分配给你的任务':right==='advanced'?'可汇报自己的任务，评论全部任务':''}</small>
+    </div>
+    <button type="button" className="join-task" onClick={show} disabled={!active||busy} aria-haspopup="dialog">
+      {right==='commenter'?'任务评论':'任务协作'}
+    </button>
+    {open&&<dialog ref={dialog} className="task-participant-dialog" aria-labelledby="collaboration-heading" role="dialog"
+      onCancel={e=>{e.preventDefault();if(!busy)setOpen(false)}}>
+      <header><h2 id="collaboration-heading">{right==='commenter'?'任务评论':'任务协作'}</h2>
+        <button type="button" aria-label="关闭任务协作" disabled={busy} onClick={()=>setOpen(false)}>×</button>
+      </header>
+      {!active?<p>当前没有可参与的任务。</p>:<>
+        <label className="choose-task">任务
+          <select value={active.task.id} disabled={busy} onChange={e=>{setChoice(e.target.value);setTab('message')}}>
+            {options.map(({task,assigned})=><option key={task.id} value={task.id}>
+              {task.task_code?task.task_code+' · ':''}{task.name}{assigned?'（分配给我）':''}
+            </option>)}
+          </select>
+        </label>
+        {canReport&&<ProgressEditor key={'progress:'+active.task.id} {...props} task={active.task}/>}
+        {!canReport&&right==='advanced'&&<p className="directory-note">该任务由其他成员负责，你可以在这里评论。</p>}
+        <div className="collaboration-tabs" aria-label="任务记录">
+          {(Object.keys(labels) as Activity[]).filter(k=>k==='message'||canReport).map(k=>
+            <button key={k} type="button" aria-pressed={visibleTab===k} onClick={()=>setTab(k)}>{labels[k]}</button>)}
+        </div>
+        {visibleTab==='message'?<Conversation inline key={'comments:'+active.task.id} thread={{project_id:project,project_name:props.projectName,
+          task_id:active.task.id,name:active.task.name,parent_name:null}} userId={userId} readOnly={false} onChange={notifyRead}/>:
+          <TaskEntries key={visibleTab+active.task.id} project={project} task={active.task.id} kind={visibleTab}/>}
+      </>}
+    </dialog>}
+  </section>
+}
+
+function ProgressEditor({task,workspace,progressMode,statusDate,settings,busy,error,onSave,reload}:Props&{task:Task}) {
+  const manual=progressMode==='manual'
+  const value=workspaceProgress(task,workspace.taskMeta,statusDate,progressMode,settings)
+  const current=boardStage(task,workspace.taskMeta,statusDate,progressMode,settings)
+  const [percent,setPercent]=useState(String(value)),[stage,setStage]=useState<BoardStage>(current)
+  const [saved,setSaved]=useState(false)
+  const pending=!manual&&!!workspace.taskMeta[task.id]?.waitingFor?.length
+  useEffect(()=>{setPercent(String(value));setStage(current)},[value,current])
+  const valid=!!percent&&Number.isInteger(Number(percent))&&Number(percent)>=0&&Number(percent)<=100
+  const changed=manual?valid&&Number(percent)!==value:stage!==current
+  async function submit(){
+    if(!changed||busy)return
+    const amount=Number(percent)
+    const target=manual?(amount===0?'open':amount===100?'done':'in_progress'):stage
+    setSaved(await onSave({action:'task',taskId:task.id,patch:{stage:target},...(manual&&{reportPercent:amount})}))
+  }
+  return <form className="progress-entry" onSubmit={e=>{e.preventDefault();void submit()}}>
+    <div className="progress-entry-title">
+      <strong>任务进度</strong><span>{BOARD_STAGES[current]} · {value}%</span>
+    </div>
+    <progress max={100} value={value} aria-label="已完成比例"/>
+    {manual?<label>完成比例（%）<input type="number" required min="0" max="100" step="1" value={percent}
+      disabled={busy} onChange={e=>{setPercent(e.target.value);setSaved(false)}}/></label>:
+      <label>任务状态<select value={stage} disabled={busy||pending} onChange={e=>{setStage(e.target.value as BoardStage);setSaved(false)}}>
+        {(Object.keys(BOARD_STAGES) as BoardStage[]).map(key=><option key={key} disabled={!acceptsStage(task,key,statusDate,progressMode)} value={key}>{BOARD_STAGES[key]}</option>)}
+      </select></label>}
+    <button type="submit" className="join-task" disabled={busy||!changed||pending}>{busy?'正在保存…':manual?'保存进度':'保存状态'}</button>
+    {!manual&&<small>{pending?'前置任务尚未完成。':'项目按状态日期自动计算比例，可以调整当前可用的流程状态。'}</small>}
+    {saved&&<p role="status">已保存</p>}
+    {error&&<p role="alert">{error}<button type="button" onClick={reload}>重新加载</button></p>}
+  </form>
+}
+
+interface Entry {id:string;entry_date:string;note:string;minutes:number;file_name:string;username:string;bytes:number}
+function TaskEntries({project,task,kind}:{project:string;task:string;kind:'file'|'time'}) {
+  const [entries,setEntries]=useState<Entry[]>([]),[refresh,setRefresh]=useState(0),[page,setPage]=useState(0)
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('')
+  const endpoint='/api/workspace/activity'
+  useEffect(()=>{
+    let current=true
+    const params=new URLSearchParams({project,task,kind,offset:String(page*50)})
+    teamRequest<Entry[]>(endpoint+'?'+params).then(rows=>{if(current)setEntries(rows)}).catch(e=>{if(current)setError(e.message)})
+    return ()=>{current=false}
+  },[project,task,kind,page,refresh])
+  async function add(form:HTMLFormElement){
+    if(busy)return
+    const data=new FormData(form)
+    setError('');setMessage('');setBusy(true)
+    try {
+      if(kind==='time') {
+        await postTeam(endpoint,{kind,task,project,date:data.get('date'),minutes:Number(data.get('minutes')),note:data.get('note')})
+      }else{
+        const file=data.get('attachment')
+        if(!(file instanceof File)||!file.name||file.size>5*1024*1024)throw new Error('请选择不超过 5 MB 的附件')
+        await teamRequest(endpoint+'?'+new URLSearchParams({project,task,upload:'1',name:file.name}),{method:'POST',body:file})
+      }
+      form.reset();setPage(0);setRefresh(n=>n+1);setMessage(kind==='time'?'工时已记录':'附件已上传')
+    }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  }
+  return <section className="participant-activity">
+    <form onSubmit={e=>{e.preventDefault();void add(e.currentTarget)}}>
+      {kind==='time'?<>
+        <div><label>工作日期<input type="date" required name="date" defaultValue={getTodayYmd()}/></label>
+          <label>时长（分钟）<input name="minutes" type="number" required step="1" min="1" max="1440" defaultValue="60"/></label></div>
+        <label>工作说明<textarea name="note" rows={2} maxLength={2000}/></label>
+      </>:<label>选择附件（最多 5 MB）<input name="attachment" required type="file"/></label>}
+      <button type="submit" className="join-task" disabled={busy}>{kind==='time'?'记录工时':'上传附件'}</button>
+    </form>
+    {message&&<p role="status">{message}</p>}
+    {error&&<p role="alert">{error}</p>}
+    <ul>{entries.slice(0,50).map(row=><li key={row.id}>{kind==='time'?<>
+      <strong>{row.entry_date?.slice(0,10)} · {row.minutes} 分钟</strong><p>{row.note}</p>
+    </>:<><button type="button" onClick={()=>downloadWorkspaceFile(row).catch(e=>setError(e.message))}>{row.file_name}</button>
+      <small>{row.username} · {Math.ceil(row.bytes/1024)} KB</small></>}</li>)}</ul>
+    {!!page&&<button type="button" onClick={()=>setPage(n=>n-1)}>上一页</button>}
+    {entries.length>50&&<button type="button" onClick={()=>setPage(n=>n+1)}>下一页</button>}
+  </section>
+}

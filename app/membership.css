@@ -134,3 +134,75 @@
   .convert-form .invite-links { padding:12px }
   .convert-form .invite-links h3 { padding-right:26px }
 }
+.task-participation {
+  flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px;
+  padding:6px 14px; color:#304969; background:#f4f8ff; border-bottom:1px solid #d9e6f8;
+}
+.task-participation>div { display:flex; align-items:center; gap:12px; min-width:0 }
+.task-participation>div strong { color:#164e9a; font-weight:600 }
+.task-participation>div small { color:#536987; font-size:12px }
+.task-participation .join-task,.task-participant-dialog button.console-action {
+  background:#1861d0; border:1px solid #1158bb; color:white; font-weight:550;
+  border-radius:6px; padding:6px 14px; min-height:32px; flex:none; text-align:center;
+}
+.task-participation .join-task:hover:not(:disabled),.task-participant-dialog button.console-action:hover:not(:disabled) { background:#124da5 }
+.task-participation button:disabled { opacity:.52; cursor:default }
+.task-participant-dialog {
+  position:fixed; inset:0 0 0 auto; width:min(490px,100vw); max-width:100%; margin:0; border:0;
+  height:100dvh; max-height:100dvh; overflow:auto; overscroll-behavior:contain;
+  padding:0 24px 32px; background:#fff; color:#213951; box-shadow:-10px 0 48px #10274724; font-size:14px;
+}
+.task-participant-dialog::backdrop { background:rgb(22 39 62 / 26%) }
+.task-participant-dialog[open] { display:grid; align-content:start; grid-template-columns:minmax(0,1fr); gap:16px }
+.task-participant-dialog>header {
+  position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; padding:13px 0;
+  background:white; border-bottom:1px solid #e1e6ed;
+}
+.task-participant-dialog h2 { font-size:18px; font-weight:650 }
+.task-participant-dialog>header button { line-height:1; width:34px; height:34px; font-size:24px; color:#5f728a; border-radius:6px }
+.task-participant-dialog>header button:hover { background:#edf3fb }
+.task-participant-dialog label { display:grid; gap:6px; font-weight:550; color:#49607b; min-width:0; font-size:13px }
+.task-participant-dialog :is(input,textarea,select) {
+  box-sizing:border-box; min-width:0; max-width:100%; width:100%; padding:8px 10px; min-height:38px;
+  color:#193452; font-size:14px; font-weight:400; background:#fff; border:1px solid #c9d5e4; border-radius:6px;
+}
+.task-participant-dialog input[type=file]::file-selector-button { color:#1a5bbb; padding-right:12px; cursor:pointer }
+.task-participant-dialog :is(input,textarea,select,button):focus-visible { outline:2px solid #387bec; outline-offset:2px }
+.task-participant-dialog .progress-entry {
+  padding:16px; display:grid; align-items:end; gap:12px; grid-template-columns:minmax(0,1fr) auto;
+  border:1px solid #d9e6fa; border-radius:10px; background:#f4f8ff;
+}
+.progress-entry-title,.progress-entry progress,.progress-entry>small,.progress-entry>p { grid-column:1/-1 }
+.progress-entry-title { display:flex; align-items:center; justify-content:space-between; color:#204776 }
+.progress-entry-title span { font-size:13px; font-weight:600; color:#1658ae }
+.progress-entry progress { height:6px; width:100%; accent-color:#246ad6; appearance:none; background:#dfeafe; border-radius:4px; overflow:hidden }
+.progress-entry progress::-webkit-progress-bar { background:#dfeafe }
+.progress-entry progress::-webkit-progress-value { background:#246ad6; border-radius:4px }
+.progress-entry small { color:#516a88; font-size:12px; line-height:1.6 }
+.progress-entry .join-task { height:38px }
+.collaboration-tabs { display:flex; gap:22px; border-bottom:1px solid #e1e6ed }
+.collaboration-tabs button { padding:8px 3px; font-weight:550; color:#566a84; border-bottom:2px solid transparent }
+.collaboration-tabs button[aria-pressed=true] { color:#185dcb; border-color:#185dcb }
+.task-participant-dialog .conversation { padding:0 }
+.task-participant-dialog .conversation time { font-size:12px }
+.task-participant-dialog .conversation li:first-child { margin-top:0 }
+.task-participant-dialog .conversation .workspace-empty { padding:20px 4px; font-size:13px; color:#67798e }
+.task-participant-dialog .conversation textarea { font-size:14px; min-height:80px }
+.task-participant-dialog .conversation form { display:grid; justify-items:end }
+.participant-activity form { display:grid; gap:12px; margin-bottom:8px; grid-template-columns:minmax(0,1fr) }
+.participant-activity form>div { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:12px }
+.participant-activity form>button { justify-self:end }
+.participant-activity li { padding:12px 0; border-bottom:1px solid #e7ecf2; overflow-wrap:anywhere; font-size:13px }
+.participant-activity li p,.participant-activity li small { display:block; color:#54677e; margin-top:4px }
+.participant-activity li button,.participant-activity>button,.task-participant-dialog [role=alert] button { color:#145ab2; padding-right:6px; text-align:left }
+.task-participant-dialog [role=alert] { color:#ac2626 }
+.task-participant-dialog [role=status] { color:#087451; font-size:13px }
+@media(max-width:760px) {
+  .task-participation { padding:5px 9px; font-size:12px; gap:6px }
+  .task-participation>div { gap:8px }
+  .task-participation>div small { display:none }
+  .task-participant-dialog { padding-inline:16px }
+  .task-participant-dialog .progress-entry { padding:12px }
+  .task-participant-dialog :is(input,textarea,select) { font-size:16px }
+  .participant-activity form>div { grid-template-columns:minmax(0,1fr) }
+}

@@ -256,7 +256,8 @@ export default function GanttToolbar({
   const user = useAppSelector(s => s.auth.user)
   const [statusOpen, setStatusOpen] = useState(false)
   const returnToStatus = useRef(false)
-  const statusAllowed = !!user && !!currentProject && !shared && !viewSnapshot
+  const restrictedTasks=currentProject?.project_right==='limited'
+  const statusAllowed = !!user && !!currentProject && !shared && !viewSnapshot && !restrictedTasks
   const canSaveStatus = statusAllowed && !readOnly && canRecordStatus(user, currentProject)
   const openStatus = () => { dispatch(flushDraftStep()); setStatusOpen(true) }
   const [baselinePanelOpen, setBaselinePanelOpen] = useState(false)
@@ -544,12 +545,13 @@ export default function GanttToolbar({
   }, [])
   // Opening a project only reads versions; the first version is created by confirmation.
   useEffect(() => {
+    if(restrictedTasks){dispatch(setVersions([]));return}
     let cancelled = false
     authFetch(`/api/versions/${projectId}?list=1`).then(r => r.json()).then(d => {
       if (!cancelled && d.ok && Array.isArray(d.value)) dispatch(setVersions(d.value))
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [projectId, dispatch])
+  }, [projectId, dispatch,restrictedTasks])
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const mppFileInputRef = useRef<HTMLInputElement>(null)

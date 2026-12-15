@@ -3,14 +3,15 @@
 import {useCallback,useEffect,useState} from 'react'
 import Link from 'next/link'
 import type {Project} from '@/types'
+import {mayParticipate} from '@/lib/projectRights'
 import {postTeam,teamRequest} from '@/lib/client/teamRequest'
 
 type Thread={project_id:string; project_name:string; task_id:string|null; name:string; parent_name:string|null; unread:number; count:number}
 type Comment={unread:boolean;id:string; note:string; username:string|null; own:boolean; created_at:string}
 const endpoint='/api/workspace/discussions'
-const threadKey=(t:Thread)=>t.project_id+'/'+(t.task_id||'project')
+const threadKey=(t:Pick<Thread,'project_id'|'task_id'>)=>t.project_id+'/'+(t.task_id||'project')
 
-function Conversation({thread,userId,readOnly,onChange}:{thread:Thread;userId:string;readOnly:boolean;onChange:()=>void}){
+export function Conversation({thread,userId,readOnly,onChange,inline=false}:{thread:Omit<Thread,'unread'|'count'>;inline?:boolean;userId:string;readOnly:boolean;onChange:()=>void}){
   const [rows,setRows]=useState<Comment[]>([]),[page,setPage]=useState(0),[revision,setRevision]=useState(0)
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[editing,setEditing]=useState<Comment|null>(null)
   const draftKey='discussion:'+userId+':'+threadKey(thread)
@@ -46,11 +47,11 @@ function Conversation({thread,userId,readOnly,onChange}:{thread:Thread;userId:st
       setEditing(null);setRevision(n=>n+1);onChange()
     }catch(err){setError((err as Error).message)}finally{setBusy(false)}
   }
-  return <article className="conversation"><header><small>{thread.project_name}{thread.parent_name&&' / '+thread.parent_name}</small><h3>{thread.name}</h3>
-    <Link href={'/projects/'+thread.project_id+(thread.task_id?'?task='+thread.task_id:'')}>{thread.task_id?'打开任务':'打开项目'} ↗</Link></header>
+  return <article className="conversation">{!inline&&<header><small>{thread.project_name}{thread.parent_name&&' / '+thread.parent_name}</small><h3>{thread.name}</h3>
+    <Link href={'/projects/'+thread.project_id+(thread.task_id?'?task='+thread.task_id:'')}>{thread.task_id?'打开任务':'打开项目'} ↗</Link></header>}
     {error&&<p role="alert">{error}</p>}
-    <div className="discussion-pages"><button disabled={rows.length<=50} onClick={()=>setPage(n=>n+1)}>更早评论</button>
-      {page>0&&<button onClick={()=>setPage(n=>n-1)}>较新评论</button>}</div>
+    {(!inline||page>0||rows.length>50)&&<div className="discussion-pages"><button disabled={rows.length<=50} onClick={()=>setPage(n=>n+1)}>更早评论</button>
+      {page>0&&<button onClick={()=>setPage(n=>n-1)}>较新评论</button>}</div>}
     <ul>{rows.slice(0,50).reverse().map(r=><li key={r.id}><strong>{r.username||'已删除账号'}</strong><time>{new Date(r.created_at).toLocaleString()}</time>
       {editing?.id===r.id?<div><textarea aria-label="修改评论" maxLength={4000} value={replacement} onChange={e=>setReplacement(e.target.value)}/>
         <button disabled={busy||!replacement.trim()} onClick={()=>void save('edit',r)}>保存</button><button onClick={()=>setEditing(null)}>取消</button></div>:<p>{r.note}</p>}
@@ -91,6 +92,6 @@ export default function Discussions({projects,userId,readOnly}:{projects:Project
         <strong>{t.name}</strong>{t.unread>0&&<b aria-label={t.unread+' 条未读'}>{t.unread}</b>}<small>{t.project_name}{t.parent_name&&' / '+t.parent_name} · {t.count} 条评论</small></button>)}
       {!rows.length&&<p className="workspace-empty">{loading?'读取中…':'没有符合条件的讨论'}</p>}
       {(page>0||rows.length>50)&&<div className="discussion-pages"><button disabled={!page} onClick={()=>setPage(n=>n-1)}>上一页</button><button disabled={rows.length<=50} onClick={()=>setPage(n=>n+1)}>下一页</button></div>}</aside>
-      {selected?<Conversation key={threadKey(selected)} thread={selected} userId={userId} readOnly={readOnly} onChange={refresh}/>:<div className="workspace-empty">选择任务，查看或参与讨论</div>}
+      {selected?<Conversation key={threadKey(selected)} thread={selected} userId={userId} readOnly={readOnly||!projects.some(p=>p.id===selected.project_id&&mayParticipate(p,'message',!!selected.task_id))} onChange={refresh}/>:<div className="workspace-empty">选择任务，查看或参与讨论</div>}
     </div></section>
 }

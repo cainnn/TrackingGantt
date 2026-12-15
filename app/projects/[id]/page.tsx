@@ -44,6 +44,8 @@ import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/Proj
 import ProjectHealthSelect from '@/components/ProjectHealthSelect'
 import ProjectGuide from '@/components/ProjectViews/ProjectGuide'
 import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
+import TaskParticipation from '@/components/ProjectViews/TaskParticipation'
+import { PROJECT_RIGHTS,isContributor } from '@/lib/projectRights'
 import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
@@ -86,6 +88,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [baselineRevision, setBaselineRevision] = useState(0)
   const { tasks, dependencies, selectedIds, viewSnapshot } = useAppSelector(s => s.tasks)
   // 浏览历史版本时强制只读，防止误操作
+  const right=currentProject?.id===projectId?currentProject.project_right:null
+  const limited=right==='limited'
   const isViewOnly = currentProject?.project_access === 'view' || user?.role === 'view' || !!viewSnapshot
   // 浏览历史版本时，状态日期跟随被浏览版本（影响延期检测、当前线、进度计算）
   const effectiveStatusDate = useMemo(() => {
@@ -432,7 +436,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const confirmLeave = () => !(draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) || confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')
 
   const modeSwitch = <ProgressModeSwitch context="project" value={progressMode}
-    disabled={isViewOnly || loadedBaseline?.projectId !== projectId || draftHistory.saving || draftHistory.uncertain || !!draftHistory.pendingScheduleEdit}
+    disabled={isViewOnly || right==='editor' || loadedBaseline?.projectId !== projectId || draftHistory.saving || draftHistory.uncertain || !!draftHistory.pendingScheduleEdit}
     onChange={mode => {
       setPreviewStatusDate(null)
       dispatch(labelDraftStep('切换进度模式'))
@@ -450,7 +454,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const shared = layouts.readOnly || layouts.loading
   const openPeople = () => { setResourceTab('people'); setWorkspaceView('people') }
   const syncLabel = livePlan.checking ? '检查中' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'
-  const projectRole = currentProject?.user_id === user.id ? '项目所有者' : user.role === 'administrator' ? '超级管理员'
+  const projectRole = right?PROJECT_RIGHTS[right].label:currentProject?.user_id === user.id ? '项目所有者' : user.role === 'administrator' ? '超级管理员'
     : currentProject?.is_project_manager ? '项目经理' : '项目成员'
 
   return (
@@ -471,7 +475,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               <WorkspaceIcon name="star" size={18} />
             </button>}
             {healthSelect}
-            {(viewSnapshot || isViewOnly) && <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : '只读项目'}</span>}
+            {(viewSnapshot || isViewOnly) && <span className="project-plan-badge">{viewSnapshot ? '历史版本 · 只读' : right&&user.role!=='view' ? projectRole : '只读项目'}</span>}
           </div>
         </div>
         {!modeInMenu && modeSwitch}
@@ -497,7 +501,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </header>
       <div className="project-view-bar">
         <nav ref={viewNav} className="project-view-nav scrollbar-hide" aria-label="项目视图">
-          {Object.entries(PROJECT_VIEWS).map(([key, label]) => (
+          {Object.entries(PROJECT_VIEWS).filter(([key])=>!limited||!['workload','dashboard'].includes(key)).map(([key, label]) => (
             <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined}
               onClick={() => setWorkspaceView(key as ProjectView)}>
               {label}
@@ -523,6 +527,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </button>
         <ProjectGuide key={workspaceView} view={workspaceView} />
       </div>
+      {!shared&&!viewSnapshot&&user.role!=='view'&&right&&(isContributor(right)||right==='commenter')&&
+        <TaskParticipation key={projectId+right} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={right}
+          tasks={displayedTasks} selected={selectedIds[0]} workspace={viewWorkspace} progressMode={progressMode}
+          statusDate={progressStatusDate} settings={activeSettings} busy={!workspace.ready||workspace.loading||workspace.saving}
+          error={workspace.error} onSave={workspace.save} reload={workspace.reload}/>}
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
       {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
 
@@ -692,7 +701,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           />
         )}
       </div>
-      {workspaceView === 'gantt' && loadedBaseline?.projectId === projectId && <div className="gantt-load-switch">
+      {!limited && workspaceView === 'gantt' && loadedBaseline?.projectId === projectId && <div className="gantt-load-switch">
         <button type="button" aria-expanded={loadDrawer} onClick={() => setLoadDrawer(v => !v)}>
           {loadDrawer ? '收起工作负载' : '展开工作负载'} {loadDrawer ? '⌄' : '⌃'}
         </button>
@@ -700,7 +709,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           onChange={chartZoom => handleAppearanceChange({ ...appearance, chartZoom })} />}
       </div>}
       {(workspaceView!=='gantt'||loadDrawer) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
-      <ProjectViews onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+      <ProjectViews right={right} onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
