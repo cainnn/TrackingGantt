@@ -112,7 +112,10 @@ async function checkSizes() {
         fits:['.project-view-bar','.project-workspace-header','.gantt-tool-row'].every(check),
         mobileTabs:innerWidth>540 || check('.project-view-nav'),
         end:fits('.chart-more-tools') && fits('[data-action=toggle-fullscreen]') && fits('.project-star')
-          && fits('.gantt-view-trigger') && fits('[aria-label="显示设置"]'),
+          && fits('.gantt-view-trigger') && fits('[aria-label="显示设置"]') && fits('.chart-project-link'),
+        links:rect('.chart-project-link').right <= rect('.gantt-view-trigger').left
+          && (row.width < 450 || (fits('.chart-export-button')
+            && rect('.chart-export-button').right <= rect('.chart-project-link').left)),
         reachable:fits('.project-heading-actions button[aria-haspopup=menu]') && fits('[aria-label="时间轴缩放"]'),
         date:date.width>0 && date.right<=save.left+1 && save.right<=innerWidth+1 && Math.abs(date.y-save.y)<3,
       }
@@ -207,6 +210,11 @@ async function checkHeader(f) {
   await gone('.workspace-shell.is-collapsed')
   await page.evaluate(()=>history.replaceState(null,'',location.pathname+'?unrelated=test#chart'))
   await page.click('.chart-project-link')
+  await visible('.chart-member-link')
+  assert.deepEqual(mutations,[], 'opening links never creates a temporary share')
+  assert.equal(await page.evaluate(()=>window.copiedProjectLink),undefined)
+  await page.click('.chart-member-link')
+  await gone('.chart-link-panel')
   const expected = base+'/projects/'+f.project.id
   await page.waitForFunction(url => window.copiedProjectLink===url,{},expected)
   assert.deepEqual(mutations,[],'project links and personal settings never create shares or save changes')
@@ -309,6 +317,13 @@ async function checkHistory(f) {
   await visible('.chart-export-button')
   assert.equal(await page.$eval(nav+' [aria-current=page]',el=>el.innerText),'甘特图')
   assert.equal(await page.$(save),null)
+  await page.click('.chart-project-link')
+  await visible('.chart-link-notice')
+  assert.match(await page.$eval('.chart-link-notice',el=>el.textContent),/当前已保存的计划.*历史版本/)
+  assert.equal(await page.$('.chart-share-link'),null)
+  await page.keyboard.press('Escape')
+  await gone('.chart-link-panel')
+  await visible('[data-status-review]')
   const history=await download('xlsx','all')
   assert.equal(history.length,f.rows.length)
   for(const row of f.rows) {

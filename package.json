@@ -19,6 +19,7 @@
     "test:fullscreen": "node scripts/test-project-fullscreen.cjs",
     "test:chart-zoom": "node scripts/test-chart-zoom-ui.cjs",
     "test:timeline-scale": "node scripts/test-timeline-scale.cjs",
+    "test:gantt-links": "node scripts/test-gantt-links-ui.cjs",
     "test:status-versions": "node scripts/test-status-versions.cjs",
     "start": "next start",
     "db:init": "node scripts/init-db.js",
