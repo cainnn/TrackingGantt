@@ -177,8 +177,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     for (const [id, waitingFor] of blocked) taskMeta[id] = { ...taskMeta[id], stage: 'open', waitingFor }
     return { ...workspace.data, taskMeta }
   }, [viewSnapshot, workspace.data, progressMode, progressStatusDate, displayedTasks, dependencies, isMinute])
-  const scheduleOptions = useMemo(() => ({ isMinute, settings: activeSettings, workspace: viewWorkspace }),
-    [isMinute, activeSettings, viewWorkspace])
+  const scheduleOptions = useMemo(() => ({ isMinute, settings: activeSettings, workspace: viewWorkspace,
+    members:viewSnapshot?undefined:workspace.members }),
+    [isMinute, activeSettings, viewWorkspace, viewSnapshot, workspace.members])
   // ── Gantt UI state ─────────────────────────────────────────────────────
   const [colW,              setColW]              = useState(28)
   const [searchQuery,       setSearchQuery]       = useState('')

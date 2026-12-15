@@ -147,3 +147,14 @@ test('a project-specific limit does not change global availability or create ext
   assert.equal(periodTotal(workspace.cells,week).capacity,37.5)
   assert.deepEqual(workspace.projects.map(g=>g.cells[0].capacity),[4,6.25])
 })
+test('estimates inherit the working calendar only for identified members and respect a project override',async()=>{
+  const {taskEfforts,estimatedHours}=await import('../lib/effort.js')
+  const members=[{id:'p1',username:'甲',calendar:{hoursPerDay:6.25,workdays:[1,3]}}]
+  const assigned={people:[person(12,'p1','旧名')]}
+  const settings={...projectSettings(),workloadMode:'duration' as const}
+  const [work]=taskEfforts(x,assigned,[],members)
+  assert.deepEqual(work,{name:'甲',hours:12,hoursPerDay:6.25,workdays:[1,3]})
+  assert.equal(estimatedHours(x,settings,work),6.25)
+  assert.equal(estimatedHours(x,settings,taskEfforts(x,assigned,[{name:'甲',hoursPerDay:4}],members)[0]),4)
+  assert.equal(taskEfforts({...x,assignee:'甲'},undefined,[],members)[0].hoursPerDay,8)
+})

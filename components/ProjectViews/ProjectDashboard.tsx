@@ -32,7 +32,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
   const progress={waiting:'未开始',active:'进行中',done:'已完成'}
   const groups:{stage:Map<string,Task[]>;owner:Map<string,Task[]>;progress:Map<string,Task[]>}={stage:new Map(),owner:new Map(),progress:new Map()}
   function add(map:Map<string,Task[]>,key:string,t:Task){const group=map.get(key);if(group)group.push(t);else map.set(key,[t])}
-  const {workspace} = useScheduleOptions()
+  const {workspace,members} = useScheduleOptions()
   const totals = metrics?.showCost&&metrics.allocations ? projectBudget(tasks, meta, settings, metrics.allocations) : metrics
   let budget=0,estimated=0,actual=0,unknown=0
   for(const t of tasks){
@@ -41,7 +41,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
     add(groups.stage,boardStage(t,meta,statusDate,progressMode,settings),t)
     const owners=assignedNames(t,entry)
     for (const n of owners.length?owners:['未分配']) add(groups.owner,n,t)
-    const effort = taskEfforts(t,entry,workspace?.resources ?? []).map(p => estimatedHours(t,settings,p))
+    const effort = taskEfforts(t,entry,workspace?.resources ?? [],members).map(p => estimatedHours(t,settings,p))
     if(effort.every(n => n == null) && !totals?.labor[t.id])unknown++
     estimated+=effort.reduce<number>((sum,n)=>sum+(n??0),0)+(totals?.labor[t.id]??0)
     budget+=totals?.costs[t.id]??0

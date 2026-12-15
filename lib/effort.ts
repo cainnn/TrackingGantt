@@ -1,4 +1,5 @@
 import type { Task } from '../types'
+import type { LoadMember } from './workloadCalendar'
 import type { ProjectSettings, WorkCalendar } from './projectSettings'
 import type { Resource, TaskMeta, WorkspaceData } from './projectWorkspace'
 import { MIN_PER_DAY } from './clientTime'
@@ -6,17 +7,23 @@ import { scheduleMinute } from './scheduleAnalysis'
 import { calendarDay, civilTime, movedWork, spanForWork, workdayMinutes, workingMinutes, type ScheduleSpan } from './workCalendar'
 
 export interface ScheduleOptions {
+  members?: LoadMember[]
   isMinute?: boolean
   settings?: ProjectSettings | null
   workspace?: Pick<WorkspaceData, 'taskMeta' | 'resources'>
 }
 export interface EffortAssignment extends Resource { hours: number | null }
 
-export function taskEfforts(t: Task, meta: TaskMeta | undefined, resources: Resource[]): EffortAssignment[] {
+export function taskEfforts(t: Task, meta: TaskMeta | undefined, resources: Resource[], members?: LoadMember[]): EffortAssignment[] {
   const member = (name: string, hours?: number | null) => ({
     name, hours: hours ?? null, hoursPerDay: 8, ...resources.find(r => r.name === name),
   })
-  if (meta?.people?.length) return meta.people.map(p => member(p.username, p.hours))
+  if (meta?.people?.length) return meta.people.map(p => {
+    const info=members?.find(m=>m.id===p.userId)
+    const name=info?.username??p.username
+    const override=resources.find(r=>r.name===name)??resources.find(r=>r.name===p.username)
+    return { hoursPerDay:8, ...(override??info?.calendar), name, hours:p.hours }
+  })
   return [member(meta?.people ? '未分配' : t.assignee?.trim() || '未分配', meta?.effortHours)]
 }
 
@@ -59,7 +66,7 @@ export function estimateSpan(t: Task, anchor: string, options: ScheduleOptions, 
   const { settings, workspace, isMinute } = options
   if (!settings || settings.workloadMode !== 'estimate' || !workspace || t.is_milestone) return undefined
   const entry = workspace.taskMeta[t.id]
-  const assignments = [...taskEfforts(t, entry, workspace.resources), ...(entry?.labor ?? [])].filter(p => p.hours && p.hours > 0)
+  const assignments = [...taskEfforts(t, entry, workspace.resources, options.members), ...(entry?.labor ?? [])].filter(p => p.hours && p.hours > 0)
   if (!assignments.length) return undefined
   let result: ScheduleSpan | null = null
   for (const person of assignments) {

@@ -19,7 +19,7 @@ export function useWorkspace(projectId: string, enabled: boolean) {
   const ref = useRef(data), busy = useRef(false), loaded = useRef(false)
   const [reload, setReload] = useState(0)
   const resourceChanges = useRef(new Set<string>())
-  const updateEstimates = useCallback((workspace: WorkspaceData, ids: Set<string>) => {
+  const updateEstimates = useCallback((workspace: WorkspaceData, ids: Set<string>, roster:LoadMember[]) => {
     const { project: { currentProject: project }, draft, tasks } = store.getState()
     if (!ids.size || project?.id !== projectId || project.project_settings?.workloadMode !== 'estimate' ||
       tasks.viewSnapshot || draft.projectId !== projectId) return
@@ -28,7 +28,7 @@ export function useWorkspace(projectId: string, enabled: boolean) {
       return
     }
     const proposal = projectScheduleProposal(tasks.tasks, tasks.dependencies, {
-      settings:project.project_settings, workspace, isMinute:isHourlyProject(project.time_granularity),
+      settings:project.project_settings, workspace, members:roster, isMinute:isHourlyProject(project.time_granularity),
     }, project.project_settings, ids)
     if (proposal.warnings.length) setError(proposal.warnings.slice(0,3).join(' '))
     if (!proposal.updates.length) return
@@ -46,7 +46,7 @@ export function useWorkspace(projectId: string, enabled: boolean) {
       if (!cancelled) { ref.current = json.value; setData(json.value); setHealth(json.value.health); setMembers(json.value.members ?? []); setError(''); loaded.current = true
         const ids = resourceChanges.current
         resourceChanges.current = new Set()
-        updateEstimates(json.value, ids)
+        updateEstimates(json.value, ids, json.value.members??[])
       }
     }).catch(e => { if (!cancelled) setError(e.message) }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -81,17 +81,18 @@ export function useWorkspace(projectId: string, enabled: boolean) {
       const previous = ref.current
       ref.current = saved; setData(saved); setHealth(saved.health)
       if (patch.action === 'people' || (patch.action === 'task' && Object.hasOwn(patch.patch,'effortHours'))) {
-        updateEstimates(saved, new Set([patch.taskId]))
+        updateEstimates(saved, new Set([patch.taskId]), members)
       } else if (patch.action === 'resources') {
         const changed = new Set(patch.resources.filter(r => {
           const old = previous.resources.find(p => p.name === r.name)
           return old?.hoursPerDay !== r.hoursPerDay || String(old?.workdays) !== String(r.workdays)
         }).map(r => r.name))
+        for(const r of previous.resources)if(!patch.resources.some(v=>v.name===r.name))changed.add(r.name)
         const ids = store.getState().tasks.tasks.filter(t => {
           const people = saved.taskMeta[t.id]?.people as TaskMeta['people']
           return people ? people.some(p => changed.has(p.username)) : !!t.assignee && changed.has(t.assignee)
         }).map(t => t.id)
-        updateEstimates(saved, new Set(ids))
+        updateEstimates(saved, new Set(ids), members)
       }
       return true
     } catch (e) { setError((e as Error).message); return false }
@@ -99,7 +100,7 @@ export function useWorkspace(projectId: string, enabled: boolean) {
       if (reporting) store.dispatch(finishProgressUpdate({ projectId, progress }))
       busy.current = false; setSaving(false)
     }
-  }, [projectId, store, updateEstimates])
+  }, [projectId, store, updateEstimates, members])
   const resourcesChanged = (ids: string[]) => {
     for (const id of ids) resourceChanges.current.add(id)
     setReload(n => n+1)

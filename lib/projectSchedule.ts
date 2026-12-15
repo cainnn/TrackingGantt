@@ -32,7 +32,7 @@ export function projectScheduleProposal(tasks: Task[], dependencies: Dependency[
   for (const t of tasks) {
     if (!automatic.has(t.id) || summaries.has(t.id) || !t.start_date || !t.end_date || (assignedIds && !assignedIds.has(t.id))) continue
     const entry = workspace?.taskMeta[t.id]
-    const people = estimate ? [...taskEfforts(t, entry, workspace!.resources), ...(entry?.labor ?? [])].filter(a => a.hours && a.hours > 0) : []
+    const people = estimate ? [...taskEfforts(t, entry, workspace!.resources, options.members), ...(entry?.labor ?? [])].filter(a => a.hours && a.hours > 0) : []
     if (!realign && (!people.length || t.is_milestone)) continue
     if (!t.is_milestone && people.some(p => !capacityPerDay(settings, p) || !allocationCalendar(settings, p).weekdays.length)) {
       warnings.push('「' + t.name + '」缺少可用工作日或每日容量，保留原日期。')

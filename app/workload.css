@@ -294,3 +294,7 @@
   .project-multi-view .workload-view .view-heading {flex-wrap:wrap}
   .open-global-load {margin:4px 4px 4px 0}
 }
+
+.project-capacity-source {display:flex;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:#556f8b;margin-top:10px}
+.project-capacity-source button {color:#175abc}
+.project-capacity-source button:hover {text-decoration:underline}

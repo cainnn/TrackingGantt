@@ -70,13 +70,13 @@ export function TaskProgressRow({task,statusDate,mode,summary,progress,reported,
 
 export function TaskEstimate({task,canUpdate}:{task:Task;canUpdate:boolean}) {
   const taskId = task.id
-  const { settings, workspace } = useScheduleOptions()
+  const { settings, workspace, members } = useScheduleOptions()
   const {meta,save,busy}=useContext(TaskDetailWorkspace)
   const effort=meta[taskId]?.effortHours
   const [draft,setDraft]=useState<string|null>(null)
   const entry=meta[taskId]
   if (settings && (entry?.people?.length || entry?.labor?.length || settings.workloadMode==='duration' && !entry?.people && task.assignee)) {
-    const hours = [...taskEfforts(task,entry,workspace?.resources ?? []),...(entry?.labor ?? [])]
+    const hours = [...taskEfforts(task,entry,workspace?.resources ?? [],members),...(entry?.labor ?? [])]
       .reduce((sum,p)=>sum+(estimatedHours(task,settings,p)??0),0)
     return <div className="detail-estimate"><label>估算工时</label>
       <span title="通过分配人员与资源调整">{Number(hours.toFixed(2))} 小时</span></div>
