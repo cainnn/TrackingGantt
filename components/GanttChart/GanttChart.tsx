@@ -92,8 +92,8 @@ const COL_PCT    =  48
 const COL_DUR    =  88
 const COL_START  =  88
 const COL_END    =  88
-const COL_PRED   =  56
-const COL_SUCC   =  56
+const COL_PRED   =  72
+const COL_SUCC   =  72
 const COL_TASK_TYPE = 64
 const COL_CTYPE  = 100
 const COL_CDATE  =  88
@@ -2581,8 +2581,8 @@ export default function GanttChart({
       end:        Math.max(headerW('完成时间'), contentW(t => isMinute
         ? (t.end_date ?? '').slice(0, 16).replace('T', ' ')
         : (t.end_date ?? '').split('T')[0])),
-      pred:       headerW('前置'),
-      succ:       headerW('后继'),
+      pred:       Math.max(headerW('前置'), numberW),
+      succ:       Math.max(headerW('后继'), numberW),
       lag:        headerW('延迟'),
       taskType:   Math.max(headerW('任务类型'), contentW(t => t.auto_schedule === false ? '手动' : '自动')),
       ctype:      Math.max(headerW('限制类型'), contentW(t => t.auto_schedule === false ? '' : (t.constraint_type ?? 'asap'))),
@@ -2591,7 +2591,7 @@ export default function GanttChart({
       status:     Math.max(headerW('状态'),     contentW(t => t.status ?? '')),
       inactive:   Math.max(headerW('无效'),     contentW(t => t.inactive ? '是' : '否')),
     } as Record<OptionalCol | 'name', number>
-  }, [rightCollapsed, tasks,assignedLabel])
+  }, [rightCollapsed, tasks, assignedLabel, numberW, isMinute])
 
   // Right columns: only include visible optional columns
   const RIGHT_COL_BASES = useMemo(() =>

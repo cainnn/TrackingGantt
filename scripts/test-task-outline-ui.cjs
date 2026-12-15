@@ -232,13 +232,7 @@ async function checkReorder(f) {
   console.log('PASS reordering and undo, no renumbering outside the affected branch')
 }
 
-async function checkColumns(f) {
-  const from=f.leaf, to=f.siblings[1]
-  const pred=row(to)+' [data-col=pred]', succ=row(from)+' [data-col=succ]'
-  const grid='[data-gantt-grid]'
-  const reference=selector=>page.$eval(selector+' span[title]',e=>[e.textContent,e.title])
-  const readLink=()=>Promise.all([reference(pred),reference(succ)])
-  const initial=[['7.1.1.1','7.1.1.1'],['7.3','7.3']]
+async function toggleColumns() {
   await page.click('.gantt-grid-head .task-column-add')
   await visible('.task-column-menu')
   for(const label of ['前置','后继','开始时间']) {
@@ -250,11 +244,28 @@ async function checkColumns(f) {
   }
   await page.keyboard.press('Escape')
   await gone('.task-column-menu')
+}
+
+async function checkColumns(f) {
+  const from=f.leaf, to=f.siblings[1]
+  const pred=row(to)+' [data-col=pred]', succ=row(from)+' [data-col=succ]'
+  const grid='[data-gantt-grid]'
+  const reference=selector=>page.$eval(selector+' span[title]',e=>[e.textContent,e.title])
+  const readLink=()=>Promise.all([reference(pred),reference(succ)])
+  const initial=[['7.1.1.1','7.1.1.1'],['7.3','7.3']]
+  await toggleColumns()
   await visible(pred)
   await visible(succ)
   await frames()
   assert.deepEqual(await readLink(),initial)
   await page.mouse.move(0,0)
+  await page.click('.gantt-grid-head [data-grid-part=sequence]')
+  const labelSizes=await page.$$eval('.gantt-grid-head [title^="点击排序"]',els=>els
+    .filter(e=>['前置','后继'].includes(e.textContent)).map(e=>[e.textContent,e.scrollWidth<=e.clientWidth]))
+  assert.deepEqual(labelSizes,[['前置',true],['后继',true]])
+  for(const selector of [pred,succ]) {
+    assert.ok(await page.$eval(selector+' span[title]',e=>e.scrollWidth<=e.clientWidth))
+  }
   await shot('06-references')
   await page.click(pred)
   const copied=await page.$eval(grid,e=>{
@@ -282,6 +293,9 @@ async function checkColumns(f) {
   await page.click('button[title^="撤销"]')
   await frames()
   assert.deepEqual(await readLink(),initial)
+  await toggleColumns()
+  await gone(pred)
+  await gone(succ)
   console.log('PASS references and copy, temporary column sort, renumbering a whole subtree')
 }
 
