@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { DEPENDENCY_TYPES, TRACE_MODES, type DependencyGraph, type TraceLink, type TraceLinkStatus, type TraceMode, type TracePath } from '@/lib/dependencyTrace'
+import { parseTaskNumber } from '@/lib/taskOutline'
 import { CONSTRAINT_TYPES } from './constants'
 
 const STATUS_LABELS: Record<TraceLinkStatus, string> = {
@@ -13,9 +14,9 @@ const control = 'h-8 rounded border border-gray-300 bg-white px-2 text-xs text-g
 function TaskSearch({ graph, label, exclude, onPick }: { graph: DependencyGraph; label: string; exclude?: string; onPick: (id: string) => void }) {
   const [query, setQuery] = useState(''), [open, setOpen] = useState(false), [index, setIndex] = useState(0)
   const options = useMemo(() => {
-    const q = query.trim().toLowerCase(), exact = /^#?\d+$/.test(q) ? Number(q.replace('#', '')) : null
+    const q = query.trim().toLowerCase(), exact = parseTaskNumber(q)
     return [...graph.tasks.values()].filter(t => t.id !== exclude && (exact != null ? graph.numbers.get(t.id) === exact : !q || t.name.toLowerCase().includes(q) || t.id.toLowerCase() === q))
-      .sort((a, b) => (graph.numbers.get(a.id) ?? Infinity) - (graph.numbers.get(b.id) ?? Infinity)).slice(0, 30)
+      .sort((a, b) => (graph.order.get(a.id) ?? Infinity) - (graph.order.get(b.id) ?? Infinity)).slice(0, 30)
   }, [graph, query, exclude])
   const pick = (id: string) => { onPick(id); setQuery(''); setOpen(false); setIndex(0) }
   return <div className="relative w-60 max-w-full" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
@@ -52,7 +53,7 @@ export default function DependencyTracePanel({ graph, focusId, mode, path, targe
   const predecessors = useMemo(() => {
     if (mode !== 'upstream' || !path) return []
     const direct = new Set((graph.incoming.get(focusId) ?? []).filter(link => link.traversable).map(link => link.dependency.from_task_id))
-    return [...path.taskIds].filter(id => id !== focusId).sort((a, b) => (graph.numbers.get(a) ?? Infinity) - (graph.numbers.get(b) ?? Infinity))
+    return [...path.taskIds].filter(id => id !== focusId).sort((a, b) => (graph.order.get(a) ?? Infinity) - (graph.order.get(b) ?? Infinity))
       .flatMap(id => { const task = graph.tasks.get(id); return task ? [{ task, direct: direct.has(id) }] : [] })
   }, [graph, focusId, mode, path])
   const [history, setHistory] = useState<{ ids: string[]; index: number }>({ ids: [], index: -1 })
@@ -127,7 +128,7 @@ export default function DependencyTracePanel({ graph, focusId, mode, path, targe
           <p className="text-violet-800">{TRACE_MODES[mode as TraceMode]} · {path.taskIds.size} 个任务 · {path.dependencyIds.size} 条关系{onlyPath ? '；临时只显示路径及其父级，清除后恢复原筛选。' : '；紫色为路径，深紫色为当前任务。'}</p>
           {!path.found && !path.warnings.length && <p className="text-gray-500">当前方向没有满足条件的依赖，路径仅包含当前任务。</p>}
           {path.warnings.map(w => <p key={w} className="text-amber-700">{w}</p>)}
-          {mode !== 'upstream' && !!path.dependencyIds.size && <details><summary className="cursor-pointer py-1 text-gray-600">查看路径任务</summary><div className="flex flex-wrap gap-1 py-1">{[...path.taskIds].sort((a, b) => (graph.numbers.get(a) ?? 0) - (graph.numbers.get(b) ?? 0)).map(id => <button key={id} className="max-w-64 truncate rounded border border-violet-200 bg-white px-2 py-1 text-violet-700" onClick={() => onLocate(id)}>#{graph.numbers.get(id)} {graph.tasks.get(id)?.name}</button>)}</div></details>}
+          {mode !== 'upstream' && !!path.dependencyIds.size && <details><summary className="cursor-pointer py-1 text-gray-600">查看路径任务</summary><div className="flex flex-wrap gap-1 py-1">{[...path.taskIds].sort((a, b) => (graph.order.get(a) ?? 0) - (graph.order.get(b) ?? 0)).map(id => <button key={id} className="max-w-64 truncate rounded border border-violet-200 bg-white px-2 py-1 text-violet-700" onClick={() => onLocate(id)}>#{graph.numbers.get(id)} {graph.tasks.get(id)?.name}</button>)}</div></details>}
         </div>}
         {mode === 'upstream' && path && <section className="rounded-lg border border-violet-200 bg-white" aria-label="所有前置任务">
           <h3 className="border-b border-violet-100 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-900">所有前置任务（共 {predecessors.length} 个）</h3>

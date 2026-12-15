@@ -34,6 +34,27 @@ async function button(label) {
   const handle = await page.evaluateHandle(match, label);
   await clickElement(handle.asElement()); await handle.dispose();
 }
+async function openAnalysis() {
+  await click('button[aria-label="更多工具"]');
+  await click('.workspace-analysis-menu summary');
+}
+async function analysis(label) {
+  await openAnalysis();
+  await button(label);
+}
+async function checkDisabled(...titles) {
+  await openAnalysis();
+  for (const title of titles) {
+    assert.equal(await page.$eval(`button[title^="${title}"]`, e => e.disabled), true);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.workspace-analysis-menu', { hidden: true });
+}
+async function filterTasks(text) {
+  await click('[aria-controls=workspace-filter-panel]');
+  await fill('[aria-label="筛选任务名称"]', text);
+  await button('关闭筛选器');
+}
 async function fill(selector, value) {
   await page.waitForSelector(selector);
   await page.$eval(selector, (el, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
@@ -86,91 +107,107 @@ async function fixture(minute) {
   const prefs = { revision: 0, views: [], currentView: { id: 'current', name: '跟踪验收布局', search: '', columns: ['start', 'end', 'pred', 'succ'], colW: minute ? 1440 : 28, critical: false,
     indicators: { deadlineDate: false, constraintDate: true }, chart: { expanded: { p: false }, filters: {}, sortCol: null, sortDir: null, widths: {}, nameWidth: 180,
       panelWidth: 700, panelCollapsed: false, rightCollapsed: false, centerTime: epoch, scrollTop: 0 } } };
+  const status = { id: version.id, number: 1, statusDate: version.status_date, savedAt: version.created_at, note: version.name, author: 'fixture',
+    summary: { hourly: minute, mode: 'manual', progress: 0, total: tasks.length, completed: 0, due: 0, unfinished: 0, shifted: 0 } };
   const baseline = { tasks, dependencies, lines: [], statusDate: project.status_date, planningStatus: 'draft', customFields: [], planBaseline: null, revision: 'a'.repeat(64) };
   await page.setRequestInterception(true);
   page.on('request', async request => {
     const url = new URL(request.url()); if (!url.pathname.startsWith('/api/')) return request.continue();
     let value = [];
-    if (url.pathname === '/api/auth/login') value = { user: { id: 'fixture', username: 'fixture', role: minute ? 'view' : 'admin' }, token: 'fixture' };
+    if (['/api/auth/login','/api/auth/session'].includes(url.pathname)) value = { user: { id: 'fixture', username: 'fixture', role: minute ? 'view' : 'admin' }, token: 'fixture' };
     else if (request.method() !== 'GET') { writes.push({ path: url.pathname, method: request.method() }); value = null; }
+    else if (url.pathname === '/api/workspace/overview') value = { projects: [project], tasks: [], logs: [], allocations: [], time: [] };
+    else if (url.pathname === '/api/workspace/discussions') value = { unread: false };
+    else if (url.pathname === '/api/workspace/resources') value = { revision: 0, resources: [], catalog: [], assignments: [] };
+    else if (url.pathname.endsWith('/workspace')) value = { revision: 0, resources: [], members: [], taskMeta: {}, health: 'none' };
     else if (url.pathname.endsWith('/view-preferences')) value = prefs;
     else if (url.pathname === '/api/projects') value = [project];
     else if (url.pathname === `/api/projects/${project.id}`) value = project;
     else if (url.pathname === `/api/tasks/${project.id}`) value = baseline;
+    else if (url.pathname.endsWith('/status-versions')) value = url.searchParams.has('id')
+      ? { ...status, snapshot: { ...snapshot, records: [], workspace: { resources: [], members: [], taskMeta: {} } } } : [status];
     else if (url.pathname === `/api/versions/${project.id}`) value = url.searchParams.has('id') ? { ...version, snapshot } : [version];
     await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, value }) });
   });
   await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
   await fill('input[type=text]', 'fixture'); await fill('input[type=password]', 'fixture'); await button('登录');
+  await page.waitForSelector('button[title="所有项目"]');
+  await page.waitForNetworkIdle({ idleTime: 150 });
+  await click('button[title="所有项目"]');
   await click(`a[href="/projects/${project.id}"]`);
   await page.waitForSelector('[data-gantt-grid]'); await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
-  await button('依赖跟踪'); assert.match(await page.$eval(panel, e => e.textContent), /选择一个任务/);
-  assert.equal(await page.$eval('button[title^="查看所有层级"]', e => e.disabled), true);
-  // Lookup uses grid numbers (D is #5), not the persistent task code.
-  await lookup('5', 'd');
+  await analysis('依赖跟踪'); assert.match(await page.$eval(panel, e => e.textContent), /选择一个任务/);
+  await checkDisabled('查看所有层级');
+  // D follows one summary and its three children. Its outline number is 2.
+  await lookup('2', 'd');
+  assert.match(await page.$eval('[data-trace-dependency="c-d"]',e=>e.textContent), /#1\.3\b/);
   assert.equal(await page.$$eval('[data-trace-dependency]', rows => rows.length), 5);
   assert.equal(await page.$eval('[data-trace-dependency="c-d"]', e => e.dataset.traceStatus), 'driving');
   assert.equal(await page.$eval('[data-trace-dependency="off-d"]', e => e.dataset.traceStatus), 'inactive');
-  assert.match(await page.$eval('[data-trace-dependency="a-d"]', e => e.textContent), minute ? /120 分钟/ : /2 天/);
+  assert.match(await page.$eval('[data-trace-dependency="a-d"]', e => e.textContent), minute ? /2 小时/ : /2 天/);
   await click('[data-trace-dependency="c-d"] button'); await focus('c');
   await button('跟踪后退'); await focus('d'); await button('跟踪前进'); await focus('c'); await button('跟踪后退'); await focus('d');
   await click('[data-task-row="e"] input[type=checkbox]'); await frame();
   assert.equal(await page.$('[data-trace-focus]'), null);
-  assert.equal(await page.$eval('button[title^="Get Driving Path"]', e => e.disabled), true);
-  assert.equal(await page.$eval('button[title^="查看所有层级"]', e => e.disabled), true);
+  await checkDisabled('Get Driving Path', '查看所有层级');
   await click('[data-task-row="e"] input[type=checkbox]'); await focus('d');
   // One click works from a closed panel, includes non-driving branches, and
   // temporarily reveals predecessors hidden by the user's existing search.
-  await button('关闭依赖跟踪'); await fill('input[placeholder="搜索任务..."]', '汇合任务');
-  await button('所有前置任务'); await expectRows(['p', 'a', 'b', 'c', 'd']);
+  await button('关闭依赖跟踪'); await filterTasks('汇合任务');
+  await analysis('所有前置任务'); await expectRows(['p', 'a', 'b', 'c', 'd']);
   assert.deepEqual(await page.$$eval('[data-trace-predecessor]', rows => rows.map(e => e.dataset.tracePredecessor)), ['a', 'b', 'c']);
   await button('清除路径'); await expectRows(['d']);
-  await lookup('验收里程碑', 'e'); await button('所有前置任务'); await expectRows(['p', 'a', 'b', 'c', 'd', 'e']);
+  await lookup('验收里程碑', 'e'); await analysis('所有前置任务'); await expectRows(['p', 'a', 'b', 'c', 'd', 'e']);
   assert.deepEqual(await page.$$eval('[data-trace-predecessor]', rows => rows.map(e => e.dataset.tracePredecessor)), ['a', 'b', 'c', 'd']);
   assert.match(await page.$eval('[data-trace-predecessor="a"]', e => e.textContent), /间接前置/);
   assert.match(await page.$eval('[data-trace-predecessor="d"]', e => e.textContent), /直接前置/);
   await page.screenshot({ path: path.join(output, `${minute ? 'minute' : 'day'}-all-predecessors.png`), fullPage: true });
-  await lookup('短分支', 'a'); await button('所有前置任务'); await expectRows(['p', 'a']);
+  await lookup('#1.1', 'a'); await analysis('所有前置任务'); await expectRows(['p', 'a']);
   assert.equal(await page.$$eval('[data-trace-predecessor]', rows => rows.length), 0);
   assert.match(await page.$eval(panel, e => e.textContent), /当前任务没有有效前置任务/);
   await lookup('汇合任务', 'd');
-  await button('驱动路径'); await onlyPath(true); await expectRows(['p', 'c', 'd']); await expectPath(['c', 'd']);
+  await analysis('驱动路径'); await onlyPath(true); await expectRows(['p', 'c', 'd']); await expectPath(['c', 'd']);
   await button('适配路径');
   await page.waitForSelector('[data-dependency-id="c-d"][data-trace-edge="true"]');
   // Increasing the cumulative threshold reveals the shorter branch too.
-  await fill(`${panel} input[aria-label="驱动时差上限"]`, minute ? '60' : '1'); await expectRows(['p', 'b', 'c', 'd']);
+  await fill(`${panel} input[aria-label="驱动时差上限"]`, '1'); await expectRows(['p', 'b', 'c', 'd']);
   await fill(`${panel} input[aria-label="驱动时差上限"]`, '0');
   await mode('both'); await expectRows(['p', 'c', 'd', 'e']);
   assert.match(await page.$eval('[data-trace-result]', e => e.textContent), /手动任务/);
   await mode('upstream'); await expectRows(['p', 'a', 'b', 'c', 'd']);
   await mode('downstream'); await expectRows(['d', 'e', 'manual']);
-  await lookup('驱动分支', 'c'); await mode('connecting');
+  // Locating a task outside the downstream path automatically reveals the full chart.
+  await lookup('驱动分支', 'c');
+  assert.equal(await page.$eval(panel+' input[type=checkbox]', e => e.checked), false);
+  await mode('connecting'); await onlyPath(true);
   await lookup('验收里程碑', 'e', '查找连接终点'); await expectRows(['p', 'c', 'd', 'e']); await expectPath(['c', 'd', 'e']);
   await lookup('无关任务', 'spare', '查找连接终点'); await expectRows([]);
   assert.match(await page.$eval('[data-trace-result]', e => e.textContent), /没有有效的有向依赖路径/);
   await lookup('验收里程碑', 'e', '查找连接终点'); await button('适配路径');
   await page.screenshot({ path: path.join(output, `${minute ? 'minute' : 'day'}-connecting.png`), fullPage: true });
   // A temporary path view overrides other filters and restores them on clear.
-  await fill('input[placeholder="搜索任务..."]', '无关任务'); await expectRows(['p', 'c', 'd', 'e']);
+  await filterTasks('无关任务'); await expectRows(['p', 'c', 'd', 'e']);
   await button('清除路径'); await expectRows(['spare']);
-  await fill('input[placeholder="搜索任务..."]', ''); await lookup('汇合任务', 'd');
-  await button('驱动路径'); await onlyPath(true);
+  await filterTasks(''); await lookup('汇合任务', 'd');
+  await analysis('驱动路径'); await onlyPath(true);
   await button('关闭依赖跟踪'); await page.waitForSelector(panel, { hidden: true });
   assert.equal(await page.$$eval('[data-trace-task]', rows => rows.length), 0);
-  await button('依赖跟踪'); await expectRows(['p', 'c', 'd']);
-  // The existing read-only toolbar has no version switch; the editor scenario
-  // verifies that history uses its own dependency snapshot, not today's graph.
+  await analysis('依赖跟踪'); await expectRows(['p', 'c', 'd']);
+  // The saved snapshot has a different driving predecessor than the current project.
   if (!minute) {
-  await button('查看历史');
-  const v = await page.evaluateHandle(() => [...document.querySelectorAll('button')].find(e => e.textContent.includes('历史依赖验收') && !e.textContent.includes('查看中')));
-  assert.ok(v.asElement()); await clickElement(v.asElement()); await v.dispose();
+  await click('[data-action=status-versions]');
+  await button('已存版本');
+  await page.waitForSelector('[data-status-version="1"]');
+  assert.match(await page.$eval('[data-status-version="1"]',e=>e.textContent),/历史依赖验收/);
+  await click('[data-status-version="1"] button');
+  await click('[data-action=view-status-gantt]');
   await page.waitForFunction(() => document.querySelector('#dependency-trace-panel')?.textContent.includes('历史版本：'));
-  await lookup('汇合任务', 'd'); await button('驱动路径'); await onlyPath(true); await expectRows(['p', 'a', 'd']);
+  await lookup('汇合任务', 'd'); await analysis('驱动路径'); await onlyPath(true); await expectRows(['p', 'a', 'd']);
   assert.equal(await page.$('[data-trace-dependency="c-d"]'), null);
-  await button('所有前置任务'); await expectRows(['p', 'a', 'b', 'd']);
+  await analysis('所有前置任务'); await expectRows(['p', 'a', 'b', 'd']);
   assert.deepEqual(await page.$$eval('[data-trace-predecessor]', rows => rows.map(e => e.dataset.tracePredecessor)), ['a', 'b']);
-  await button('退出查看'); await lookup('汇合任务', 'd'); await button('驱动路径'); await onlyPath(true); await expectRows(['p', 'c', 'd']);
+  await button('退出查看'); await lookup('汇合任务', 'd'); await analysis('驱动路径'); await onlyPath(true); await expectRows(['p', 'c', 'd']);
   }
   await page.setViewport({ width: 1000, height: 800 }); await frame();
   const bounds = await page.$eval(panel, e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, top: r.top }; });
@@ -184,7 +221,7 @@ async function fixture(minute) {
     await fill(`${nameCell} input`, '未保存汇合任务'); await enter(`${nameCell} input`);
     await page.waitForFunction(() => document.querySelector('#dependency-trace-panel')?.textContent.includes('含未保存修改'));
     assert.match(await page.$eval('[data-trace-focus]', e => e.textContent), /未保存汇合任务/);
-    await button('驱动路径'); await onlyPath(true); await expectRows(['p', 'c', 'd']);
+    await analysis('驱动路径'); await onlyPath(true); await expectRows(['p', 'c', 'd']);
   }
   console.log(`PASS ${minute ? 'minute/read-only' : 'day/editor with snapshots and unsaved edits'}: lookup, selection, traversal history, driving/slack, both directions, connecting paths, highlight, filter restoration and no writes`);
   await page.close();
@@ -196,6 +233,6 @@ async function fixture(minute) {
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   console.log(JSON.stringify({ passed: true, output }));
 })().catch(async e => {
-  console.error(e); process.exitCode = 1;
+  console.error(e, errors, writes); process.exitCode = 1;
   if (page && !page.isClosed()) { console.error(await page.$eval('body', e => e.innerText).catch(() => '')); await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true }).catch(() => {}); }
 }).finally(async () => { if (browser) await browser.close(); });

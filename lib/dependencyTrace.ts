@@ -1,6 +1,7 @@
 import type { Dependency, Task } from '../types'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
 import { toDateTimeStr } from './clientTime'
+import { buildTaskOutline } from './taskOutline'
 
 export type TraceMode = 'driving' | 'driven' | 'both' | 'upstream' | 'downstream' | 'connecting'
 export const TRACE_MODES: Record<TraceMode, string> = {
@@ -20,7 +21,8 @@ export interface TraceLink {
 }
 export interface DependencyGraph {
   tasks: Map<string, Task>
-  numbers: Map<string, number>
+  numbers: Map<string, string>
+  order: Map<string, number>
   links: TraceLink[]
   incoming: Map<string, TraceLink[]>
   outgoing: Map<string, TraceLink[]>
@@ -36,24 +38,6 @@ export interface TraceHighlight {
   dependencyIds: Set<string>
   focusId: string
   onlyPath: boolean
-}
-
-// Same depth-first numbering as the grid, independent of filtering and collapse.
-function taskNumbers(tasks: Task[]) {
-  const children = new Map<string | null, Task[]>()
-  for (const task of tasks) {
-    const parent = task.parent_id === task.id ? null : task.parent_id
-    const group = children.get(parent) ?? []; group.push(task); children.set(parent, group)
-  }
-  for (const group of children.values()) group.sort((a, b) => a.order_index - b.order_index)
-  const numbers = new Map<string, number>(), pending = [...(children.get(null) ?? [])].reverse()
-  while (pending.length) {
-    const task = pending.pop()!
-    if (numbers.has(task.id)) continue
-    numbers.set(task.id, numbers.size + 1)
-    for (const child of [...(children.get(task.id) ?? [])].reverse()) pending.push(child)
-  }
-  return numbers
 }
 
 function validMinute(value: string | null | undefined) {
@@ -152,7 +136,9 @@ export function buildDependencyGraph(tasks: Task[], dependencies: Dependency[]):
     const d = link.dependency, inc = incoming.get(d.to_task_id) ?? [], out = outgoing.get(d.from_task_id) ?? []
     inc.push(link); out.push(link); incoming.set(d.to_task_id, inc); outgoing.set(d.from_task_id, out)
   }
-  return { tasks: byId, numbers: taskNumbers(live), links, incoming, outgoing }
+  const { rows, numbers } = buildTaskOutline(live)
+  const order = new Map(rows.map(({ task }, i) => [task.id, i + 1]))
+  return { tasks: byId, numbers, order, links, incoming, outgoing }
 }
 
 // Min-heap for cumulative slack traversal, avoiding exponential path enumeration.

@@ -115,7 +115,8 @@ test('wall-clock days stay stable across DST and numbering follows hierarchy rat
   const tasks = [task('b', 0, 0, { start_date: '2026-03-09T00:00:00', end_date: '2026-03-10T00:00:00', order_index: 2 }),
     task('p', 0, 0, { order_index: 1 }), task('a', 0, 0, { parent_id: 'p', start_date: '2026-03-07T00:00:00', end_date: '2026-03-08T00:00:00' })]
   const graph = buildDependencyGraph(tasks, [dep('a', 'b')])
-  assert.deepEqual([...graph.numbers], [['p', 1], ['a', 2], ['b', 3]])
+  assert.deepEqual([...graph.order], [['p', 1], ['a', 2], ['b', 3]])
+  assert.deepEqual([...graph.numbers], [['p', '1'], ['a', '1.1'], ['b', '2']])
   assert.equal(graph.links[0].slackMinutes, 1440)
   assert.deepEqual(ids(traceDependencyPath(graph, 'b', 'driving', 1440).taskIds), ['a', 'b'])
 })
