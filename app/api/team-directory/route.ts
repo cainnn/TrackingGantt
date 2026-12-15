@@ -3,6 +3,7 @@ import {teamApi,projectScope,id,amount,body,label,InputError} from '@/lib/server
 import {issueInvite,emailAddress} from '@/lib/server/teamInvites'
 import {RESOURCE_KINDS} from '@/lib/teamWorkspace'
 import {conversionSource,convertResource} from '@/lib/server/convertResource'
+import {validateAvailability} from '@/lib/workloadCalendar'
 import {grantFor} from '@/lib/projectRights'
 import {managesWorkspace,managesProjectPeople,projectMembers} from '@/lib/server/projectMembers'
 
@@ -24,7 +25,8 @@ export function GET(req:NextRequest) {
     }
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
     const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId) : (await db.query(`SELECT u.id,u.username,u.email,m.role,
-      u.role='administrator' AS super,NULL AS access FROM team_members m JOIN users u ON u.id=m.user_id
+      u.role='administrator' AS super,NULL AS access,m.workload_calendar AS calendar,m.workload_revision AS "calendarRevision"
+      FROM team_members m JOIN users u ON u.id=m.user_id
       WHERE m.team_id=$1 ORDER BY u.username,u.id`,[team])).rows
     const invites=manage?(await db.query(`SELECT i.id,i.email,i.account_role,i.access_mode,i.project_right,i.project_id,p.name AS project_name,
       i.expires_at,i.sent_at,i.conversion_resource_id,r.name AS conversion_name,
@@ -44,12 +46,23 @@ export function POST(req:NextRequest) {
     const scope=project?await projectScope(db,user,project,true):null
     if(scope){
       if(!managesProjectPeople(user,scope)) throw new InputError('需要项目人员管理权限',403)
-      if(data.action==='seats'||data.action==='resource') throw new InputError('请在工作区设置中操作')
+      if(['seats','resource','calendar'].includes(data.action)) throw new InputError('请在工作区设置中操作')
     } else if(!managesWorkspace(user)) throw new InputError('需要团队管理员权限',403)
     const access=data.access??(project?'limited':'view')
     const grant=grantFor(access)
     if(!grant) throw new InputError('无效项目权限')
     const protectedMember=(member:string)=>user.role!=='administrator' && (scope?.user_id===member||member===user.userId)
+    if(data.action==='calendar'){
+      if(!Number.isSafeInteger(data.revision)||data.revision<0)throw new InputError('请先刷新成员日历')
+      let calendar
+      try{calendar=validateAvailability(data.calendar)}catch(e){throw new InputError((e as Error).message)}
+      const saved=await db.query(`UPDATE team_members SET workload_calendar=$3,workload_revision=workload_revision+1
+        WHERE team_id=$1 AND user_id=$2 AND workload_revision=$4
+        RETURNING workload_calendar AS calendar, workload_revision AS "calendarRevision"`,
+        [team,id(data.member),calendar,data.revision])
+      if(!saved.rowCount)throw new InputError('成员或工作日历已变更，请刷新后重试',409)
+      return saved.rows[0]
+    }
     if(data.action==='seats'){
       if(user.role!=='administrator') throw new InputError('仅超级管理员可配置席位',403)
       const limit=data.limit

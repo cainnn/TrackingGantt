@@ -47,7 +47,7 @@ export function visibleMeta(meta:Record<string,TaskMeta>, grant:ProjectGrant, us
     if (grant.project_right==='limited' && !explicitlyAssigned(entry,userId)) continue
     const safe={...entry}
     delete safe.budgetCents
-    if (safe.people) safe.people=safe.people.map(({userId,username,hours})=>({userId,username,hours}))
+    if (safe.people) safe.people=safe.people.map(({userId,username,hours,dailyHours})=>({userId,username,hours,...(dailyHours&&{dailyHours})}))
     visible[key]=safe
   }
   return visible

@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server'
 import { teamApi, InputError, id } from '@/lib/server/teamApi'
 import { virtualAllocations } from '@/lib/server/virtualAllocations'
 import { projectAccessModeSql } from '@/lib/projectAccess'
+import { attachLoadData } from '@/lib/server/loadProjects'
 import { visibleMeta } from '@/lib/server/scopedProject'
 import { canSeeBudget } from '@/lib/projectRights'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
@@ -32,7 +33,9 @@ export function GET(req:NextRequest) {
         ELSE t.project_id=ANY($5::uuid[]) AND lower(trim(t.assignee))=lower($2) END)
       AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=t.id AND NOT c.is_deleted)
       ORDER BY t.project_id,t.order_index,t.id`,[ids,mode==='mine'?user.username:null,user.userId,limited,legacy])).rows
-    const allocations=mode==='reports'||mode==='load'?await virtualAllocations(db,costProjects):[]
+    const allocations=mode==='load'?await attachLoadData(db,user,projects):
+      mode==='reports'?await virtualAllocations(db,costProjects):[]
+    if(mode==='load')for(const task of tasks)if(limited.includes(task.project_id))task.assignee=null
     // Limited members may review their own logs for currently assigned tasks.
     const visibleTasks=tasks.map(t=>t.id)
     const time=mode==='reports'?(await db.query(`SELECT project_id,sum(minutes)::int AS minutes FROM workspace_entries

@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (!project) return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 })
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
     const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).filter(m=>project.project_right!=='limited'||m.id===auth.value.userId).map(m=>({
-      id:m.id,username:m.username,role:m.super?'administrator':m.access==='view'?'view':'admin',
+      id:m.id,username:m.username,...(m.calendar&&{calendar:m.calendar}),role:m.super?'administrator':m.access==='view'?'view':'admin',
       ...(m.project_right&&m.role!=='viewer'&&{project_right:m.project_right}),
     }))
     const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project,auth.value.userId)

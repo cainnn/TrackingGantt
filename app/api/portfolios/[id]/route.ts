@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { virtualAllocations } from '@/lib/server/virtualAllocations'
+import { attachLoadData } from '@/lib/server/loadProjects'
+import { projectAccessModeSql } from '@/lib/projectAccess'
+import { visibleMeta } from '@/lib/server/scopedProject'
 import pool from '@/lib/db'
 import { getAuthUser, requireWrite } from '@/lib/middleware'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
@@ -17,9 +19,11 @@ export async function GET(req: NextRequest, { params }: Params) {
     const portfolio = (await client.query('SELECT * FROM portfolios WHERE id=$1 AND user_id=$2 AND team_id=$3', [id, auth.value.userId,auth.value.teamId])).rows[0]
     if (!portfolio) { await client.query('ROLLBACK'); return NextResponse.json(failure('组合不存在', 404), { status: 404 }) }
     const access = projectAccessSql(auth.value, 2)
-    const projects = (await client.query(`SELECT p.*, w.task_meta, w.resources FROM portfolio_projects pp JOIN projects p ON p.id=pp.project_id LEFT JOIN project_workspace w ON w.project_id=p.id WHERE pp.portfolio_id=$1 AND (${access.sql}) ORDER BY p.name`, [id, ...access.values])).rows
+    const grants = projectAccessModeSql(auth.value,access.values.length+2)
+    const projects = (await client.query(`SELECT p.*, w.task_meta, w.resources, ${grants.sql} FROM portfolio_projects pp JOIN projects p ON p.id=pp.project_id LEFT JOIN project_workspace w ON w.project_id=p.id WHERE pp.portfolio_id=$1 AND (${access.sql}) ORDER BY p.name`, [id, ...access.values,...grants.values])).rows
     const tasks = (await client.query('SELECT * FROM tasks WHERE project_id=ANY($1::uuid[]) AND is_deleted=false ORDER BY project_id,order_index', [projects.map(p => p.id)])).rows
-    const allocations = await virtualAllocations(client,projects.map(p=>p.id))
+    for(const p of projects)p.task_meta=visibleMeta(p.task_meta??{},p,auth.value.userId)
+    const allocations = await attachLoadData(client,auth.value,projects)
     await client.query('COMMIT')
     return NextResponse.json(success({ portfolio, projects, tasks, allocations }))
   } catch (error) { await client.query('ROLLBACK').catch(() => {}); console.error('Load portfolio failed:', error); return NextResponse.json(failure('读取组合失败', 500), { status: 500 }) } finally { client.release() }
