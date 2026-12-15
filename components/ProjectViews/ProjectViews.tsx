@@ -16,6 +16,7 @@ import { taskCustomFields, formatCustomValue } from '@/lib/taskCustomFields'
 import { useAppSelector } from '@/store/hooks'
 import { PROJECT_RIGHTS,type ProjectRight } from '@/lib/projectRights'
 import TeamDirectory from '../TeamWorkspace/TeamDirectory'
+import type { LoadMember } from '@/lib/workloadCalendar'
 import WorkloadView from './WorkloadView'
 import './views.css'
 export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
@@ -27,15 +28,15 @@ export default function ProjectViews({ right,onResourcesChanged, settings, initi
   onResourcesChanged: (ids: string[]) => void
   settings?: import('@/lib/projectSettings').ProjectSettings | null
   onMembershipChange:()=>void; shared:boolean; filter:ReactNode; view: Exclude<ProjectView, 'gantt'>; projectId: string; tasks: Task[]; statusDate: string | null; progressMode:ProgressMode; workspace: WorkspaceData;
-  members: { id: string; username: string; role: string;project_right?:ProjectRight }[]; readOnly: boolean; busy: boolean; historical: boolean; baseline?: PlanBaseline | null;
+  members: (LoadMember & { role: string;project_right?:ProjectRight })[]; readOnly: boolean; busy: boolean; historical: boolean; baseline?: PlanBaseline | null;
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave: (patch: WorkspacePatch) => Promise<boolean>; onLocate: (id: string) => void
 }) {
   const create=useCreateProjectTask(projectId,statusDate)
   const virtual=useResourceDirectory(projectId,!historical && !shared && view==='workload',workspace.revision)
-  const allocations=virtual.data?.resources.flatMap(r=>{
+  const allocations=useMemo(()=>virtual.data?.resources.flatMap(r=>{
     const assigned=virtual.data!.assignments.filter(a=>a.resource_id===r.id)
-    return (assigned.length?assigned:[{task_id:null,quantity:0}]).map(a=>({...r,project_id:projectId,task_id:a.task_id,quantity:a.quantity}))
-  })
+    return (assigned.length?assigned:[{task_id:null,quantity:0}]).map(a=>({...r,project_id:projectId,task_id:a.task_id,quantity:a.quantity,dailyHours:'dailyHours' in a?a.dailyHours:undefined}))
+  })??[],[virtual.data,projectId])
   const [customTab,setCustomTab] = useState(false)
   const legacyFields = useAppSelector(s=>s.tasks.viewSnapshot ? s.tasks.viewSnapshot.customFields : s.project.currentProject?.custom_fields)
   const [editing, setEditing] = useState<string | null>(null)
@@ -54,7 +55,8 @@ export default function ProjectViews({ right,onResourcesChanged, settings, initi
       shared={shared} filter={filter} onSave={onSave} onTask={(id,custom=false)=>{setCustomTab(custom);setEditing(id)}} onLocate={onLocate} onAllocate={onAllocate} />}
     {view === 'calendar' && <Calendar calendar={settings?.calendar} todayMarker={progressMode === 'manual' && !historical} create={create} disabled={disabled} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}
-    {view === 'workload' && <WorkloadView onAllocate={onAllocate} allocations={allocations} tasks={filtered} meta={workspace.taskMeta} resources={resources} statusDate={statusDate} onTask={setEditing} readOnly={disabled||shared} onEstimate={(taskId, effortHours) => void onSave({ action:'task', taskId, patch:{effortHours} })} />}
+    {view === 'workload' && <WorkloadView projectId={projectId} members={members} allowGlobal={!shared&&!historical}
+      onAllocate={onAllocate} allocations={allocations} tasks={filtered} meta={workspace.taskMeta} resources={workspace.resources} statusDate={statusDate} onTask={setEditing} readOnly={disabled||shared} onEstimate={(taskId, effortHours) => void onSave({ action:'task', taskId, patch:{effortHours} })} />}
     {view==='people'&&!shared&&right!=='limited'&&<div className="resource-tabs" aria-label="项目资源类别">{(['people','virtual'] as const).map(k=><button key={k} aria-pressed={resourceTab===k} onClick={()=>setResourceTab(k)}>{k==='people'?'团队成员':'虚拟资源'}</button>)}</div>}
     {view==='people'&&!shared&&right!=='limited'&&resourceTab==='virtual'&&(historical?<p>此历史版本未记录虚拟资源。</p>:<VirtualResources onResourcesChanged={onResourcesChanged} project={projectId} tasks={filtered} readOnly={disabled}/>)}
     {view==='people'&&!shared&&(right==='limited'||resourceTab==='people')&&!historical&&<TeamDirectory key={projectId} project={projectId} readOnly={readOnly} onChanged={onMembershipChange}/>}

@@ -247,3 +247,6 @@
   .wl-filter-menu>div {max-height:min(68dvh,550px)}
   .wl-options label {min-height:44px}
 }
+
+.open-global-load {display:inline-block;color:#175abc;margin-left:10px;font-weight:500}
+.open-global-load:hover {text-decoration:underline}

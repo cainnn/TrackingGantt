@@ -7,14 +7,14 @@ import { projectScheduleProposal } from '../projectSchedule'
 import { markDirty, setEditDescription, updateTasks } from '@/store/slices/tasksSlice'
 import { beginProgressUpdate, labelDraftStep, finishProgressUpdate, type ProgressUpdate } from '@/store/draftHistory'
 import { authFetch } from './authFetch'
-import type {DailyHours} from '../workloadCalendar'
+import type {DailyHours,LoadMember} from '../workloadCalendar'
 import { emptyWorkspace, type WorkspaceData, type ProjectHealth, type Resource, type TaskMeta } from '../projectWorkspace'
 export type WorkspacePatch = {action:'people';taskId:string;virtual?:{id:string;quantity:number;dailyHours?:DailyHours}[];resourceRevision?:number;people:{userId:string;hours:number;dailyHours?:DailyHours}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta; reportPercent?:number } | { action: 'resources'; resources: Resource[] }
 export function useWorkspace(projectId: string, enabled: boolean) {
   const store = useStore<RootState>()
   const [data, setData] = useState<WorkspaceData>(emptyWorkspace)
   const [health, setHealth] = useState<ProjectHealth>('none')
-  const [members, setMembers] = useState<{ id: string; username: string; role: string }[]>([])
+  const [members, setMembers] = useState<(LoadMember & {role:string;project_right?:import('../projectRights').ProjectRight})[]>([])
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState('')
   const ref = useRef(data), busy = useRef(false), loaded = useRef(false)
   const [reload, setReload] = useState(0)
