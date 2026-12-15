@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import WorkspaceIcon from '../WorkspaceIcon'
 import { isHourlyProject } from '../../lib/projectPrecision'
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -56,7 +57,8 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
   const [name,setName] = useState('')
   const [exportError,setExportError] = useState('')
   const [exporting,setExporting] = useState(false)
-  const budgetAllowed=canSeeBudget(project?.project_right)
+  const editFields=useBenefit('customFields')
+  const budgetAllowed=useBenefit('budget') && canSeeBudget(project?.project_right)
   const showLiveBudget = budgetAllowed && !historical && !shared && layout.columns.includes('budget')
   const settings = useAppSelector(s=>s.tasks.viewSnapshot ? s.tasks.viewSnapshot.projectSettings : s.project.currentProject?.project_settings)
   const manualBudget = showLiveBudget && settings?.autoBudget === false
@@ -78,7 +80,7 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
   const targetTask = allTasks.find(t=>t.id===fieldTarget?.id && !t.is_deleted)
   function openFields(task:Task,request:FieldRequest={mode:'values'}) {
     dispatch(setSelectedIds([task.id]))
-    if(disabled) onTask(task.id,true)
+    if(disabled||!editFields) onTask(task.id,true)
     else setFieldTarget({id:task.id,request})
   }
   function showNewFields(fields:TaskCustomField[]) {
@@ -149,7 +151,7 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
     const field=column?.byTask.get(t.id)
     if (field) return <button className="list-attribute-value" aria-label={t.name+'的'+field.name} onClick={()=>openFields(t,{mode:'values',field})}>
       {formatCustomValue(t.custom_values?.[field.id],field)||'未填写'}</button>
-    if(column && !disabled && canAddListField(taskCustomFields(t,legacyFields),column.definition))
+    if(column && editFields && !disabled && canAddListField(taskCustomFields(t,legacyFields),column.definition))
       return <button className="list-attribute-value list-field-missing" aria-label={'为'+t.name+'添加'+column.label}
         onClick={()=>openFields(t,{mode:'reuse',field:column.definition})}>＋ 填写</button>
     return value(t,key) || '—'
@@ -177,8 +179,9 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
             </option>)}
           </select>
           <button type="button" disabled={!active} onClick={()=>{if(active){close();openFields(active)}}}>
-            {disabled?'查看字段':'填写与管理'}</button>
-          {!disabled && <button type="button" disabled={!active} onClick={()=>{if(active){close();openFields(active,{mode:'add'})}}}>＋ 新增字段</button>}
+            {disabled||!editFields?'查看字段':'填写与管理'}</button>
+          {!editFields&&<small>编辑自定义字段需开通 Advanced</small>}
+          {editFields&&!disabled && <button type="button" disabled={!active} onClick={()=>{if(active){close();openFields(active,{mode:'add'})}}}>＋ 新增字段</button>}
         </div>}/>
       {filter}
       <button disabled={!tasks.length||exporting||(showLiveBudget&&!budgets&&!resource.error)} onClick={()=>void download()}>导出</button>

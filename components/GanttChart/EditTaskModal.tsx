@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import { buildTaskOutline } from '@/lib/taskOutline'
 import { moveToWork } from '@/lib/effort'
 import { DURATION_STEPS } from '@/lib/projectSettings'
@@ -75,6 +76,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   const saved = useAppSelector(s => s.draft.baseline?.tasks.some(t=>t.id===taskId && !t.is_deleted))
   const planBusy = useAppSelector(s => s.draft.saving || s.draft.uncertain)
   const canCollaborate = !!(saved && workspace.save && !planBusy)
+  const editFields=useBenefit('customFields'),timeEnabled=useBenefit('time')
   const fieldsOnly = !!fieldRequest
   const deps = useAppSelector(s => s.tasks.dependencies)
   const incomingDeps = deps.filter(d => d.to_task_id === taskId)
@@ -202,10 +204,10 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     setNote(task.note ?? '')
     setCustomValues(task.custom_values ?? {})
     const existing = taskCustomFields(task, currentProject?.custom_fields)
-    const reuse = fieldRequest?.mode==='reuse' && canAddListField(existing,fieldRequest.field)
+    const reuse = editFields && fieldRequest?.mode==='reuse' && canAddListField(existing,fieldRequest.field)
       ? newListField(fieldRequest.field,uuid()) : undefined
     setCustomFields(reuse?[...existing,reuse]:existing)
-    setPendingCustomFields(fieldRequest?.mode==='add' && existing.length<100 ? [...existing,emptyTaskField()] : undefined)
+    setPendingCustomFields(editFields && fieldRequest?.mode==='add' && existing.length<100 ? [...existing,emptyTaskField()] : undefined)
     if (focusFields || fieldRequest) setFieldFocus(reuse?.id ?? (fieldRequest?.mode==='values' && fieldRequest.field?.id || 'first'))
     // 工期：DB 总是分钟；天级 UI 展示为天数
     setDurationIn(durationText(task))
@@ -730,7 +732,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     {workspace.save && <button disabled={!canCollaborate} title={disabledReason} onClick={()=>switchTab('file')}>
       <WorkspaceIcon name="file" size={16}/>附加文件</button>}
     {!isSummary && <button onClick={()=>switchTab('pred')}><WorkspaceIcon name="dependency" size={17}/>添加依赖</button>}
-    {workspace.save && <button disabled={!canCollaborate} title={disabledReason} onClick={()=>switchTab('time')}>
+    {timeEnabled && workspace.save && <button disabled={!canCollaborate} title={disabledReason} onClick={()=>switchTab('time')}>
       <WorkspaceIcon name="time" size={16}/>记录时间</button>}
   </div>
   const extraTabs=([['pred','前置'],['succ','后续'],['constraint','限制']] as const).map(([key,title])=>
@@ -789,7 +791,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                     disabled={isSummary||isMilestone} onChange={e=>handleDurationChange(e.target.value)}
                     placeholder={durUnit+'数'} />
                 </div>
-                {workspace.save && !isSummary && <TaskEstimate task={previewTask} canUpdate={canCollaborate}/>}
+                {timeEnabled && workspace.save && !isSummary && <TaskEstimate task={previewTask} canUpdate={canCollaborate}/>}
                 <div className="detail-deadline">
                   <label>{isMinute?'截止时间':'截止日期'}
                     {deadline && <button type="button" title="清除截止日期" aria-label="清除截止日期"
@@ -826,13 +828,14 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
           </>}
           {tab==='general' && <section ref={fieldsRef} className="detail-fields" aria-label="自定义字段">
             <div className="detail-field-heading"><h3>自定义字段</h3>
-              {manageFields ? <button type="button" onClick={()=>{setPendingCustomFields(undefined);setFormError('')}}>取消设置</button> :
+              {!editFields?<span>Advanced</span>:manageFields ? <button type="button" onClick={()=>{setPendingCustomFields(undefined);setFormError('')}}>取消设置</button> :
                 <button type="button" onClick={()=>{
                   setPendingCustomFields(customFields.length?customFields:[emptyTaskField()])
                   if(!customFields.length)setFieldFocus('first')
                 }}>{customFields.length?'管理字段':'＋ 新增字段'}</button>}
             </div>
-            {manageFields ? <TaskCustomFieldsEditor fields={customFields} draft={pendingCustomFields} templates={templates}
+            {!editFields?<><p>开通 Advanced 后可编辑自定义字段。</p>
+              {fields.map(field=><p key={field.id}>{field.name}　{customValues[field.id]||'未填写'}{field.unit}</p>)}</>:manageFields ? <TaskCustomFieldsEditor fields={customFields} draft={pendingCustomFields} templates={templates}
               onDraftChange={next=>{setPendingCustomFields(next);setFormError('')}}
               onApply={next=>{
                 const added=next.find(f=>!f.archived && !customFields.some(old=>old.id===f.id))

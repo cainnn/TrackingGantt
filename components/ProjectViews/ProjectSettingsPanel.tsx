@@ -1,5 +1,6 @@
 'use client'
 
+import { useBenefit } from '@/lib/client/useBenefit'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import { calendarLabel, DURATION_STEPS, PROGRESS_WEIGHTS, projectSettings, settingsEqual,
@@ -78,6 +79,7 @@ export default function ProjectSettingsPanel({ projectId, projectName, hourly, p
   const dialog = useRef<HTMLDialogElement>(null)
   const dispatch = useAppDispatch()
   const options = useScheduleOptions()
+  const budgets=useBenefit('budget'),workloads=useBenefit('workload')
   const user = useAppSelector(s => s.auth.user)
   const project = useAppSelector(s => s.project.currentProject)
   const history = useAppSelector(s => s.draft)
@@ -166,16 +168,16 @@ export default function ProjectSettingsPanel({ projectId, projectName, hourly, p
               <button type="button" className="settings-link" onClick={() => setPage('week')}>更改工作周</button>
             </div>
             <Toggle label="自动调度" checked={draft.autoSchedule} onChange={autoSchedule => change({ autoSchedule })} />
-            <Toggle label="自动预算计算" checked={draft.autoBudget} onChange={autoBudget => change({ autoBudget })} />
+            <Toggle label={budgets?'自动预算计算':'自动预算计算 · Business'} disabled={!budgets} checked={draft.autoBudget} onChange={autoBudget => change({ autoBudget })} />
             <Choice label="持续时间步长" options={DURATION_STEPS} value={draft.durationStep} onChange={durationStep => change({ durationStep })} />
             {(draft.durationStep === 'month' || draft.durationStep === 'week' || (!hourly && draft.durationStep === 'hour')) &&
               <p>每天 {workdayMinutes(draft.calendar)/60} 小时，每周 {draft.calendar.weekdays.length} 个工作日{draft.durationStep === 'month' && '，每月按 4 周换算'}。{!hourly && '按完整工作日排期。'}</p>}
             <Choice label="进度" options={PROGRESS_WEIGHTS} value={draft.progressWeight} onChange={progressWeight => change({ progressWeight })} />
-            <Choice label="工作负载计算" options={WORKLOAD_MODES} value={draft.workloadMode}
+            {workloads?<><Choice label="工作负载计算" options={WORKLOAD_MODES} value={draft.workloadMode}
               onChange={workloadMode => change({ workloadMode, resourceCalendar: workloadMode === 'estimate' && draft.resourceCalendar })} />
             <Toggle label="资源日历" disabled={draft.workloadMode !== 'estimate'} checked={draft.resourceCalendar}
               hint="固定估算时可以按每位资源的工作日计算工期" onChange={resourceCalendar => change({ resourceCalendar })} />
-            <p className="setting-explainer">{draft.workloadMode !== 'estimate' ? '选择「固定估算」后可使用资源日历。' : modeHints.estimate}</p>
+            <p className="setting-explainer">{draft.workloadMode !== 'estimate' ? '选择「固定估算」后可使用资源日历。' : modeHints.estimate}</p></>:<p className="setting-explainer">工作负载计算和资源日历需开通 Business。</p>}
           </fieldset>
           {draftApplied && <p role="status">项目设置已应用到草稿，待保存计划。</p>}
           <div className="settings-extra">

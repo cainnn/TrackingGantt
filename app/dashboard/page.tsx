@@ -202,7 +202,7 @@ export default function DashboardPage() {
         </div>
         <div className="dashboard-account">
           <span>{user.username}</span>
-          <strong>{isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : '项目成员'}</strong>
+          <strong>{isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : user.teamRole==='owner'?'工作区所有者':user.teamRole==='manager'?'团队管理员':'项目成员'}</strong>
         </div>
       </header>
       <div className="dashboard-content">

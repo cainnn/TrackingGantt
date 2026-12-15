@@ -1,5 +1,6 @@
 'use client'
 
+import { useBenefit } from '@/lib/client/useBenefit'
 import { createContext, useContext, useState } from 'react'
 import { estimatedHours, taskEfforts } from '@/lib/effort'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
@@ -33,6 +34,7 @@ type ProgressProps = {
   canUpdate: boolean
 }
 export function TaskProgressRow({task,statusDate,mode,summary,progress,reported,setReported,canUpdate}:ProgressProps) {
+  const timeEnabled=useBenefit('time')
   const {meta,save,busy}=useContext(TaskDetailWorkspace)
   const entry=meta[task.id]
   const { settings } = useScheduleOptions()
@@ -64,7 +66,7 @@ export function TaskProgressRow({task,statusDate,mode,summary,progress,reported,
         {Object.entries(TASK_PRIORITIES).map(([k,v])=><option key={k} value={k}>{v}</option>)}
       </select>
     </label>
-    {canUpdate && <TaskRecordedTime project={task.project_id} task={task.id}/>}
+    {timeEnabled && canUpdate && <TaskRecordedTime project={task.project_id} task={task.id}/>}
   </div>
 }
 

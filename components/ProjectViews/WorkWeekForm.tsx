@@ -1,5 +1,6 @@
 'use client'
 
+import { useBenefit } from '@/lib/client/useBenefit'
 import { useState } from 'react'
 import { validateCalendar, WEEKDAYS, type WorkCalendar } from '@/lib/projectSettings'
 import { workdayMinutes } from '@/lib/workCalendar'
@@ -16,6 +17,7 @@ function Hour({ label, value, end = false, change }: {
 export default function WorkWeekForm({ initial, onBack, onDone }: {
   initial: WorkCalendar; onBack: () => void; onDone: (value: WorkCalendar) => void
 }) {
+  const exceptions=useBenefit('exceptions')
   const [week, setWeek] = useState(initial)
   const change = (patch: Partial<WorkCalendar>) => setWeek(prev => ({ ...prev, ...patch }))
   const special = (index: number, patch: Partial<WorkCalendar['exceptions'][number]>) =>
@@ -56,7 +58,7 @@ export default function WorkWeekForm({ initial, onBack, onDone }: {
         </div>}
         {!error && <p className="week-total">每天 {workdayMinutes(week) / 60} 小时，每周 {week.weekdays.length * workdayMinutes(week) / 60} 小时</p>}
       </fieldset>
-      <fieldset><legend>节假日与调休</legend>
+      <fieldset disabled={!exceptions}><legend>节假日与调休{!exceptions&&" · Advanced"}</legend>
         <p>特殊日期优先于每周的工作日。</p>
         {week.exceptions.map((item, index) => <div className="week-exception" key={index}>
           <input type="date" aria-label={'特殊日期 ' + (index + 1)} value={item.date}

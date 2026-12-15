@@ -42,6 +42,8 @@ import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttCh
 import { TaskDetailWorkspace } from '@/components/GanttChart/TaskDetailWorkspace'
 import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/ProjectViews/ProjectViews'
 import ProjectHealthSelect from '@/components/ProjectHealthSelect'
+import { useBenefit } from '@/lib/client/useBenefit'
+import { PLAN_NAMES, MIN_PLAN, FEATURE_NAMES } from '@/lib/subscription'
 import ProjectGuide from '@/components/ProjectViews/ProjectGuide'
 import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
 import TaskParticipation from '@/components/ProjectViews/TaskParticipation'
@@ -113,7 +115,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode, activeSettings), [viewSnapshot, displayedTasks, progressStatusDate, progressMode, activeSettings])
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
+  const calendarEnabled=useBenefit('calendar'), loadEnabled=useBenefit('workload')
   const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
+  const lockedView=workspaceView==='calendar'&&!calendarEnabled?'calendar':workspaceView==='workload'&&!loadEnabled?'workload':null
   const [openListFields, setOpenListFields] = useState(false)
   useEffect(() => {
     if (workspaceView !== 'list') setOpenListFields(false)
@@ -518,7 +522,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {Object.entries(PROJECT_VIEWS).filter(([key])=>!limited||!['workload','dashboard'].includes(key)).map(([key, label]) => (
             <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined}
               onClick={() => setWorkspaceView(key as ProjectView)}>
-              {label}
+              {label}{((key==='workload'&&!loadEnabled)||(key==='calendar'&&!calendarEnabled))&&<WorkspaceIcon name="lock" size={12}/>}
             </button>
           ))}
         </nav>
@@ -716,20 +720,24 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         )}
       </div>
       {!limited && workspaceView === 'gantt' && loadedBaseline?.projectId === projectId && <div className="gantt-load-switch">
-        <button type="button" aria-expanded={loadDrawer} onClick={() => setLoadDrawer(v => !v)}>
+        {loadEnabled&&<button type="button" aria-expanded={loadDrawer} onClick={() => setLoadDrawer(v => !v)}>
           {loadDrawer ? '收起工作负载' : '展开工作负载'} {loadDrawer ? '⌄' : '⌃'}
-        </button>
+        </button>}
         {!layouts.loading && <ChartZoom percent={appearance.chartZoom}
           onChange={chartZoom => handleAppearanceChange({ ...appearance, chartZoom })} />}
       </div>}
-      {(workspaceView!=='gantt'||loadDrawer) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
-      <ProjectViews right={right} onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+      {(workspaceView!=='gantt'||(loadDrawer&&loadEnabled)) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
+      {lockedView?<section className="sub-locked">
+        <WorkspaceIcon name="lock" size={25}/><h2>{FEATURE_NAMES[lockedView]}</h2>
+        <p>开通 {PLAN_NAMES[MIN_PLAN[lockedView]]} 或更高版本即可使用。项目和已有排期会保留。</p>
+        <a className="sub-primary" href="/dashboard?view=subscription" target="_blank" rel="noopener">查看套餐与权益</a>
+      </section>:<ProjectViews right={right} onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
         baseline={viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline} onSave={workspace.save}
         onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
-        onLocate={locateTask} /></div>}
+        onLocate={locateTask} />}</div>}
       </div>
       </TaskDetailWorkspace.Provider>
       <PlanningWizard />

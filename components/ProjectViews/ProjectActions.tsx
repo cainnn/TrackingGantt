@@ -1,5 +1,6 @@
 'use client'
 
+import { useBenefit } from '@/lib/client/useBenefit'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyProjectLink } from '@/lib/client/projectLinks'
@@ -18,10 +19,11 @@ interface Props extends SettingsProps {
 export default function ProjectActions({ onFullscreen, onProjects, inGantt, ...props }: Props) {
   const [open, setOpen] = useState(false)
   const [command, setCommand] = useState<ProjectCommand | null>(null)
+  const templates=useBenefit('templates')
   const admin = useAppSelector(s => s.auth.user?.role === 'administrator')
   const manage = admin && !props.readOnly && !props.shared
   const actions: ToolbarAction[] = manage ? [
-    { label: '另存为模板', icon: <WorkspaceIcon name="template" size={16} />, onSelect: () => setCommand('template'),
+    { label: templates?'另存为模板':'另存为模板 · Advanced', disabled:!templates, icon: <WorkspaceIcon name="template" size={16} />, onSelect: () => setCommand('template'),
       help: { label: '另存为模板帮助', onSelect: () => setCommand('help') } },
     { label: '归档项目', divider: true, icon: <WorkspaceIcon name="archive" size={16} />, onSelect: () => setCommand('archive') },
     { label: '删除项目', danger: true, icon: <WorkspaceIcon name="trash" size={16} />, onSelect: () => setCommand('delete') },
