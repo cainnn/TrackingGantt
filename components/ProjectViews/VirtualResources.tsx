@@ -1,5 +1,6 @@
 'use client'
 import {useState} from 'react'
+import ResourceLoadLink from '../TeamWorkspace/ResourceLoadLink'
 import ConvertResource from './ConvertResource'
 import type {Task} from '@/types'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
@@ -64,7 +65,7 @@ export default function VirtualResources({project,tasks,readOnly:locked,onResour
       {!readOnly&&<th><input type="checkbox" aria-label="全选当前资源" checked={!!rows.length&&rows.every(r=>selected.includes(r.id))} onChange={e=>setSelected(e.target.checked?rows.map(r=>r.id):[])} /></th>}
       <th>资源</th><th>类型</th>{data?.showCost&&<th>成本</th>}<th>已分配任务</th><th>操作</th></tr></thead>
       <tbody>{rows.map(r=><tr key={r.id}>{!readOnly&&<td><input type="checkbox" aria-label={'选择'+r.name} checked={selected.includes(r.id)} onChange={e=>setSelected(e.target.checked?[...selected,r.id]:selected.filter(v=>v!==r.id))} /></td>}
-        <td>{r.name}</td><td>{RESOURCE_KINDS[r.kind]}</td>{data?.showCost&&<td>{r.rate} {costUnit[r.kind]}</td>}<td>{data?.assignments.filter(a=>a.resource_id===r.id).length}</td><td>
+        <td>{r.name}{r.kind==='labor'&&<ResourceLoadLink kind="virtual" id={r.id} name={r.name}/>}</td><td>{RESOURCE_KINDS[r.kind]}</td>{data?.showCost&&<td>{r.rate} {costUnit[r.kind]}</td>}<td>{data?.assignments.filter(a=>a.resource_id===r.id).length}</td><td>
           <button onClick={()=>{setDetail(r.id);setTask('');setQuantity(String(r.kind==='fixed'?r.rate:1))}}>任务分配</button>
           {!readOnly&&<button onClick={()=>open('edit',r)}>设置成本</button>}
           {!readOnly&&data?.canConvert&&r.kind==='labor'&&<button className="convert-trigger" disabled={busy}

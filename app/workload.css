@@ -302,3 +302,6 @@
 .allocation-legacy {display:grid;gap:4px;padding:10px 12px;color:#315376;background:#eff6ff;border-radius:8px;font-size:13px;overflow-wrap:anywhere}
 .allocation-legacy small {font-size:12px;color:#536c8a}
 .allocation-legacy input {vertical-align:middle}
+
+.workspace-table .roster-load-link {display:block;width:max-content;max-width:100%;color:#175abc;line-height:1.65;font-size:12px;white-space:nowrap;margin-top:4px}
+.workspace-table .roster-load-link:hover {text-decoration:underline}

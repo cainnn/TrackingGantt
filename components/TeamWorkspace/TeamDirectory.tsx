@@ -4,6 +4,7 @@ import {postTeam,teamRequest,projectCandidates,type ProjectCandidate} from '@/li
 import {useAppSelector} from '@/store/hooks'
 import {RESOURCE_KINDS,costUnit,type VirtualResource,type ResourceKind} from '@/lib/teamWorkspace'
 
+import ResourceLoadLink from './ResourceLoadLink'
 import MemberCalendar from './MemberCalendar'
 import TeamMailSettings from './TeamMailSettings'
 import {AccessSelect,InviteLinks,grantOptions,memberMode,rightDescription,rightTitle,type DirectoryMember,type InviteLink} from './MemberControls'
@@ -89,7 +90,8 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
               m.super?'超级管理员':roles[m.role]}
               {project&&!m.owner&&!m.super&&<small>{rightDescription(mode)}</small>}
             </td>
-            <td><span className="member-state">已激活</span></td>
+            <td><span className="member-state">已激活</span>
+              <ResourceLoadLink kind="member" id={m.id} name={m.username}/></td>
             {!project&&manage&&<td className="member-availability"><MemberCalendar member={m} onChanged={()=>setRevision(n=>n+1)}/></td>}
             {project&&manage&&<td>{editable&&<button disabled={busy}
               onClick={()=>confirm('移除 '+m.username+' 的项目访问权限？')&&save({action:'removeFromProject',member:m.id})}>移出项目</button>}</td>}
@@ -113,7 +115,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
         </table>
       </>}
     </>:
-      <table className="workspace-table"><thead><tr><th>虚拟资源</th><th>类型</th><th>费率</th><th>工作日</th>{manage&&<th>操作</th>}</tr></thead><tbody>{data.resources.filter(r=>r.name.toLowerCase().includes(search.toLowerCase())).map(r=><tr key={r.id}><td>{r.name}</td><td>{RESOURCE_KINDS[r.kind]}</td><td>{r.rate} {costUnit[r.kind]}</td><td>{r.workdays?.map(day=>'日一二三四五六'[day]).join('、')}</td>{manage&&<td><button onClick={()=>{open('resource');setEditing(r)}}>编辑</button></td>}</tr>)}</tbody></table>}
+      <table className="workspace-table"><thead><tr><th>虚拟资源</th><th>类型</th><th>费率</th><th>工作日</th>{manage&&<th>操作</th>}</tr></thead><tbody>{data.resources.filter(r=>r.name.toLowerCase().includes(search.toLowerCase())).map(r=><tr key={r.id}><td>{r.name}{r.kind==='labor'&&<ResourceLoadLink kind="virtual" id={r.id} name={r.name}/>}</td><td>{RESOURCE_KINDS[r.kind]}</td><td>{r.rate} {costUnit[r.kind]}</td><td>{r.workdays?.map(day=>'日一二三四五六'[day]).join('、')}{r.kind==='labor'&&<small>{r.capacity} 小时/天</small>}</td>{manage&&<td><button onClick={()=>{open('resource');setEditing(r)}}>编辑</button></td>}</tr>)}</tbody></table>}
     </>}
   </section>
 }

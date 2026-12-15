@@ -1,8 +1,8 @@
 'use client'
-import {useMemo,useState} from 'react'
+import {useEffect,useMemo,useState} from 'react'
 import type {Task} from '@/types'
 import type {VirtualAllocation} from '@/lib/teamWorkspace'
-import {dayNumber,dayString,taskDays} from '@/lib/workloadDays'
+import {dayNumber,dayString} from '@/lib/workloadDays'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 import {exportWorkspaceTable} from '@/lib/client/exportWorkspaceTable'
 import {resourceWorkload,workloadPeriods,overCapacity,type LoadProject} from '@/lib/resourceWorkload'
@@ -14,7 +14,7 @@ import WorkspaceIcon from '../WorkspaceIcon'
 
 interface Props {
   projects:LoadProject[];tasks:Task[];allocations:VirtualAllocation[]
-  refresh?:()=>void;refreshing?:boolean
+  refresh?:()=>void;refreshing?:boolean;initialResource?:string|null
 }
 const monday=(day:number)=>day-((new Date(day*86400000).getUTCDay()+6)%7)
 const presetDays=[7,14,30,90]
@@ -22,13 +22,22 @@ const maxDate=dayNumber('9999-12-31')!,minDate=dayNumber('1000-01-01')!
 const clamp=(d:number)=>Math.max(minDate,Math.min(maxDate,d))
 const emptyRange=(day:number,length:number)=>({first:clamp(day),last:clamp(day+length-1),offset:0})
 
-export default function CrossProjectWorkload({projects,tasks,allocations,refresh,refreshing}:Props){
+export default function CrossProjectWorkload({projects,tasks,allocations,refresh,refreshing,initialResource}:Props){
   const today=dayNumber(getTodayYmd())!
   const [range,setRange]=useState(()=>emptyRange(monday(today),14))
   const [weekly,setWeekly]=useState(false)
   const [metric,setMetric]=useState<LoadMetric>('hours')
-  const [projectIds,setProjectIds]=useState<LoadSelection>(null),[keys,setKeys]=useState<LoadSelection>(null)
-  const [expanded,setExpanded]=useState<Set<string>>(new Set())
+  const [projectIds,setProjectIds]=useState<LoadSelection>(null)
+  const [keys,setKeys]=useState<LoadSelection>(()=>initialResource?[initialResource]:null)
+  const [expanded,setExpanded]=useState<Set<string>>(()=>new Set(initialResource?[initialResource]:[]))
+  useEffect(()=>{
+    if(!initialResource||keys?.length===1&&keys[0]===initialResource)return
+    const url=new URL(window.location.href)
+    if(url.searchParams.get('resource')===initialResource){
+      url.searchParams.delete('resource')
+      window.history.replaceState(window.history.state,'',url.href)
+    }
+  },[initialResource,keys])
   const [selected,select]=useState<LoadSelectionDetail|null>(null)
   const [query,setQuery]=useState(''),[over,setOver]=useState(false),[active,setActive]=useState(false)
   const [exporting,setExporting]=useState(false),[error,setError]=useState('')
@@ -57,16 +66,14 @@ export default function CrossProjectWorkload({projects,tasks,allocations,refresh
   const hasHours=results.some(r=>r.assigned)
   const nearest=useMemo(()=>{
     if(hasHours||over)return null
-    const scope=new Set(allowed.map(p=>p.id))
-    let nearest:number|null=null
-    for(const t of tasks)if(scope.has(t.project_id)&&!t.inactive&&!t.is_deleted){
-      const span=taskDays(t)
-      if(!span)continue
-      const candidate=span.start>start?span.start:span.end
-      if(nearest===null||Math.abs(start-candidate)<Math.abs(start-nearest))nearest=candidate
+    const term=query.trim().toLowerCase()
+    let next:number|null=null
+    for(const p of people)if(p.nearest!==undefined&&(keys===null||keys.includes(p.key))&&p.name.toLowerCase().includes(term)){
+      if(next===null||Math.abs(start-p.nearest)<Math.abs(start-next))next=p.nearest
     }
-    return nearest
-  },[allowed,tasks,start,hasHours,over])
+    return next
+  },[people,start,hasHours,over,keys,query])
+  const projectCount=keys||query||active||over?new Set(rows.flatMap(r=>r.projects.map(p=>p.id))).size:allowed.length
   const allOpen=rows.length>0&&rows.every(r=>expanded.has(r.key))
   const selectedPerson=selected&&rows.find(p=>p.key===selected.key)
   const reset=()=>{setQuery('');setProjectIds(null);setKeys(null);setActive(false);setOver(false)}
@@ -135,7 +142,7 @@ export default function CrossProjectWorkload({projects,tasks,allocations,refresh
     {totalDays>windowDays&&<p className="wl-hint">当前显示 {dayString(start)} 至 {dayString(start+days-1)}，使用日期两侧的箭头查看更多。导出范围与当前表格一致。</p>}
     <div className="wl-overview">
       <div aria-live="polite">
-        <b>{allowed.length}</b> 个项目<span/>
+        <b>{projectCount}</b> 个项目<span/>
         <b>{rows.filter(r=>r.kind!=='unassigned').length}</b> 项资源<span/>
         已分配 <b>{prettyHours(results.reduce((sum,r)=>sum+(r.person.kind==='unassigned'?0:r.hours),0))}</b> 小时<span/>
         <strong className={results.some(r=>r.conflicts)?'wl-conflict':''}>{results.filter(r=>r.conflicts).length} 项超载</strong>
@@ -145,11 +152,11 @@ export default function CrossProjectWorkload({projects,tasks,allocations,refresh
       </button>}
     </div>
     {!hasHours&&!over&&<div className="wl-hint">当前时段没有匹配的已排期任务。
-      {nearest!==null&&!keys&&!query&&<button className="wl-link" onClick={()=>setRange(emptyRange(nearest,Math.min(totalDays,windowDays)))}>定位到 {dayString(nearest)}</button>}
+      {nearest!==null&&nearest!==start&&<button className="wl-link" onClick={()=>setRange(emptyRange(nearest,Math.min(totalDays,windowDays)))}>定位到 {dayString(nearest)}</button>}
     </div>}
     {rows.length?<WorkloadMatrix key={start+'-'+weekly} rows={rows} periods={periods} start={start} weekly={weekly} metric={metric}
       select={select} expanded={expanded} toggle={key=>setExpanded(old=>{const next=new Set(old);if(next.has(key))next.delete(key);else next.add(key);return next})}/>:
-      <div className="wl-empty">{over?'所选范围内没有超载的人员或资源':'没有匹配的人员或资源'}
+      <div className="wl-empty">{over?'所选范围内没有超载的人员或资源':initialResource&&keys?.includes(initialResource)?'在可查看的项目中找不到这个成员或资源。':'没有匹配的人员或资源'}
         <button className="wl-link" onClick={reset}>清除筛选</button></div>}
     <div className="wl-legend">
       <span><i/>有分配</span><span><i/>已满负荷</span><span><i/>当天超载</span>

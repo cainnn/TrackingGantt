@@ -158,3 +158,10 @@ test('estimates inherit the working calendar only for identified members and res
   assert.equal(estimatedHours(x,settings,taskEfforts(x,assigned,[{name:'甲',hoursPerDay:4}],members)[0]),4)
   assert.equal(taskEfforts({...x,assignee:'甲'},undefined,[],members)[0].hoursPerDay,8)
 })
+test('navigation outside the displayed period follows explicit assignment days, including sparse manual plans',()=>{
+  const plan=project('A',{x:{people:[{...person(6),dailyHours:{'2027-01-12':6}}]}})
+  const [row]=make([plan],[{...x,end_date:'2027-01-19'}])
+  assert.equal(row.nearest,dayNumber('2027-01-12'))
+  assert.deepEqual(row.projects[0].tasks,[])
+  assert.equal(periodTotal(row.cells,week).hours,0)
+})

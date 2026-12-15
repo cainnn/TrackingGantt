@@ -30,6 +30,7 @@ export interface ProjectLoad {
 export type LoadKind='member'|'virtual'|'legacy'|'unassigned'
 export interface PersonLoad {
   key:string; name:string; kind:LoadKind; cells:LoadCell[]; projects:ProjectLoad[]
+  nearest?:number
 }
 export interface LoadInput {
   projects:LoadProject[]
@@ -166,7 +167,18 @@ export function resourceWorkload({projects,tasks,allocations=[],start,days,scope
     }
     function assign(b:ReturnType<typeof branch>,task:Task,hours:number|null,split?:DailyHours) {
       const allocation=assignedDays(task,b.person,hours,split,settings,start,days)
-      if(!allocation.byDay.length && taskDays(task))return
+      if(!allocation.byDay.length){
+        const span=taskDays(task)
+        if(span){
+          // Keep a navigation hint for the current identity even when the
+          // selected period has no work. Sparse splits may start months later.
+          const candidates=allocation.manual?Object.keys(split!).map(date=>dayNumber(date)!):[span.start]
+          for(const day of candidates){
+            if(b.row.nearest===undefined||Math.abs(day-start)<Math.abs(b.row.nearest-start))b.row.nearest=day
+          }
+          return
+        }
+      }
       b.group.tasks.push(allocation)
       allocation.byDay.forEach((value,i)=>{
         if(value===undefined)return

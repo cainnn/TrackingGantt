@@ -56,7 +56,8 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
       const {costs}=projectBudget(tasks,p.task_meta??{},p.project_settings,data.allocations.filter(a=>a.project_id===p.id))
       const cost=Object.values(costs).reduce((sum,cents)=>sum+cents,0)/100
       return <tr key={p.id}><td><Link href={'/projects/'+p.id}>{p.name}</Link></td><td>{progressBasis(p)}</td><td>{computeProjectProgressPercent(tasks,progressDate(p.status_date,isHourlyProject(p.time_granularity)),p.progress_mode,p.project_settings)}%</td><td>{tasks.length}</td><td>{+((data.time.find(t=>t.project_id===p.id)?.minutes??0)/60).toFixed(2)} 小时</td><td>{canSeeBudget(p.project_right)?cost.toFixed(2)+' 元':'—'}</td></tr>})}</tbody></table>}
-    {data&&view==='load'&&<CrossProjectWorkload projects={data.projects} tasks={data.tasks} allocations={data.allocations}
+    {data&&view==='load'&&<CrossProjectWorkload initialResource={new URLSearchParams(window.location.search).get('resource')}
+      projects={data.projects} tasks={data.tasks} allocations={data.allocations}
       refresh={()=>setRefresh(n=>n+1)} refreshing={refreshing}/>}
     {error&&view==='load'&&<button onClick={()=>setRefresh(n=>n+1)}>重新加载</button>}
   </section>

@@ -39,6 +39,7 @@ export default function WorkloadDetail({item,person,start,close}:{
           {hasCapacity&&overCapacity(cell)&&<span>+{prettyHours(cell.hours-cell.capacity)}h</span>}
         </div>
       )}</div>}
+      {person.kind==='legacy'&&<p className="wl-hint">此任务只记录了姓名。若要汇总到成员名下，请打开任务，在分配面板明确选择对应成员。</p>}
       {active&&<p className="wl-hint">以下只列出「{active.name}」的任务，上方为所选项目的合计。</p>}
       {groups.map(g=>{
         const value=subtotal(person,period,g)
