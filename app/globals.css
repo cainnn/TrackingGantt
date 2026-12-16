@@ -193,8 +193,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .workspace-filter-panel > .view-controls { justify-content:space-between; padding-top:12px; border-top:1px solid var(--workspace-border); }
 .workspace-filter-panel > .view-controls button { border-radius:7px; font-size:13px; }
 .workspace-filter-panel > .view-controls button:last-child { padding-inline:21px; color:white; background:var(--workspace-accent); border-color:transparent; }
-.workspace-filter-panel > :is(.critical-only-filter,.overdue-only-filter) { flex-direction: row; align-items: center; color: #263749; cursor: pointer; }
-:is(.critical-only-filter,.overdue-only-filter) input { width: 15px; height: 15px; accent-color: #1764c0; }
+.workspace-filter-panel > :is(.critical-only-filter,.overdue-only-filter,.mine-only-filter) { flex-direction: row; align-items: center; color: #263749; cursor: pointer; }
+:is(.critical-only-filter,.overdue-only-filter,.mine-only-filter) input { width: 15px; height: 15px; accent-color: #1764c0; }
 .filter-date { margin-bottom: 20px; font-size: 12px; }
 .filter-date > span { display: block; margin-bottom: 9px; }
 .timeline-zoom { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; color: #475569; font-size: 13px; padding: 0 6px; white-space: nowrap; }
