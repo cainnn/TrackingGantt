@@ -160,6 +160,7 @@ async function run(){
   await change(token,(await get()).revision,'restore',{},403)
   if(process.argv.includes('--benefits'))await benefitChecks({token,owner,guest,project,get,change,dir,advanced,business,enterprise})
   if(process.argv.includes('--browser'))await finalFlow({owner,token,get})
+  if(process.argv.includes('--browser')&&process.argv.includes('--benefits'))await keepDraft({token,owner,project,get,expire,change,enterprise})
   // Simulate a migrated license on this isolated fixture only.
   await db.query("UPDATE team_subscriptions SET legacy_eligible=true,legacy_limit=NULL WHERE team_id=$1",[team])
   await change(token,(await get()).revision,'restore')
@@ -492,6 +493,55 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
     assert.deepEqual(errors,[])
     assert.deepEqual(denied,[])
     console.log('Expired, restore, renewal, downgrade, statement and workspace boundaries passed')
+  }
+  async function keepDraft({token,owner,project,get,expire,change,enterprise}){
+    const path='/tasks/'+project
+    const old=(await api(token,path)).tasks
+    const editor=await open(owner.token,'/projects/'+project)
+    await click(editor,'.project-view-nav button','列表')
+    await editor.waitForSelector('[data-list-task] .list-task-name',{visible:true})
+    await editor.click('[data-list-task] .list-task-name')
+    const field='[aria-label="编辑任务"] input[aria-label="任务名称"]'
+    await editor.waitForSelector(field,{visible:true})
+    await editor.click(field,{clickCount:3})
+    await editor.keyboard.press('Backspace')
+    await editor.type(field,'待确认的工期调整')
+    await editor.waitForNetworkIdle({idleTime:350})
+    assert.deepEqual(denied,[])
+    await expire()
+    await editor.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await editor.waitForSelector('.sub-suspended[open]',{visible:true})
+    await editor.keyboard.press('Escape')
+    await editor.waitForSelector('.sub-suspended[open]',{visible:true})
+    // A focus refresh may also request the task revision. While paused every
+    // such request must be denied, but no unrelated route may fail.
+    assert.equal(await editor.evaluate(url=>fetch(url).then(r=>r.status),'/api'+path),402)
+    await editor.waitForNetworkIdle({idleTime:350})
+    assert.ok(denied.length>=1)
+    for(const failure of denied)assert.deepEqual(failure,[402,'/api'+path])
+    denied.length=0
+    await shot(editor,'draft')
+    assert.equal(await editor.$eval(field,el=>el.value),'待确认的工期调整')
+    assert.deepEqual((await db.query('SELECT name FROM tasks WHERE project_id=$1 ORDER BY name',[project])).rows.map(r=>r.name).sort(),old.map(t=>t.name).sort())
+    await change(owner.token,(await get()).revision,'apply',enterprise)
+    const review=await open(token,root)
+    await waitText(review,'.sub-pending','Enterprise')
+    await review.click('.sub-pending .sub-primary')
+    await dialog(review)
+    await confirm(review,'已批准')
+    await waitText(review,'.sub-current','Enterprise')
+    await close(review)
+    await editor.bringToFront()
+    await editor.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await editor.waitForSelector('.sub-suspended',{hidden:true})
+    await editor.waitForNetworkIdle({idleTime:500})
+    assert.equal(await editor.$eval(field,el=>el.value),'待确认的工期调整')
+    const restored=(await api(token,path)).tasks
+    assert.deepEqual(restored.map(t=>t.name).sort(),old.map(t=>t.name).sort())
+    await close(editor)
+    assert.deepEqual(errors,[])
+    assert.deepEqual(denied,[])
+    console.log('An open editor retained the unsaved task name across suspension, approval and reactivation')
   }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
   if(browser)await browser.close()
