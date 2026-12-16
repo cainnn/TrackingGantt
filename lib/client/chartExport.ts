@@ -435,7 +435,7 @@ function buildSinglePageSvg(cd: ChartData, height = A4H): { svg: string; width: 
 }
 
 // ── Render SVG to canvas ────────────────────────────────────────────────
-async function svgToCanvas(svgStr: string, svgW: number, svgH: number, dpi: number): Promise<HTMLCanvasElement> {
+async function svgToCanvas(svgStr: string, svgW: number, svgH: number, dpi: number, markTrial=false): Promise<HTMLCanvasElement> {
   const cw = Math.round(svgW * dpi)
   const ch = Math.round(svgH * dpi)
   const canvas = document.createElement('canvas')
@@ -452,6 +452,14 @@ async function svgToCanvas(svgStr: string, svgW: number, svgH: number, dpi: numb
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('SVG rendering failed')) }
     img.src = url
   })
+  if (markTrial) {
+    // The chart always reserves 28 pt below the last row. Keep the trial
+    // label in that margin, away from task names, dates and page numbers.
+    ctx.fillStyle = '#65768d'
+    ctx.font = `${10*dpi}px sans-serif`
+    ctx.textAlign = 'center'
+    ctx.fillText('跟踪甘特图 · 试用版', cw/2, ch-10*dpi)
+  }
   return canvas
 }
 
@@ -459,13 +467,13 @@ export async function exportToPng(
   tasks: Task[], dependencies: Dependency[], projectName: string,
   statusDate?: string | null, projectLines?: ProjectLine[],
   projectStartDate?: string | null, projectEndDate?: string | null,
-  summaryIds?: ReadonlySet<string>,
+  summaryIds?: ReadonlySet<string>, markTrial = false,
 ) {
   const chart = prepareChartData(tasks, dependencies, projectName, statusDate, projectLines, true, projectStartDate, projectEndDate, summaryIds)
   const height = MARGIN * 2 + TITLE_H + HDR_H + chart.rows.length * ROW_H
   if (height > 16384) throw new Error('当前任务过多，超出单张 PNG 的高度上限。请缩小导出范围，或使用分页 PDF。')
   const { svg, width } = buildSinglePageSvg(chart, height)
-  const canvas = await svgToCanvas(svg, width, height, Math.min(2, 16384 / height))
+  const canvas = await svgToCanvas(svg, width, height, Math.min(2, 16384 / height), markTrial)
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
     value => value ? resolve(value) : reject(new Error('浏览器未能生成 PNG')), 'image/png'))
   saveAs(blob, (projectName || '甘特图') + '.png')
@@ -511,7 +519,7 @@ export async function exportToPdf(
   tasks: Task[], dependencies: Dependency[], projectName: string,
   statusDate?: string | null, projectLines?: ProjectLine[],
   projectStartDate?: string | null, projectEndDate?: string | null,
-  summaryIds?: ReadonlySet<string>,
+  summaryIds?: ReadonlySet<string>, markTrial = false,
 ) {
   const cd = prepareChartData(tasks, dependencies, projectName, statusDate, projectLines, true, projectStartDate, projectEndDate, summaryIds)
   const dpi = 3
@@ -530,7 +538,7 @@ export async function exportToPdf(
     const fromIdx = p * rowsPerPage
     const toIdx = Math.min(fromIdx + rowsPerPage, totalRows)
     const svg = buildPageSvg(cd, fromIdx, toIdx, p + 1, totalPages)
-    const canvas = await svgToCanvas(svg, A4W, A4H, dpi)
+    const canvas = await svgToCanvas(svg, A4W, A4H, dpi, markTrial)
     const imgData = canvas.toDataURL('image/jpeg', 0.92)
     pdf.addImage(imgData, 'JPEG', 0, 0, A4W, A4H)
   }

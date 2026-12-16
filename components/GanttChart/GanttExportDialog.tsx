@@ -1,5 +1,6 @@
 'use client'
 
+import { useAppSelector } from '@/store/hooks'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { saveAs } from 'file-saver'
@@ -18,7 +19,7 @@ const formats = {
 }
 type Format = keyof typeof formats
 
-async function download(plan: ReturnType<typeof prepareGanttExport>, format: Format, signal: AbortSignal) {
+async function download(plan: ReturnType<typeof prepareGanttExport>, format: Format, signal: AbortSignal, markTrial: boolean) {
   if (format === 'xlsx') {
     const { exportToExcel } = await import('@/lib/client/excelExport')
     await exportToExcel(plan.tasks, plan.dependencies, plan.name, plan.date, plan.lines, {
@@ -38,7 +39,7 @@ async function download(plan: ReturnType<typeof prepareGanttExport>, format: For
     const { exportToPng, exportToPdf, exportToJpeg } = await import('@/lib/client/chartExport')
     const render = { png: exportToPng, pdf: exportToPdf, jpeg: exportToJpeg }[format]
     const marker = plan.mode === 'manual' && !plan.frozenProgress ? null : progressDate(plan.date, plan.hourly)
-    await render(plan.tasks, plan.dependencies, plan.name, marker, plan.lines, plan.start, plan.end, plan.summaryIds)
+    await render(plan.tasks, plan.dependencies, plan.name, marker, plan.lines, plan.start, plan.end, plan.summaryIds, markTrial)
   }
 }
 
@@ -52,6 +53,8 @@ export default function GanttExportDialog({ source, historical, dirty, allowProj
   const dialog = useRef<HTMLDialogElement>(null)
   const [scope, setScope] = useState<'all' | 'chart'>('all')
   const [format, setFormat] = useState<Format>('xlsx')
+  const trial=useAppSelector(state=>state.auth.user?.subscription?.plan==='trial')
+  const markTrial=trial && (format==='pdf'||format==='png')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const abort = useRef<AbortController | null>(null)
@@ -68,7 +71,7 @@ export default function GanttExportDialog({ source, historical, dirty, allowProj
     setBusy(true)
     setError('')
     try {
-      await download(prepareGanttExport(source, scope), format, controller.signal)
+      await download(prepareGanttExport(source, scope), format, controller.signal, markTrial)
       dialog.current?.close()
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '导出失败，请重试。')
@@ -97,6 +100,7 @@ export default function GanttExportDialog({ source, historical, dirty, allowProj
             .map(([key, label]) => <option value={key} key={key}>{label}</option>)}
         </select>
       </label>
+      {markTrial&&<p className="gantt-trial-note">试用期导出的 PDF 和 PNG 会在页脚标注「跟踪甘特图 · 试用版」。</p>}
     </fieldset>
     {error && <p role="alert">{error}</p>}
     <footer>
