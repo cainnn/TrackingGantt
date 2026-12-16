@@ -471,6 +471,101 @@ async function verifyBoard(f,m) {
  assert.deepEqual(mutations,[])
  console.log('PASS board ordering, folding, paths, stage protection, inline rename, locate, draft milestone, overdue and phone')
 }
+async function verifyCalendar(f) {
+ await open(f)
+ await view('日历')
+ const id=f.rows[7].id
+ const item='[data-calendar-task="'+id+'"]'
+ const label=()=>page.$eval(item,el=>el.getAttribute('aria-label'))
+ const cell=d=>'[aria-label="'+date(d)+' 当日任务"]'
+ const add=d=>'[aria-label="'+date(d)+' 添加任务"]'
+ const ctrl='[data-action=save-plan]'
+ const range='[aria-label=日历范围]'
+ const original=()=>page.waitForFunction((s,start,end)=>[...document.querySelectorAll(s)].some(b=>b.getAttribute('aria-label').includes(start+' → '+end)),{},item,date(11),date(16))
+ const clear=async()=>{await key('Control','z');await hidden(ctrl);await present('[data-state=synced]');await original()}
+ const pointer=async (part,from,to,cancel=false)=>{
+   await page.$eval(cell(from),el=>el.scrollIntoView({block:'center',inline:'center'}))
+   await frames()
+   const point=await page.evaluate((item,part,from,to)=>{
+     const src=document.querySelector(from),dst=document.querySelector(to)
+     const r=src.closest('.calendar-week-row').querySelector(item+part).getBoundingClientRect()
+     const a=src.getBoundingClientRect(),b=dst.getBoundingClientRect()
+     return [part?r.x+r.width/2:a.x+a.width/2,r.y+r.height/2,b.x+b.width/2,b.y+b.height/2]
+   },item,part,cell(from),cell(to))
+   await page.mouse.move(point[0],point[1]);await page.mouse.down()
+   await page.mouse.move(point[2],point[3],{steps:10});await frames()
+   await present('.calendar-drag-label')
+   if (cancel) await page.keyboard.press('Escape')
+   await page.mouse.up();await frames()
+   await hidden('.calendar-drag-label')
+   await hidden('[aria-label=编辑任务]')
+ }
+ await present(cell(11)+'.status-day')
+ await present(item)
+ await original()
+ await capture('calendar')
+ assert.equal(await page.$('.calendar-span[data-milestone]'),null)
+ await page.click('[aria-label=展开日历任务]')
+ await page.click('.calendar-milestones input')
+ await present('[data-calendar-task="'+f.rows[4].id+'"][data-milestone]')
+ await pointer('',11,12,true)
+ await original()
+ await hidden(ctrl);await present('[data-state=synced]')
+ await pointer('',11,12)
+ await present(ctrl+':enabled')
+ assert.ok((await label()).includes(date(12)+' → '+date(17)))
+ await clear()
+ await pointer(' [data-calendar-resize]',15,16)
+ await present(ctrl+':enabled')
+ assert.ok((await label()).includes(date(11)+' → '+date(17)))
+ await clear()
+ await page.focus(item)
+ await page.keyboard.press('ArrowRight')
+ await present(ctrl+':enabled')
+ assert.ok((await label()).includes(date(12)+' → '+date(17)))
+ await clear()
+ await page.click(item)
+ await present('[aria-label=编辑任务]')
+ await page.click('[aria-label=关闭任务详情]')
+ await hidden('[aria-label=编辑任务]')
+ await page.hover(cell(11))
+ await page.click(add(11))
+ await present('.calendar-agenda input[aria-label=新任务名称]')
+ await page.type('.calendar-agenda input[aria-label=新任务名称]','日历复核')
+ await page.keyboard.press('Enter')
+ await present(ctrl+':enabled')
+ await page.waitForFunction(()=>document.querySelector('.calendar-agenda')?.innerText.includes('日历复核'))
+ await capture('calendar-agenda')
+ await page.click('[aria-label=关闭当日安排]')
+ await clear()
+ await page.select(range,'week')
+ assert.equal(await page.$$eval('.calendar-week-row',nodes=>nodes.length),1)
+ await click('.calendar-tools button','今天')
+ await present(cell(14)+'.today-cell')
+ await click('.calendar-tools button','定位状态日期')
+ await present(cell(11)+'.status-day')
+ await page.select(range,'month')
+ await size(390,844)
+ for (const width of [320,390]) {
+   await size(width,844);await frames()
+   for (const selector of ['.calendar-panel','.calendar-scroll','.calendar-sheet']) {
+     assert.ok(await page.$eval(selector,n=>n.scrollWidth<=n.clientWidth+1),selector+' clips days at '+width)
+   }
+   assert.ok(await page.$$eval('.calendar-day-head',heads=>heads.length===42&&heads.every(h=>h.clientHeight<100)))
+ }
+ await capture('calendar-phone')
+ await page.click(cell(11))
+ await click('.calendar-agenda button','＋ 添加任务')
+ await present('.calendar-agenda input[aria-label=新任务名称]')
+ await page.click('[aria-label=关闭当日安排]')
+ await hidden('.calendar-agenda')
+ await size()
+ const remote=await api('/tasks/'+f.project.id)
+ assert.equal(remote.tasks.length,f.rows.length)
+ assert.equal(remote.tasks.find(t=>t.id===id).start_date.slice(0,10),date(11))
+ assert.deepEqual(mutations,[])
+ console.log('PASS calendar drag and resize across week boundaries, Escape, undo, date anchors, task creation and no plan writes')
+}
 async function run(){
  token=(await api('/auth/login','POST',{login:'admin',password:process.env.WORKSPACE_TEST_PASSWORD})).token
  const f=await fixture()
@@ -489,6 +584,7 @@ async function run(){
  const m=await verifyScheduleTools(f)
  await verifyFinder(f,m)
  await verifyBoard(f,m)
+ await verifyCalendar(f)
  console.log('Finished',output,errors,mutations)
  assert.deepEqual(errors,[])
 }

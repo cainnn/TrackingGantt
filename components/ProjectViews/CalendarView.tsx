@@ -89,7 +89,7 @@ export default function CalendarView({calendar,meta,tasks,statusDate,disabled,on
           {Array.from({length:7},(_,i)=>{
             const n=firstDay+i,dateText=dayString(n),more=bars.filter(b=>b.lane>=limit&&b.left<=i&&b.right>=i).length
             const marker=dateText===cutoff?'状态日期':dateText===today?'今天':''
-            return <div key={n} data-drop-day={edit.preview?.day===n || undefined} className="calendar-day"
+            return <div key={n} data-drop-day={edit.preview?.day===n || undefined} className="calendar-day-head"
               style={{gridColumn:i+1,gridRow:'1'}}>
               <button type="button" data-rest-day={rest(n) || undefined} title={dateText+(rest(n)?' · 项目休息日':'')}
                 className={'calendar-cell'+(dateText===cutoff?' status-day':dateText===today?' today-cell':'')+
