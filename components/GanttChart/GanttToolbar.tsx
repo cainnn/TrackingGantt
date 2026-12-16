@@ -1,4 +1,5 @@
 'use client'
+import { isContributor } from '@/lib/projectRights'
 import { useBenefit } from '@/lib/client/useBenefit'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
@@ -1461,7 +1462,9 @@ export default function GanttToolbar({
 
           {readOnly && (
             <span className="text-[11px] text-orange-600 bg-orange-50 border border-orange-200 rounded px-2 py-1 font-medium whitespace-nowrap">
-              {currentProject?.project_right&&user?.role!=='view'?'排期只读':'只读模式'}
+              {!viewSnapshot && user?.role!=='view' && isContributor(currentProject?.project_right)
+                ? progressMode==='auto'?'本人任务可校正工期':'本人任务可报进度'
+                : currentProject?.project_right&&user?.role!=='view'?'排期只读':'只读模式'}
             </span>
           )}
 

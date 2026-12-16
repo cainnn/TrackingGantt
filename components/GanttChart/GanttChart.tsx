@@ -237,6 +237,7 @@ interface ConnectState {
 
 // ─── Props ─────────────────────────────────────────────────────────────────
 interface Props {
+  onCollaborate?:(id:string)=>void
   onTaskColor?:(taskId:string,color:string|null)=>void
   assignmentMeta?:Record<string,TaskMeta>
   onAllocate?:(target:AllocationTarget)=>void
@@ -272,7 +273,7 @@ interface Props {
 }
 
 export default function GanttChart({
-  projectId, assignmentMeta,onTaskColor, onAllocate,
+  projectId, assignmentMeta,onTaskColor,onCollaborate, onAllocate,
   isMinute = false,
   statusDate,
   colW: colWProp,
@@ -2927,7 +2928,8 @@ export default function GanttChart({
       if (!task || !gridRowIds.includes(task.id)) return
       if (e.shiftKey && e.key === 'Enter') {
         e.preventDefault(); e.stopPropagation()
-        if (readOnly || viewSnapshot) setDetailTask(task)
+        if (onCollaborate && !summarySet.has(task.id)) onCollaborate(task.id)
+        else if (readOnly || viewSnapshot) setDetailTask(task)
         else if (!draftBusy && !e.repeat) handleCtxEdit(task.id)
         return
       }
@@ -3406,8 +3408,11 @@ export default function GanttChart({
                        data-task-cell={t.id}
                        data-col="name" onClick={pickCell('name')}
                        onMouseDown={e => { if (!isEditing) onRowDragStart(e, t.id) }}
-                       title={readOnly ? undefined : sortCol && sortDir ? '请先取消列排序，再拖动任务' : '按住任务名称上下拖动；双击编辑名称'}
-                       onDoubleClick={() => { if (!readOnly) { setEditId(t.id); setEditName(t.name) } }}>
+                       title={readOnly ? onCollaborate&&!row.hasChildren?'双击打开任务协作':undefined : sortCol && sortDir ? '请先取消列排序，再拖动任务' : '按住任务名称上下拖动；双击编辑名称'}
+                       onDoubleClick={() => {
+                         if (onCollaborate && !row.hasChildren) onCollaborate(t.id)
+                         else if (!readOnly) { setEditId(t.id); setEditName(t.name) }
+                       }}>
                     {row.hasChildren
                       ? <button type="button" data-task-toggle={t.id} aria-expanded={row.expanded}
                                 aria-label={`${row.expanded ? '收起' : '展开'}「${t.name}」的子任务`}
@@ -3528,6 +3533,7 @@ export default function GanttChart({
                        data-col="duration" onClick={pickCell('duration')}
                        onDoubleClick={e => {
                          e.stopPropagation()
+                         if (onCollaborate && !row.hasChildren) return onCollaborate(t.id)
                          if (readOnly || row.hasChildren || t.is_milestone) return
                          setCellEdit({ taskId: t.id, field: 'duration', value: durationText(t) })
                        }}>
@@ -4474,7 +4480,7 @@ export default function GanttChart({
                    onMouseLeave={()=>setHoveredBar(null)}
                    data-task-bar={t.id} data-overdue={highlightedOverdue?.has(t.id) || undefined}
                    data-critical={isCritical || undefined}
-                   onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
+                   onDoubleClick={e => { e.stopPropagation(); if (onCollaborate&&!row.hasChildren) onCollaborate(t.id); else if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
                    onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e => onBarMouseDown(e, t)}>
@@ -4501,7 +4507,7 @@ export default function GanttChart({
                    onMouseLeave={() => setHoveredBar(null)}
                    data-task-bar={t.id} data-overdue={highlightedOverdue?.has(t.id) || undefined}
                    data-critical-summary={onPath || undefined}
-                   onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
+                   onDoubleClick={e => { e.stopPropagation(); if (onCollaborate&&!row.hasChildren) onCollaborate(t.id); else if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
                    onContextMenu={e=>openTaskMenu(e,t.id)}
                    onMouseDown={e=>{ if(e.button!==0)return; onBarMouseDown(e,t) }}
@@ -4537,7 +4543,7 @@ export default function GanttChart({
                  onMouseLeave={()=>setHoveredBar(null)}
                  data-task-bar={t.id} data-overdue={highlightedOverdue?.has(t.id) || undefined}
                  data-critical={isCritical || undefined}
-                 onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
+                 onDoubleClick={e => { e.stopPropagation(); if (onCollaborate&&!row.hasChildren) onCollaborate(t.id); else if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
                  onContextMenu={e=>openTaskMenu(e,t.id)}
                  onMouseMove={(e) => {
@@ -4699,6 +4705,9 @@ export default function GanttChart({
           if(readOnly){close();setDetailTask(task)}else handleCtxEdit(tid)
         }}
         const groups:TaskCommand[][]=[[settings]]
+        if (onCollaborate && !summarySet.has(tid)) groups[0].unshift({
+          label:'任务协作',icon:'settings',run:()=>{close();onCollaborate(tid)},
+        })
         if(!readOnly&&!viewSnapshot){
           const summary=summarySet.has(tid)
           const links=deps.filter(d=>d.from_task_id===tid||d.to_task_id===tid)

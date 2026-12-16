@@ -41,3 +41,6 @@
   .assigned-duration :is(header,footer) { padding:10px 14px }
   .assigned-duration input { font-size:16px }
 }
+
+.task-participation .assignment-dates { display:flex; gap:4px 16px; flex-wrap:wrap; font-size:13px; color:#52657a; font-variant-numeric:tabular-nums }
+.view-readonly-detail .open-assignment { background:#1565bd; border-color:#1565bd; color:white; padding:6px 12px; border-radius:5px }

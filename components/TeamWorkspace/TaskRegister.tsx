@@ -29,7 +29,8 @@ export default function TaskRegister({projects,tasks,meta,personal=false,refresh
   const items=useMemo(()=>assignmentRows(tasks,projects,meta,user?.id??'',!!user&&user.role!=='view',now),
     [tasks,projects,meta,user,now])
   // A status cutoff can complete an assignment before its assignee first opens it.
-  const [state,setState]=useState(personal&&!items.some(row=>row.p.progress_mode==='auto')?'incomplete':'all')
+  const [selectedState,setState]=useState('')
+  const state=selectedState||(personal&&!items.some(row=>row.p.progress_mode==='auto')?'incomplete':'all')
   const [search,setSearch]=useState(''),[milestones,setMilestones]=useState(false),[overdue,setOverdue]=useState(false)
   const [group,setGroup]=useState<GroupBy>('project'),[sort,setSort]=useState<SortBy>('start')
   const [reverse,setReverse]=useState(false),[page,setPage]=useState(0)

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type {Task} from '../types'
+import {emptyFilters,matchesWorkspaceFilters,normalizeWorkspaceFilters,workspaceFilterCount} from '../lib/workspaceFilters'
 import { assignmentRows, arrangeAssignments, type RegisterProject } from '../lib/assignmentRegister'
 
 const project:RegisterProject={id:'A',name:'交付',progress_mode:'auto',status_date:'2026-12-12',project_right:'limited'}
@@ -43,4 +44,16 @@ test('the register preserves project identity, sorts dotted paths numerically an
   assert.equal(ordered[2].end,'2026-12-11 00:00')
   assert.equal(ordered[2].duration,'48 小时')
   assert.equal(arrangeAssignments(rows,'flat','name',false)[0].groupCount,3)
+})
+
+test('the personal filter follows account identity after a rename and across saved layouts',()=>{
+  const filters={...emptyFilters(),onlyMine:true}
+  assert.deepEqual(normalizeWorkspaceFilters(filters),filters)
+  assert.equal(normalizeWorkspaceFilters({...filters,onlyMine:'yes'}),null)
+  assert.equal(workspaceFilterCount(filters),1)
+  const matches=(who?:string)=>matchesWorkspaceFilters(task,filters,{one:{people,virtualNames:['甲']}},null,'auto',undefined,null,undefined,who)
+  assert.ok(matches('me'))
+  assert.equal(matches('甲'),false)
+  assert.equal(matches('other'),false)
+  assert.equal(matches(),false)
 })

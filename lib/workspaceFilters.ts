@@ -1,5 +1,6 @@
 import type { ProgressMode, Task } from '../types'
 import { assignedNames, boardStage, finishedStage, workspaceProgress, type TaskMeta } from './projectWorkspace'
+import { explicitlyAssigned } from './projectRights'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
 import type { ProjectSettings } from './projectSettings'
 export interface WorkspaceFilters {
@@ -7,14 +8,16 @@ export interface WorkspaceFilters {
   stage: string
   type: 'all' | 'task' | 'milestone'
   progress: 'all' | 'notstarted' | 'started' | 'completed'
+  onlyMine?: boolean
   criticalOnly?: boolean
   overdueOnly?: boolean
 }
 export const emptyFilters = (): WorkspaceFilters => ({ assignee: '', stage: '', type: 'all', progress: 'all' })
 export function workspaceFilterCount(value: WorkspaceFilters) {
-  return [value.assignee, value.stage, value.type !== 'all', value.progress !== 'all', value.criticalOnly, value.overdueOnly].filter(Boolean).length
+  return [value.assignee, value.stage, value.type !== 'all', value.progress !== 'all', value.onlyMine, value.criticalOnly, value.overdueOnly].filter(Boolean).length
 }
-export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', criticalTasks?: ReadonlySet<string>, settings?: ProjectSettings | null, overdueTasks?: ReadonlySet<string>): boolean {
+export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', criticalTasks?: ReadonlySet<string>, settings?: ProjectSettings | null, overdueTasks?: ReadonlySet<string>, userId?:string): boolean {
+  if (filters.onlyMine && (!userId || !explicitlyAssigned(meta[task.id],userId))) return false
   if (task.is_deleted || (filters.overdueOnly && !overdueTasks?.has(task.id))) return false
   if (filters.criticalOnly && !criticalTasks?.has(task.id)) return false
   if (filters.assignee) {
@@ -35,9 +38,10 @@ export function normalizeWorkspaceFilters(value: unknown): WorkspaceFilters | nu
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as WorkspaceFilters
   if (typeof v.assignee !== 'string' || v.assignee.length > 100 || !['', 'open', 'in_progress', 'done', 'closed'].includes(v.stage) || !['all','task','milestone'].includes(v.type) || !['all','notstarted','started','completed'].includes(v.progress)) return null
+  if (v.onlyMine !== undefined && typeof v.onlyMine !== 'boolean') return null
   if (v.criticalOnly !== undefined && typeof v.criticalOnly !== 'boolean') return null
   if (v.overdueOnly !== undefined && typeof v.overdueOnly !== 'boolean') return null
-  return { assignee:v.assignee, stage:v.stage, type:v.type, progress:v.progress, ...(v.criticalOnly ? { criticalOnly: true } : {}), ...(v.overdueOnly ? { overdueOnly: true } : {}) }
+  return { assignee:v.assignee, stage:v.stage, type:v.type, progress:v.progress, ...(v.onlyMine ? { onlyMine:true } : {}), ...(v.criticalOnly ? { criticalOnly: true } : {}), ...(v.overdueOnly ? { overdueOnly: true } : {}) }
 }
 
 // The reference is midnight on the chosen day, or the exact minute in hourly

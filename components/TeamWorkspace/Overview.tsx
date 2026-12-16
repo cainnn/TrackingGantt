@@ -20,8 +20,10 @@ interface OverviewData {
 export default function Overview({view,projects}:{view:'mine'|'load'|'reports';projects:Project[]}) {
   const [filter,setFilter]=useState(''),[scope,setScope]=useState('mine')
   const [data,setData]=useState<OverviewData|null>(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0)
+  const [showNotices,setShowNotices]=useState(false)
   const [refreshing,setRefreshing]=useState(false)
   useEffect(()=>{
+    setShowNotices(false)
     if(view!=='load')setData(null)
   },[view,filter,scope])
   useEffect(()=>{
@@ -59,8 +61,10 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
     {error&&<p role="alert">{error}</p>}{!error&&!data&&<p>正在读取…</p>}
     {view==='mine'&&!!data?.notices?.length&&<section className="assignment-updates" aria-label="新任务分配">
       <header><strong>新分配给我的任务 · {data.notices.length}</strong>
+        {data.notices.length>1&&<button type="button" aria-expanded={showNotices} onClick={()=>setShowNotices(v=>!v)}>
+          {showNotices?'收起通知':'展开全部通知'}</button>}
         <button onClick={()=>void markRead(data.notices!.map(n=>n.task_id))}>本页标为已读</button></header>
-      <div>{data.notices.map(n=><div key={n.task_id}>
+      <div>{(showNotices?data.notices:data.notices.slice(0,1)).map(n=><div key={n.task_id}>
         <Link href={'/projects/'+n.project_id+'?task='+n.task_id}>{n.name} <small>{n.project_name}</small></Link>
         <button aria-label={'标记已读 '+n.name} onClick={()=>void markRead([n.task_id])}>已读</button>
       </div>)}</div>
