@@ -1,0 +1,82 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import type { Task, Dependency } from '../types'
+import { canAdjustAssignedDuration, type ProjectRight } from '../lib/projectRights'
+import { durationBasis, reviewAssignedDuration } from '../lib/assignedDuration'
+import { projectSettings } from '../lib/projectSettings'
+import type { SaveBaseline } from '../lib/clientSave'
+
+const task = {id:'mine',name:'设备到货',start_date:'2026-12-10T00:00:00',end_date:'2026-12-12T00:00:00',
+  duration:2880,is_milestone:false,percent_done:15,auto_schedule:true,parent_id:null} as Task
+const plan:SaveBaseline = {tasks:[task],dependencies:[],statusDate:'2026-12-12',progressMode:'auto'}
+const review = (tasks:Task[],value:unknown,extra:Partial<SaveBaseline>={}) =>
+  reviewAssignedDuration({...plan,tasks,...extra},task.id,false,value)
+const dep = {id:'link',from_task_id:task.id,to_task_id:'next',type:2,lag:0} as Dependency
+const weekdays = {...projectSettings(),calendar:{...projectSettings().calendar,weekdays:[1,2,3,4,5],startHour:9,endHour:18,breakStart:12,breakEnd:13}}
+
+test('a named assignment and a writing project role are both necessary for duration reporting',()=>{
+  for (const r of ['admin','editor','advanced','limited','commenter'] as ProjectRight[]) {
+    assert.equal(canAdjustAssignedDuration({project_right:r},false),false)
+    assert.equal(canAdjustAssignedDuration({project_right:r},true),r!=='commenter')
+  }
+  assert.equal(canAdjustAssignedDuration({project_access:'view'},true),false)
+  assert.equal(canAdjustAssignedDuration({project_access:'edit'},false),false)
+  assert.equal(canAdjustAssignedDuration({project_access:'edit'},true),true)
+})
+
+test('a completed assignment may be extended across the unchanged cutoff, keeping manual reports intact',()=>{
+  const {updates,review:r}=review([task],'4')
+  assert.deepEqual(r,{start:task.start_date,end:'2026-12-14T00:00:00',value:'4',percent:50,waiting:false,pastDeadline:false})
+  assert.equal(updates[0].duration,4*1440)
+  assert.equal(updates[0].percent_done,15)
+  assert.equal(review(updates,'2').review.percent,100)
+  assert.equal(task.duration,2880)
+  assert.notEqual(durationBasis(task,null,false,plan.statusDate),durationBasis(task,null,false,'2026-12-13'))
+})
+
+test('working days and hours preserve exclusive ends, weekends, breaks and hourly progress',()=>{
+  const span=review([task],'3',{projectSettings:weekdays})
+  assert.equal(span.updates[0].duration,5*1440)
+  assert.equal(span.review.end,'2026-12-15T00:00:00')
+  assert.equal(span.review.value,'3')
+  const hours=reviewAssignedDuration({...plan,projectSettings:{...weekdays,durationStep:'hour'},
+    statusDate:'2026-12-10T12:00:00',tasks:[{...task,start_date:'2026-12-10T10:00:00'}]},task.id,true,'4')
+  assert.equal(hours.review.end,'2026-12-10T15:00:00')
+  assert.equal(hours.review.percent,50)
+  assert.equal(hours.review.value,'4')
+  assert.equal(hours.updates[0].duration,300)
+})
+
+test('only the assignment and derived ancestors change, leaving unrelated stale dates alone',()=>{
+  const child={...task,parent_id:'group'}
+  const parent={...task,id:'group',parent_id:'root'}
+  const root={...task,id:'root'}
+  const other={...task,id:'sibling',parent_id:'group',start_date:'2026-12-09T00:00:00'}
+  const change=review([child,parent,root,other,{...task,id:'not-related'}],'5')
+  assert.deepEqual(change.updates.map(t=>t.id),['mine','group','root'])
+  assert.equal(change.updates[2].start_date,other.start_date)
+  assert.equal(change.updates[2].duration,6*1440)
+  assert.equal(change.updates[2].end_date,change.review.end)
+})
+
+test('an active FF link holds finish, hidden FS links cannot be overwritten or identified in errors',()=>{
+  const other={...task,id:'next',name:'HIDDEN',start_date:task.end_date,end_date:'2026-12-14T00:00:00'}
+  assert.throws(()=>review([task,other],'5',{dependencies:[dep]}),err=>err instanceof Error&&err.message.includes('依赖')&&!err.message.includes('HIDDEN'))
+  const linked=review([task,{...other,end_date:task.end_date}],'3',{dependencies:[{...dep,from_task_id:'next',to_task_id:'mine',type:3}]})
+  assert.equal(linked.review.end,task.end_date)
+  assert.equal(linked.review.start,'2026-12-09T00:00:00')
+  const blocked=review([task,other],'3',{dependencies:[{...dep,from_task_id:'next',to_task_id:'mine'}]})
+  assert.equal(blocked.review.waiting,true)
+  assert.equal(blocked.review.percent,0)
+  assert.ok(!JSON.stringify(blocked.review).includes('HIDDEN'))
+})
+
+test('manual mode, summaries, disabled tasks, bad amounts and hard date constraints do not change the plan',()=>{
+  for (const v of [0,3,null,'','0','-1','1.5','NaN','1e2',' 3','9999999999','2']) assert.throws(()=>review([task],v))
+  assert.throws(()=>review([task],'3',{progressMode:'manual'}),/状态日期/)
+  for (const change of [{is_milestone:true},{inactive:true},{is_deleted:true},{start_date:null},{end_date:null}])
+    assert.throws(()=>review([{...task,...change}],'3'))
+  assert.throws(()=>review([task,{...task,parent_id:task.id,id:'child'}],'3'))
+  assert.throws(()=>review([{...task,constraint_type:'finishnolaterthan',constraint_date:task.end_date}],'4'),/日期限制/)
+  assert.equal(review([{...task,deadline:task.end_date}],'4').review.pastDeadline,true)
+})
