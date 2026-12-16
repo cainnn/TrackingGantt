@@ -34,6 +34,7 @@ import TaskContextMenu,{type TaskCommand} from './TaskContextMenu'
 import TaskCustomFieldsPanel from './TaskCustomFieldsPanel'
 import {taskCustomFields} from '@/lib/taskCustomFields'
 import TaskColumnMenu from './TaskColumnMenu'
+import WorkspaceIcon from '../WorkspaceIcon'
 import DateCellEditor from './DateCellEditor'
 import { formatDateDisplay, parseDateInput } from '@/lib/clientDateInput'
 import DependencyTaskPicker from './DependencyTaskPicker'
@@ -2896,7 +2897,7 @@ export default function GanttChart({
   }
   const handleGridKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('[data-group-add],.task-outline-number')) return
-    if (!selectedCell || e.nativeEvent.isComposing) return
+    if (!selectedCell || e.nativeEvent.isComposing || e.keyCode === 229 || (e.target as HTMLElement).closest('button')) return
     const editing = !!(editId || cellEdit || activeEditor)
     if (drag || connect || statusDateDrag || depDrag || rowDrag) return
     if (!editing && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
@@ -3227,7 +3228,7 @@ export default function GanttChart({
               <div className="absolute left-1/2 top-1/4 -translate-x-1/2 w-[2px] h-1/2 rounded bg-transparent group-hover/resize:bg-blue-400 transition-colors" />
             </div>
           </div>
-          {renderColHeader('assigned','分配',visibleColWidths.assigned)}
+          {renderColHeader('assigned','已分配',visibleColWidths.assigned)}
           {renderColHeader('status', '状态', colStatusW)}
           {renderColHeader('duration', '持续时间', colDurW)}
           {renderColHeader('start', '开始', colStartW)}
@@ -3243,7 +3244,10 @@ export default function GanttChart({
           {renderColHeader('inactive', '无效', colInactiveW)}
           {(['slack', 'freeSlack', 'baselineStart', 'baselineFinish', 'baselineDuration'] as const).map(key => <React.Fragment key={key}>{renderColHeader(key, OPTIONAL_COL_META.find(c => c.key === key)!.label, visibleColWidths[key])}</React.Fragment>)}
             {onVisibleColsChange && <TaskColumnMenu columns={OPTIONAL_COL_META} selected={visibleCols} onChange={onVisibleColsChange}
-              shortcut={{ label: '总时差和自由时差', keys: ['slack', 'freeSlack'] }} />}
+              shortcuts={[
+                { label: '总时差和自由时差', keys: ['slack', 'freeSlack'] },
+                { label: '已分配和状态', keys: ['assigned', 'status'], icon: 'people' },
+              ]} />}
         </div>
 
         {/* Rows */}
@@ -3311,7 +3315,7 @@ export default function GanttChart({
                     leftRef.current?.focus({ preventScroll: true })
                   }}
                   onClick={e => {
-                    if (rowDrag?.dragging) return
+                    if (rowDrag?.dragging || e.detail > 1) return
                     if (isEditing || cellEdit?.taskId === t.id) return
                     // Center right panel on clicked task
                     if (!e.ctrlKey && !e.metaKey && t.start_date && t.end_date && rightRef.current) {
@@ -3378,16 +3382,20 @@ export default function GanttChart({
                         : <span className="task-leaf-spacer w-5 mr-1 flex-none" aria-hidden="true" />
                     }
                     {isEditing
-                      ? <input ref={nameInputRef}
-                               className="flex-1 border border-blue-300 rounded px-1 text-[12px] outline-none min-w-0 focus:border-blue-400"
-                               value={editName}
-                               onChange={e => setEditName(e.target.value)}
-                               onBlur={commitName}
-                               onKeyDown={e => {
-                                 if (e.key === 'Enter') commitName()
-                                 if (e.key === 'Escape') { nameCommittedRef.current = true; setEditId(null) }
-                               }}
-                               onClick={e => e.stopPropagation()} />
+                      ? <span className="task-name-editor" onDoubleClick={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+                          <input ref={nameInputRef} aria-label="编辑任务名称" maxLength={255} value={editName}
+                            onChange={e => setEditName(e.target.value)} onBlur={commitName}
+                            onKeyDown={e => {
+                              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                              if (e.key === 'Enter') void commitName()
+                              if (e.key === 'Escape') { nameCommittedRef.current = true; setEditId(null) }
+                            }} />
+                          <button type="button" title="确认名称" aria-label="确认名称" disabled={!editName.trim()}
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={() => { void commitName(); leftRef.current?.focus({ preventScroll: true }) }}>
+                            <WorkspaceIcon name="check" size={15}/>
+                          </button>
+                        </span>
                       : <span title={t.name} className={`truncate text-[13px] flex-1 min-w-0 ${row.hasChildren
                           ? 'font-bold text-gray-800' : 'text-gray-700'}`}>
                           {t.name}
@@ -3395,6 +3403,11 @@ export default function GanttChart({
                     }
 
                     {!readOnly && !isEditing && <span className="task-row-shortcuts">
+                      <button type="button" title="任务设置 (Shift + Enter)" aria-label={`编辑「${t.name}」的任务设置`}
+                        onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}
+                        onClick={e=>{e.stopPropagation();handleCtxEdit(t.id)}}>
+                        <WorkspaceIcon name="settings" size={15}/>
+                      </button>
                       <button type="button" title="复制任务到下方" aria-label={`复制「${t.name}」到下方`} onMouseDown={e=>e.stopPropagation()}
                         onDoubleClick={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();handleCtxCopyTo(t.id,'after',true)}}>
                         <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="11" height="11" rx="2"/><path d="M3 13V3h10"/></svg>
@@ -3455,7 +3468,7 @@ export default function GanttChart({
                              }
                            }}
                            title={tooltip}>
-                        <span className="inline-flex items-center gap-1 text-[11px] truncate"
+                        <span className="inline-flex items-center gap-1 truncate task-state" data-state={st}
                               style={{ color: meta.color }}>
                           <span className="inline-block rounded-full" style={{ width: 8, height: 8, background: meta.color }} />
                           {labelText}{deltaText}

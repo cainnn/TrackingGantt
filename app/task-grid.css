@@ -66,3 +66,29 @@
   .list-quick-add input { height:32px; font-size:14px; }
   .project-task-list .task-list-toolbar .list-export svg { display:none; }
 }
+
+.gantt-task-grid .gantt-grid-head { background:#f9f9f9; color:#505050; border-color:#ddd; }
+.gantt-task-grid .gantt-grid-head :is(.border-r,.task-column-add) { border-color:#e5e5e5; }
+.gantt-schedule[data-skin=grid] [data-task-row],
+.gantt-schedule[data-skin=grid] [data-task-row] > .border-r { border-color:#e6e6e6; }
+.gantt-schedule[data-skin=grid] [data-group-row]:not([data-trace-task],[aria-selected=true],:hover) { background:white; }
+.gantt-schedule [data-task-row][aria-selected=true]:not([data-trace-task]) { background:#e9f6fd; }
+.gantt-task-grid .task-branch-toggle { height:12px; width:12px; margin:0 8px 0 4px; border-radius:2px; color:#343434; border-color:#636363; font-size:12px; }
+.gantt-task-grid [data-col=name] > span[title] { color:#202020; }
+.task-name-editor {
+  flex:1; display:flex; align-items:center; min-width:0; height:min(24px,94%); gap:3px;
+  padding:1px 2px 1px 4px; margin-right:5px; border:1px solid #4d9ff7; border-radius:4px; background:white;
+}
+.task-name-editor input { flex:1; width:0; min-width:0; padding:0; font-size:13px; outline:none; color:#171717; }
+.task-name-editor button { display:grid; place-items:center; width:18px; height:100%; border-radius:2px; color:white; background:#1263bd; }
+.task-name-editor button:hover { background:#094c96; }
+.task-name-editor button:disabled { opacity:.45; }
+.gantt-task-grid .task-state { font-size:12px; font-weight:400; gap:6px; }
+.task-state > span:first-child { flex:none; }
+.gantt-task-grid .task-state:is([data-state=completed],[data-state=started],[data-state=notstarted]) { color:#252525 !important; }
+.task-state[data-state=completed] > span:first-child { background:#4bbfd4 !important; }
+.task-state[data-state=started] > span:first-child { background:#ff9915 !important; }
+.task-state[data-state=notstarted] > span:first-child { background:#989898 !important; }
+@media (hover:hover) and (pointer:fine) and (min-width:900px) {
+  [data-task-row]:not(:hover,:focus-within) .task-row-menu-trigger:not([aria-expanded=true]) { opacity:0; }
+}
