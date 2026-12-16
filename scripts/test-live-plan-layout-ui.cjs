@@ -24,6 +24,8 @@ async function open(project) {
   await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
   await fill('input[type=text]', process.env.SAVE_TEST_ROOT || 'admin'); await fill('input[type=password]', process.env.SAVE_TEST_PASSWORD || 'admin123'); await button('登录');
+  await page.waitForSelector('button[title="所有项目"]',{visible:true});
+  await page.click('button[title="所有项目"]');
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
   // Project preferences arrive separately and restore scroll over two frames.
   await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
@@ -34,7 +36,12 @@ const readPlan = async id => canonical(await api(`/tasks/${id}`));
 const txt = selector => page.$eval(selector, el => el.textContent.trim());
 async function taskModal(id) { await click(cell(id)); await button('编辑任务'); await page.waitForSelector(modal); }
 async function modalButton(label) { await page.$eval(modal, (el,label) => [...el.querySelectorAll('button')].find(b=>b.textContent.trim()===label).click(),label); await frame(); }
-async function save() { await button('保存'); await page.waitForFunction(()=>{const b=document.querySelector('[data-action=save-plan]');return b?.disabled && b.textContent.trim()==='保存';}); }
+async function save() {
+  await button('保存');
+  await page.waitForSelector('[role=dialog][aria-label="变更审核"]',{visible:true});
+  await button('确认并保存');
+  await page.waitForSelector('[role=dialog][aria-label="变更审核"]',{hidden:true});
+  await page.waitForFunction(()=>{const b=document.querySelector('[data-action=save-plan]');return b?.disabled && b.textContent.trim()==='保存';}); }
 const review='[role="dialog"][aria-label="核对后台变更"]';
 async function editName(id,name){await taskModal(id);await fill(`${modal} input`,name);await modalButton('保存');await page.waitForSelector(modal,{hidden:true});}
 async function refresh() {
@@ -79,15 +86,31 @@ async function main() {
   // Dirty drafts stay visible; review uses the existing merge-and-save flow.
   await editName(b,'我的 B');page=writer;await open(project);await editName(a,'后台新 A');await save();page=viewer;await page.bringToFront();const beforeReview=await readPlan(project.id);await refresh();
   assert.match(await txt(cell(b)),/我的 B/);assert.match(await txt(cell(a)),/编辑期间的后台 A/);assert.ok(await page.$('[data-remote-plan-notice]'));
-  assert.deepEqual(await readPlan(project.id),beforeReview);await button('保存');await page.waitForSelector(review);assert.deepEqual(await readPlan(project.id),beforeReview,'second editor cannot write before merge confirmation');await button('返回草稿');await button('核对后台更新');await page.waitForSelector(review);assert.match(await txt(review),/0 项冲突/);
-  await button('应用并继续保存');await page.waitForSelector(review,{hidden:true});await page.waitForFunction(()=>document.querySelector('[data-action=save-plan]')?.disabled&&!document.querySelector('[data-action=save-plan]')?.textContent.includes('保存中'));
+  assert.deepEqual(await readPlan(project.id),beforeReview);
+  await button('保存');
+  const changes='[role=dialog][aria-label="变更审核"]';
+  await page.waitForSelector(changes,{visible:true});
+  assert.deepEqual(await readPlan(project.id),beforeReview,'change preview cannot write');
+  await button('确认并保存');
+  await page.waitForSelector(review,{visible:true});assert.deepEqual(await readPlan(project.id),beforeReview,'second editor cannot write before merge confirmation');await button('返回草稿');await button('核对后台更新');await page.waitForSelector(review);assert.match(await txt(review),/0 项冲突/);
+  await button('应用并继续保存');await page.waitForSelector(review,{hidden:true});
+  await page.waitForSelector(changes,{visible:true});
+  assert.deepEqual(await readPlan(project.id),beforeReview,'merged preview cannot write before final confirmation');
+  await button('确认并保存');await page.waitForSelector(changes,{hidden:true});
+  await page.waitForFunction(()=>document.querySelector('[data-action=save-plan]')?.disabled&&!document.querySelector('[data-action=save-plan]')?.textContent.includes('保存中'));
   const saved=await readPlan(project.id);assert.equal(saved.tasks.find(t=>t.id===a).name,'后台新 A');assert.equal(saved.tasks.find(t=>t.id===b).name,'我的 B');await refresh();assert.equal(await page.$('[data-remote-plan-notice]'),null);
   console.log('PASS',precision,'open editor and drag protection, dirty-draft preservation, second-browser submission prompts before writing, review and merged backend save');
   page.off('request',track);
   // Save from the new content footer, including error recovery. No plan write is needed.
   const settings='[role="dialog"][aria-label="显示设置"]';
-  await page.setViewport({width:1500,height:720});await button('显示设置');await button('全不选');
-  await page.$eval(`${settings} [role=tabpanel][aria-label="显示内容"]`,el=>[...el.querySelectorAll('label')].find(l=>l.textContent.trim()==='责任人').querySelector('input').click());await frame();
+  await page.setViewport({width:1500,height:720});
+  await button('添加或隐藏任务列');
+  await button('全选');await button('反选');
+  assert.equal(await page.$$eval('.task-column-menu input:checked',els=>els.length),0);
+  await page.$eval('.task-column-menu',el=>[...el.querySelectorAll('label')].find(l=>l.textContent.trim()==='分配').querySelector('input').click());
+  await button('关闭任务显示列');
+  await page.waitForSelector(cell(a,'assigned'));
+  await button('显示设置');
   await page.$eval(`${settings} [role=tabpanel][aria-label="显示内容"]`,el=>[...el.querySelectorAll('label')].find(l=>l.textContent.trim()==='限制日期'&&l.closest('section')?.textContent.includes('甘特图标记')).querySelector('input').click());await frame();
   const footer=await page.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='保存为常用布局');const r=b.getBoundingClientRect();return {bottom:r.bottom,height:window.innerHeight,visible:r.width>0};});assert.ok(footer.visible&&footer.bottom<=footer.height,'save footer fits short screens');
   await page.screenshot({path:path.join(output,`${precision}-save-footer.png`),fullPage:true});
@@ -98,10 +121,10 @@ async function main() {
   assert.equal((await api(`/projects/${project.id}/view-preferences`)).views.length,0);
   const done=page.waitForResponse(r=>r.url().endsWith('/view-preferences')&&r.request().method()==='PUT'&&r.status()===200);await button('保存布局');await done;await page.waitForSelector('input[aria-label="布局名称"]',{hidden:true});
   page.off('request',intercept);await page.setRequestInterception(false);
-  const prefs=await api(`/projects/${project.id}/view-preferences`);assert.equal(prefs.views.length,1);assert.equal(prefs.views[0].name,`常用-${precision}`);assert.deepEqual(prefs.views[0].columns,['assignee']);assert.equal(prefs.views[0].indicators.constraintDate,false);assert.equal(prefs.currentView.id,prefs.views[0].id);
+  const prefs=await api(`/projects/${project.id}/view-preferences`);assert.equal(prefs.views.length,1);assert.equal(prefs.views[0].name,`常用-${precision}`);assert.deepEqual(prefs.views[0].columns,['assigned']);assert.equal(prefs.views[0].indicators.constraintDate,false);assert.equal(prefs.currentView.id,prefs.views[0].id);
   assert.deepEqual(await readPlan(project.id),saved,'layout save never changes the plan');
   await page.screenshot({path:path.join(output,`${precision}-saved-layout.png`),fullPage:true});await button('关闭显示设置');
-  page=writer;await open(project);await page.bringToFront();assert.ok(await page.$(cell(a,'assignee')));assert.equal(await page.$(cell(a,'start')),null);
+  page=writer;await open(project);await page.bringToFront();assert.ok(await page.$(cell(a,'assigned')));assert.equal(await page.$(cell(a,'start')),null);
   await button('显示设置');await button('常用布局');assert.equal(await page.$eval('select[aria-label="已保存布局"]',e=>e.selectedOptions[0].textContent),`常用-${precision}`);await button('关闭显示设置');
   console.log('PASS',precision,'content-tab save footer, named layout retry, backend persistence and another browser restoration');
  }
