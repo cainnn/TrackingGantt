@@ -23,16 +23,27 @@ async function click(label, scope = 'body') {
   assert.ok(handle.asElement(), `Visible button ${label}`); assert.equal(await handle.evaluate(button => button.disabled), false);
   await handle.asElement().click({ delay: 45 }); await handle.dispose();
 }
-async function text(id, col, value) { await page.waitForFunction((selector, expected) => document.querySelector(selector)?.textContent.trim() === expected, {}, cell(id, col), value); }
+async function text(id, col, value) { try { await page.waitForFunction((selector, expected) => document.querySelector(selector)?.textContent.trim() === expected, {timeout:6500}, cell(id, col), value); } catch (error){console.error('Expected',col,value,'actual',await page.$eval(cell(id,col),n=>n.textContent.trim()).catch(()=>'(missing)'),await page.$$eval('[role=dialog],[role=alert]',rows=>rows.map(n=>n.innerText.slice(0,110)))); throw error} }
 async function fill(selector, value) { await page.click(selector, { count: 3 }); await page.keyboard.press('Backspace'); await page.type(selector, value); }
+async function reviewConflict(){
+  const wizard='[role="dialog"][aria-labelledby="planning-wizard-title"]';
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  if (!await page.$(wizard)) return;
+  assert.ok(await page.$(wizard+' input[value="cancel"]:checked'));
+  assert.match(await page.$eval(wizard,e=>e.textContent),/不满足前置/);
+  await page.click(wizard+' input[value="keep"]'); await click('确定',wizard);
+  await page.waitForSelector(wizard,{hidden:true});
+}
 async function paste(value) {
   await page.evaluate(value => { const data = new DataTransfer(); data.setData('text/plain', value); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })); }, value);
+  await reviewConflict();
 }
 async function copy() {
   return page.evaluate(() => { const data = new DataTransfer(); document.activeElement.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: data })); return data.getData('text/plain'); });
 }
 async function fillDown(modifier = 'Control') {
   await page.keyboard.down(modifier); await page.keyboard.press('d'); await page.keyboard.up(modifier);
+  await reviewConflict();
 }
 async function saved() { await page.waitForFunction(() => { const button = document.querySelector('[data-action="save-plan"]'); return button?.disabled && !button.textContent.includes('保存中'); }); }
 async function aligned() {
@@ -40,12 +51,12 @@ async function aligned() {
   assert.ok(delta <= 5, `Grid/timeline row alignment: ${delta}px`);
 }
 async function dateColumns() {
-  await click('显示设置'); const settings = '[role="dialog"][aria-label="显示设置"]'; await click('全不选', settings);
+  await click('添加或隐藏任务列'); const settings = '[role="dialog"][aria-label="任务显示列"]'; await click('仅显示任务名称', settings);
   for (const label of ['持续时间', '开始时间', '完成时间', '截止日期']) {
     const checkbox = await page.evaluateHandle(({ settings, label }) => [...document.querySelectorAll(`${settings} label`)].find(element => element.textContent.trim() === label)?.querySelector('input'), { settings, label });
     assert.ok(checkbox.asElement()); await checkbox.asElement().click(); await checkbox.dispose();
   }
-  await click('关闭显示设置');
+  await click('关闭任务显示列');
 }
 async function range(from, to, shift = false) {
   const center = async selector => {
@@ -63,6 +74,7 @@ async function range(from, to, shift = false) {
 async function login() {
   await page.waitForFunction(() => { const form = document.querySelector('form'); return form && Object.keys(form).some(key => key.startsWith('__reactProps$')); });
   await page.type('input[type=text]', 'admin'); await page.type('input[type=password]', 'admin123'); await click('登录');
+  await page.waitForSelector('button[title="所有项目"]'); await page.click('button[title="所有项目"]');
   await page.waitForSelector(`a[href="/projects/${project.id}"]`); await page.click(`a[href="/projects/${project.id}"]`); await page.waitForSelector('[data-task-row]');
 }
 async function main() {
@@ -167,7 +179,13 @@ async function main() {
   assert.deepEqual(await state(), baseline); assert.equal(report.writes.length, 0);
   pass('按 AG Grid 习惯鼠标反向拖选、Shift 连选、Ctrl/⌘+Shift 扩展至边缘，区域复制输出 Excel TSV；不同大小区域粘贴展开/缩小或重复填充，左右行对齐，可整步撤销且保存前零写库');
 
-  await range(cell(b, 'end'), cell(a, 'duration')); await fillDown();
+  await page.$eval('[data-gantt-grid]',e=>e.scrollLeft=0);
+  const rowTop = () => page.$eval(cell(a, 'duration'), el => el.getBoundingClientRect().top);
+  const beforeRange = await rowTop();
+  await range(cell(b, 'end'), cell(a, 'duration'));
+  assert.equal(await rowTop(), beforeRange, 'showing the selection hint must not move the row under the mouse');
+  await page.waitForFunction(() => document.querySelector('[data-gantt-grid]').dataset.gridRange === '0,1,1,3', {timeout:3000});
+  await fillDown();
   await text(a, 'start', '26-11-04'); await text(a, 'duration', '4天');
   await text(b, 'start', '26-11-04'); await text(b, 'end', '26-11-08'); await text(b, 'duration', '4天');
   await page.waitForFunction(() => document.querySelector('[data-gantt-grid]').dataset.gridRange === '0,1,1,3');
@@ -191,22 +209,26 @@ async function main() {
   await page.click(cell(a, 'ddate'), { count: 2 }); await page.waitForSelector(`${cell(a, 'ddate')} input[type=text]`);
   await fill(`${cell(a, 'ddate')} input[type=text]`, '26/12/1'); await page.keyboard.press('Enter'); await text(a, 'ddate', '26-12-01');
   await range(cell(a, 'ddate'), cell(b, 'ddate')); await fillDown(); await text(b, 'ddate', '26-12-01');
-  await page.click(cell(moved, 'name')); await click('提升任务层级', '[data-toolbar-row="tasks"]');
-  await page.waitForFunction(selector => parseFloat(document.querySelector(selector).style.paddingLeft) === 4, {}, cell(moved, 'name'));
-  await click('全部折叠', '[data-toolbar-row="tasks"]'); await page.click(cell(p, 'name'));
+  await page.click(cell(moved, 'name')); await click('任务操作'); await click('提升任务层级');
+  await page.waitForFunction(id => document.querySelector('[data-task-row="'+id+'"] [data-outline]')?.dataset.outline === '4', {}, moved);
+  await click('收起全部', '[data-toolbar-row="tasks"]'); await page.click(cell(p, 'name'));
   await (await page.$('[data-toolbar-row="tasks"]')).screenshot({ path: path.join(output, 'new-edit-delete-icons.png') });
   cancelDelete = true; await click('删除选中任务', '[data-toolbar-row="tasks"]'); assert.ok(await page.$(cell(p, 'name')));
   await click('删除选中任务', '[data-toolbar-row="tasks"]'); await page.waitForSelector(cell(p, 'name'), { hidden: true });
   assert.ok(report.confirmations.at(-1).includes('4 个任务'));
-  await click('全部展开', '[data-toolbar-row="tasks"]'); for (const id of [p, c, g, h]) assert.equal(await page.$(cell(id, 'name')), null);
-  await page.click('button[title^="撤销"]'); await click('全部展开', '[data-toolbar-row="tasks"]'); for (const id of [p, c, g, h]) assert.ok(await page.$(cell(id, 'name')));
+  await click('展开全部', '[data-toolbar-row="tasks"]'); for (const id of [p, c, g, h]) assert.equal(await page.$(cell(id, 'name')), null);
+  await page.click('button[title^="撤销"]'); await click('展开全部', '[data-toolbar-row="tasks"]'); for (const id of [p, c, g, h]) assert.ok(await page.$(cell(id, 'name')));
   await page.click('button[title^="重做"]'); await page.waitForSelector(cell(p, 'name'), { hidden: true });
-  await page.click('button[title^="撤销"]'); await click('全部展开', '[data-toolbar-row="tasks"]');
-  await page.click(cell(p, 'name'), { button: 'right' }); await click('删除任务'); await page.waitForSelector(cell(p, 'name'), { hidden: true });
+  await page.click('button[title^="撤销"]'); await click('展开全部', '[data-toolbar-row="tasks"]');
+  await page.click(cell(p, 'name'), { button: 'right' });
+  const remove='[role=menuitem][data-danger]';
+  await page.waitForSelector(remove,{visible:true,timeout:4000});
+  assert.match(await page.$eval(remove,el=>el.innerText),/删除/); await page.click(remove); await page.waitForSelector(cell(p, 'name'), { hidden: true });
   assert.deepEqual(await state(), baseline); assert.equal(report.writes.length, 0);
+  assert.deepEqual(await api(`/versions/${project.id}?list=1`),[]);
   pass('新建/编辑/删除均纯图标；删除父任务覆盖折叠子任务和孙任务，可取消/整步撤销重做，右键路径一致，已移出的子任务保留');
 
-  await click('保存', '[data-toolbar-row="progress"]'); await saved();
+  await click('保存', '[data-toolbar-row="progress"]'); await page.waitForSelector('[aria-label=变更审核]'); await click('确认并保存'); await saved();
   const persisted = await state(); assert.deepEqual(persisted.tasks.map(task => task.id).sort(), [a, b, moved, other].sort());
   assert.equal(persisted.tasks.find(task => task.id === moved).parent_id, null);
   assert.equal(persisted.tasks.find(task => task.id === a).start_date.slice(0, 10), '2026-11-04');
@@ -216,7 +238,10 @@ async function main() {
   assert.equal(persisted.tasks.find(task => task.id === a).deadline.slice(0, 10), '2026-12-01');
   assert.equal(persisted.tasks.find(task => task.id === b).deadline.slice(0, 10), '2026-12-01');
   assert.equal(persisted.dependencies.length, 1); assert.equal(persisted.dependencies[0].from_task_id, a); assert.equal(persisted.dependencies[0].to_task_id, b);
-  assert.equal((await api(`/versions/${project.id}?list=1`)).length, 0);
+  const versions=await api(`/versions/${project.id}?list=1`);
+  assert.equal(versions.length,1,'only the confirmed plan save creates a version');
+  assert.equal(versions[0].version_number,1);
+  assert.equal(versions[0].task_count,4);
   assert.equal((await api(`/projects/${project.id}`)).status_date, projectBefore.status_date);
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => location.pathname === '/login' || document.querySelector('[data-task-row]'));
@@ -225,29 +250,30 @@ async function main() {
   assert.deepEqual(await state(), persisted); assert.deepEqual(report.pageErrors, []);
   pass('显式保存后父子任务与相关依赖全部删除，移出任务和外部任务保留；年份、工期、手动模式和日期持久化，刷新一致');
   project = await api('/projects', 'POST', { name: `分钟日期验收-${randomUUID().slice(0, 8)}`, start_date: '2026-11-04', planning_status: 'draft', time_granularity: 'minute', use_template: false }); fixtures.push(project);
+  await assert.rejects(api(`/tasks/${project.id}`, 'POST', [{id:randomUUID(),name:'拒绝非整点输入',start_date:'2026-11-04T09:15:00',end_date:'2026-11-04T10:45:00',duration:90,duration_unit:'minute',auto_schedule:false}]),/整点|整数小时/);
   const minuteId = randomUUID(), minuteSecond = randomUUID();
-  await api(`/tasks/${project.id}`, 'POST', [{ id: minuteId, name: '分钟日期', start_date: '2026-11-04T09:15:00', end_date: '2026-11-04T10:45:00', duration: 90, duration_unit: 'minute', auto_schedule: false, parent_id: null, order_index: 0 },
-    { id: minuteSecond, name: '下一天的分钟日期', start_date: '2026-11-05T09:15:00', end_date: '2026-11-05T10:45:00', duration: 90, duration_unit: 'minute', auto_schedule: false, parent_id: null, order_index: 1 }]);
+  await api(`/tasks/${project.id}`, 'POST', [{ id: minuteId, name: '分钟日期', start_date: '2026-11-04T09:00:00', end_date: '2026-11-04T10:00:00', duration: 60, duration_unit: 'minute', auto_schedule: false, parent_id: null, order_index: 0 },
+    { id: minuteSecond, name: '下一天的分钟日期', start_date: '2026-11-05T09:00:00', end_date: '2026-11-05T10:00:00', duration: 60, duration_unit: 'minute', auto_schedule: false, parent_id: null, order_index: 1 }]);
   await page.goto(`${base}/projects/${project.id}`, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => location.pathname === '/login' || document.querySelector('[data-task-row]'));
   if (new URL(page.url()).pathname === '/login') await login(); await dateColumns();
-  await text(minuteId, 'start', '26-11-04 09:15'); await text(minuteId, 'end', '26-11-04 10:45');
+  await text(minuteId, 'start', '26-11-04 09:00'); await text(minuteId, 'end', '26-11-04 10:00');
   await page.click(cell(minuteId, 'end'), { count: 2 }); await fill(`${cell(minuteId, 'end')} input[type=text]`, '2026/11/4 11:00');
   await page.keyboard.press('Enter'); await text(minuteId, 'end', '26-11-04 11:00');
   await range(cell(minuteSecond, 'end'), cell(minuteId, 'start')); await fillDown();
-  await text(minuteSecond, 'start', '26-11-04 09:15'); await text(minuteSecond, 'end', '26-11-04 11:00');
-  await page.click('button[title^="撤销"]'); await text(minuteSecond, 'start', '26-11-05 09:15'); await text(minuteSecond, 'end', '26-11-05 10:45');
-  await range(cell(minuteId, 'start'), cell(minuteSecond, 'end')); await paste('10:15\t11:45');
-  await text(minuteId, 'start', '26-11-04 10:15'); await text(minuteSecond, 'start', '26-11-05 10:15'); await text(minuteSecond, 'end', '26-11-05 11:45');
-  await page.click('button[title^="撤销"]'); await text(minuteId, 'end', '26-11-04 11:00'); await text(minuteSecond, 'start', '26-11-05 09:15');
-  await range(cell(minuteId, 'duration'), cell(minuteSecond, 'duration')); await paste('1.5小时\n45分钟');
-  await text(minuteSecond, 'end', '26-11-05 10:00');
-  await page.click('button[title^="撤销"]'); await text(minuteSecond, 'end', '26-11-05 10:45');
-  await page.click(cell(minuteId, 'start')); await paste('26/11/4 10:15\t2026/11/4 11:45');
-  await text(minuteId, 'start', '26-11-04 10:15'); await text(minuteId, 'end', '26-11-04 11:45');
-  await click('保存', '[data-toolbar-row="progress"]'); await saved();
-  const minute = (await state()).tasks[0]; assert.equal(minute.start_date.slice(0, 16), '2026-11-04T10:15'); assert.equal(minute.end_date.slice(0, 16), '2026-11-04T11:45'); assert.equal(minute.duration, 90);
-  pass('分钟级 Ctrl+D 精确复制来源日期及时分并可整步撤销，跨行粘贴纯时分保留各自日期，支持分钟/小时工期；保存保持完整年份和90分钟工期');
+  await text(minuteSecond, 'start', '26-11-04 09:00'); await text(minuteSecond, 'end', '26-11-04 11:00');
+  await page.click('button[title^="撤销"]'); await text(minuteSecond, 'start', '26-11-05 09:00'); await text(minuteSecond, 'end', '26-11-05 10:00');
+  await range(cell(minuteId, 'start'), cell(minuteSecond, 'end')); await paste('10:00\t12:00');
+  await text(minuteId, 'start', '26-11-04 10:00'); await text(minuteSecond, 'start', '26-11-05 10:00'); await text(minuteSecond, 'end', '26-11-05 12:00');
+  await page.click('button[title^="撤销"]'); await text(minuteId, 'end', '26-11-04 11:00'); await text(minuteSecond, 'start', '26-11-05 09:00');
+  await range(cell(minuteId, 'duration'), cell(minuteSecond, 'duration')); await paste('3小时\n120分钟');
+  await text(minuteSecond, 'end', '26-11-05 11:00');
+  await page.click('button[title^="撤销"]'); await text(minuteSecond, 'end', '26-11-05 10:00');
+  await page.click(cell(minuteId, 'start')); await paste('26/11/4 10:00\t2026/11/4 12:00');
+  await text(minuteId, 'start', '26-11-04 10:00'); await text(minuteId, 'end', '26-11-04 12:00');
+  await click('保存', '[data-toolbar-row="progress"]'); await page.waitForSelector('[aria-label=变更审核]'); await click('确认并保存'); await saved();
+  const minute = (await state()).tasks[0]; assert.equal(minute.start_date.slice(0, 16), '2026-11-04T10:00'); assert.equal(minute.end_date.slice(0, 16), '2026-11-04T12:00'); assert.equal(minute.duration, 120);
+  pass('小时级 Ctrl+D 精确复制来源日期及时分并可整步撤销，跨行粘贴纯时分保留各自日期，支持分钟/小时工期；保存保持完整年份和120分钟工期，非整点排期被拒绝');
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;
 }

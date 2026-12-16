@@ -68,6 +68,10 @@ async function verifyApi() {
   const { id, path, a, b, c, d, at, baseline, unit } = await makeProject(false, false)
   const workspace = '/projects/' + id + '/workspace'
   const grant = { project: id, action: 'grant', members: [owner.id], access: 'edit', projectManager: true }
+  // Inaccessible projects are not disclosed. The same operation on a
+  // visible, read-only project must be denied as a permission error.
+  await api('/team-directory', grant, { token: owner.token, status: 404 })
+  await api('/team-directory', { ...grant, access:'view', projectManager:false })
   await api('/team-directory', grant, { token: owner.token, status: 403 })
   await api('/team-directory', { ...grant, members: [viewer.id] }, { status: 400 })
   await api('/team-directory', grant)
@@ -300,7 +304,7 @@ async function verifyUi({ id, viewer, owner }) {
   await signIn({ username: login, password })
   await open(p.id)
   await action('人员', '.project-view-nav')
-  const permission = '.team-panel [aria-label="项目权限"]'
+  const permission = 'select[aria-label="' + owner.username + '的项目权限"]'
   await page.waitForSelector(permission)
   assert.equal(await page.$eval(permission, el => el.value), 'edit')
   const changed = page.waitForResponse(r => r.url().endsWith('/api/team-directory') && r.request().method() === 'POST')
