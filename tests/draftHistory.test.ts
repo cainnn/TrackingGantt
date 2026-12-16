@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { configureStore } from '@reduxjs/toolkit'
 import { beginProgressUpdate, finishProgressUpdate, rootReducer, createDraftMiddleware, labelDraftStep, initializeDraft, snapshotDraft, undoDraft, redoDraft, beginDraftSave, finishDraftSave, failDraftSave, resetDraft, hasDraftChanges, resolveScheduleConflict, flushDraftStep } from '../store/draftHistory'
 import { projectSettings } from '../lib/projectSettings'
-import { setCurrentProject, setProjectSettings, setStatusDate } from '../store/slices/projectSlice'
+import { logout, setCredentials } from '../store/slices/authSlice'
+import { setCurrentProject, setProjects, setProjectSettings, setStatusDate } from '../store/slices/projectSlice'
 import { setTasks, updateTasks, addDependency, setSelectedIds, clearTasks, deleteTasks, setViewSnapshot, clearViewSnapshot } from '../store/slices/tasksSlice'
 import { addProjectLine } from '../store/slices/projectLinesSlice'
 import type { Task } from '../types'
@@ -329,4 +330,29 @@ test('progress updates ignore another project, tolerate failure and keep newer p
   assert.equal(hasDraftChanges(store.getState()), true)
   store.dispatch(undoDraft())
   assert.equal(store.getState().tasks.tasks[0].percent_done, 100)
+})
+
+test('changing login or workspace clears plans and selectors but refreshing the same session keeps a draft', () => {
+  const user={id:'u',teamId:'one',username:'测试成员',email:'one@example.invalid',role:'admin' as const}
+  for (const action of [logout(),setCredentials({user:{...user,id:'two'},token:'b'}),setCredentials({user:{...user,teamId:'two'},token:'b'})]) {
+    const store=setup()
+    const state=store.getState()
+    const project=state.project.currentProject!
+    store.dispatch(setCredentials({user,token:'a'}))
+    store.dispatch(setCurrentProject(project))
+    store.dispatch(setProjects([project]))
+    store.dispatch(setTasks({tasks:[task],dependencies:[]}))
+    store.dispatch(initializeDraft({projectId:project.id,baseline:snapshotDraft(store.getState())}))
+    store.dispatch(updateTasks([{...task,name:'未保存的草稿'}]))
+    store.dispatch(setCredentials({user,token:'renewed'}))
+    assert.ok(hasDraftChanges(store.getState()))
+    assert.equal(store.getState().project.projects.length,1)
+    store.dispatch(action)
+    const after=store.getState()
+    assert.deepEqual(after.project.projects,[])
+    assert.equal(after.project.currentProject,null)
+    assert.deepEqual(after.tasks.tasks,[])
+    assert.equal(after.draft.baseline,null)
+    assert.deepEqual(after.draft.past,[])
+  }
 })

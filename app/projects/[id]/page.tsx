@@ -47,7 +47,8 @@ import { PLAN_NAMES, MIN_PLAN, FEATURE_NAMES } from '@/lib/subscription'
 import ProjectGuide from '@/components/ProjectViews/ProjectGuide'
 import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
 import TaskParticipation from '@/components/ProjectViews/TaskParticipation'
-import { PROJECT_RIGHTS,isContributor } from '@/lib/projectRights'
+import { projectRoleLabel } from '@/lib/projectVisibility'
+import { isContributor } from '@/lib/projectRights'
 import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
@@ -411,8 +412,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           authFetch(`/api/tasks/${projectId}?save_state=1`, { cache: 'no-store' }).then(r => r.json()),
         ])
         if (cancelled) return
-        if (!pr.ok) {
-          router.push('/dashboard')
+        if (!pr.ok || (!tr.ok && [403,404].includes(tr.code))) {
+          router.replace('/dashboard?access=unavailable')
           return
         }
         if (!tr.ok || !Array.isArray(tr.value?.tasks) || !Array.isArray(tr.value?.dependencies) || !Array.isArray(tr.value?.lines)) {
@@ -453,6 +454,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     return () => window.removeEventListener('beforeunload', handler)
   }, [draftChanged, draftHistory.pendingScheduleEdit, draftHistory.uncertain, draftHistory.saving])
 
+  const keepDraft = draftChanged || !!draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving
+  useEffect(() => {
+    if (!livePlan.suspended || keepDraft) return
+    if (livePlan.suspended==='changed') window.location.reload()
+    else window.location.replace('/dashboard?access=unavailable')
+  }, [livePlan.suspended,keepDraft])
+
   const handleCaptureReady = useCallback((capture: (() => ChartViewState) | null) => { chartCapture.current = capture }, [])
 
   // Diagnostics cover the entire plan. Reveal a target outside the current
@@ -484,6 +492,16 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const filterControls = <WorkspaceFilter canFilterMine={!viewSnapshot&&!layouts.readOnly} overdueCount={overdue?.size} meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />
 
   if (!user) return null
+  if (livePlan.suspended) return <main className="project-access-paused">
+    <section role="status"><WorkspaceIcon name="lock" size={24}/>
+      <h1>项目访问权限已变化</h1>
+      {keepDraft ? <>
+        <p>已隐藏项目内容，未保存的草稿暂留在本页。恢复原权限后可以继续编辑。离开或刷新将丢失草稿。</p>
+        <div><button type="button" disabled={livePlan.checking} onClick={livePlan.check}>重新检查权限</button>
+          <a href="/dashboard" target="_blank" rel="noopener">在新窗口查看所有项目</a></div>
+      </> : <p>正在核对可查看的内容…</p>}
+    </section>
+  </main>
 
   const healthSelect = !viewSnapshot && <ProjectHealthSelect value={workspace.ready ? workspace.health : currentProject?.health_status}
     disabled={isViewOnly || workspace.loading || workspace.saving || !workspace.ready} onChange={async health => {
@@ -496,8 +514,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     ? (id:string)=>participation.current?.open(id) : undefined
   const openPeople = () => { setResourceTab('people'); setWorkspaceView('people') }
   const syncLabel = livePlan.checking ? '检查中' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'
-  const projectRole = right?PROJECT_RIGHTS[right].label:currentProject?.user_id === user.id ? '项目所有者' : user.role === 'administrator' ? '超级管理员'
-    : currentProject?.is_project_manager ? '项目经理' : '项目成员'
+  const projectRole = currentProject?.id===projectId ? projectRoleLabel(user,currentProject) : '项目成员'
 
   return (
     <ScheduleContext.Provider value={scheduleOptions}>

@@ -106,7 +106,9 @@ export async function GET(req: NextRequest, { params }: Params) {
   let limited=false, grantKey=''
   try {
     const project=(await getAccessibleProject(projectId,auth.value,'scoped')).rows[0]
-    if (!project) return NextResponse.json(failure('Project not found',404),{status:404})
+    if (!project) return NextResponse.json(failure('Project not found',404),{
+      status:404,headers:{'Cache-Control':'private, no-store',[WORKSPACE_HEADER]:workspaceKey(auth.value)},
+    })
     limited=project.project_right==='limited'
     grantKey=projectGrantKey(project)
   } catch (err) {

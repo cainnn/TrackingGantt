@@ -1,5 +1,5 @@
 import { combineReducers, createAction, type Middleware, type UnknownAction } from '@reduxjs/toolkit'
-import auth from './slices/authSlice'
+import auth, {logout, setCredentials} from './slices/authSlice'
 import project from './slices/projectSlice'
 import tasks from './slices/tasksSlice'
 import projectLines from './slices/projectLinesSlice'
@@ -232,6 +232,13 @@ function reduceDraftState(state: DraftRootState | undefined, action: UnknownActi
 }
 
 export function rootReducer(state: DraftRootState | undefined, action: UnknownAction): DraftRootState {
+  // A different account, workspace or share session starts with an empty plan,
+  // directory, version list and draft history. A subscription refresh does not.
+  if (logout.match(action) || (setCredentials.match(action) && (
+    action.payload.user.id !== state?.auth.user?.id ||
+    action.payload.user.teamId !== state?.auth.user?.teamId ||
+    (!action.payload.user.teamId && action.payload.token !== state?.auth.token)
+  ))) return combined(undefined, action)
   const next = reduceDraftState(state, action)
   const current = next.project.currentProject
   if (!current) return next

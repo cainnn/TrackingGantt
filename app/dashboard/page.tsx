@@ -4,7 +4,8 @@ import dynamic from 'next/dynamic'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
-import { setProjects, addProject } from '@/store/slices/projectSlice'
+import { useVisibleProjects } from '@/lib/client/useVisibleProjects'
+import { addProject } from '@/store/slices/projectSlice'
 import ProgressModeSwitch from '@/components/ProgressModeSwitch'
 import ProjectGallery from '@/components/ProjectGallery'
 import ArchivedProjects from '@/components/ArchivedProjects'
@@ -38,17 +39,21 @@ export default function DashboardPage() {
   const isAdministrator = user?.role === 'administrator'
   const { projects } = useAppSelector(s => s.project)
   const [activeTab, setActiveTab] = useState<DashboardSection>('projects')
+  const [unavailable,setUnavailable]=useState(false)
   const [archived, setArchived] = useState(false)
   const [refresh, setRefresh] = useState(0)
   function navigate(section:DashboardSection){
     setArchived(false)
+    setUnavailable(false)
     setActiveTab(section)
+    window.dispatchEvent(new Event('project-scope-check'))
     window.history.pushState(null,'',section==='projects'?'/dashboard':'/dashboard?view='+section)
   }
   useEffect(()=>{
     const read=()=>{const params=new URLSearchParams(window.location.search),v=params.get('view')
       setActiveTab(isTeamSection(v)||v==='subscription'||v==='teams'||v==='portfolios'||v==='users'?v:'projects')
       setArchived(params.get('archived') === '1')
+      setUnavailable(params.get('access')==='unavailable')
       const create = params.get('create') === '1'
       setCreating(create)
       setSource(create && params.get('template') ? 'template:' + params.get('template') : '')
@@ -62,7 +67,7 @@ export default function DashboardPage() {
       setActiveTab('mine')
     }
   },[user,activeTab])
-  const [loadError, setLoadError] = useState('')
+  const {loading,error:loadError,generation}=useVisibleProjects(refresh)
   const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newProjectName, setNewProjectName] = useState('')
@@ -80,7 +85,6 @@ export default function DashboardPage() {
   const template = templates.find(t => t.id === templateId)
   const copyFrom = templateId ? '' : source
   const showingArchive = activeTab === 'projects' && isAdministrator && archived
-  const [loading, setLoading] = useState(true)
   const [createLoading, setCreateLoading] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
 
@@ -106,24 +110,8 @@ export default function DashboardPage() {
   }
 
   useEffect(() => {
-    if (!user) {
-      router.push('/login')
-      return
-    }
-    if (user.subscription?.expired) {dispatch(setProjects([]));setLoading(false);return}
-    let current=true
-    setLoading(true);setLoadError('')
-    authFetch('/api/projects')
-      .then(r => r.json())
-      .then(data => {
-        if (!current) return
-        if (data.ok) dispatch(setProjects(data.value))
-        else setLoadError(data.error ?? '项目加载失败，请刷新重试')
-      })
-      .catch(() => current && setLoadError('无法加载项目，请检查网络后刷新重试'))
-      .finally(() => current && setLoading(false))
-    return ()=>{current=false}
-  }, [user, token, dispatch, router, refresh])
+    if (!user) router.replace('/login')
+  }, [user, router])
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -191,7 +179,7 @@ export default function DashboardPage() {
   const membership=activeTab==='subscription'||(sub?.expired&&activeTab!=='teams')
 
   return (
-    <WorkspaceShell section={activeTab} username={user.username} administrator={isAdministrator}
+    <WorkspaceShell key={user.id+'-'+user.teamId+'-'+generation} section={activeTab} username={user.username} administrator={isAdministrator}
       teamName={user.teamName} onSectionChange={navigate} onLogout={handleLogout}
       onCreate={!isAdministrator || sub?.expired ? undefined : () => { navigate('projects'); setCreating(true) }}>
       <header className="dashboard-header">
@@ -202,7 +190,7 @@ export default function DashboardPage() {
         </div>
         <div className="dashboard-account">
           <span>{user.username}</span>
-          <strong>{isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : user.teamRole==='owner'?'工作区所有者':user.teamRole==='manager'?'团队管理员':'项目成员'}</strong>
+          <strong>{isAdministrator ? '超级管理员' : isViewOnly ? '只读成员' : user.teamRole==='owner'?'工作区所有者':user.teamRole==='manager'?'团队管理员':'工作区成员'}</strong>
         </div>
       </header>
       <div className="dashboard-content">
@@ -247,7 +235,7 @@ export default function DashboardPage() {
                     {!templates.length && <option disabled>{templateLoading ? '正在加载…' : '暂无可用模板'}</option>}
                   </optgroup>}
                   <optgroup label="复制自">
-                    {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    {projects.filter(p=>p.project_right!=='limited').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </optgroup>
                 </select>
               </label>
@@ -295,6 +283,10 @@ export default function DashboardPage() {
           </form>
         )}
 
+        {unavailable && <div className="project-access-notice" role="status">
+          <span>项目已归档、已删除或你没有访问权限。请核对当前工作区，或联系项目管理员。</span>
+          <button type="button" aria-label="关闭项目访问提示" onClick={()=>{setUnavailable(false);window.history.replaceState(null,'','/dashboard')}}>×</button>
+        </div>}
         <ProjectGallery key={user.teamId} projects={projects} loading={loading} error={loadError}
           canManage={isAdministrator} readOnly={isViewOnly}
           onArchived={() => { setArchived(true); window.history.pushState(null, '', '/dashboard?archived=1') }}
