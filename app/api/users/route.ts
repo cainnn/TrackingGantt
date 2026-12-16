@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   if (!auth.ok || block) return block!
   try {
     const all = req.nextUrl.searchParams.get('scope') === 'all'
-    const result = await pool.query(`SELECT u.id,u.username,u.email,u.created_at,u.role,m.role AS team_role
+    const result = await pool.query(`SELECT u.id,u.username,u.email,u.created_at,u.role,u.pending_activation AS pending,m.role AS team_role
       FROM users u LEFT JOIN team_members m ON m.user_id=u.id AND m.team_id=$1
       WHERE $2 OR m.user_id IS NOT NULL OR u.role='administrator' ORDER BY u.created_at,u.id`,[auth.value.teamId,all])
     return NextResponse.json(success(result.rows))
@@ -73,10 +73,10 @@ export async function PUT(req: NextRequest) {
   try {
     const passwordHash = await bcrypt.hash(body.password, 10)
     const result = await pool.query(
-      `UPDATE users u SET password_hash=$1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 RETURNING u.id`,
+      `UPDATE users u SET password_hash=$1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 AND NOT u.pending_activation RETURNING u.id`,
       [passwordHash,body.userId],
     )
-    if (!result.rowCount) return NextResponse.json(failure('用户不存在', 404), { status: 404 })
+    if (!result.rowCount) return NextResponse.json(failure('用户不存在或尚未通过邀请链接激活', 404), { status: 404 })
     return NextResponse.json(success({ message: '密码已更新' }))
   } catch (error) { return serverError(error) }
 }

@@ -74,6 +74,7 @@ async function initDatabase() {
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-project-rights.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-team-workload.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-team-subscriptions.sql'), 'utf8'));
+    await client.query(fs.readFileSync(path.join(__dirname, 'migrate-team-pending.sql'), 'utf8'));
     console.log('✓ 数据库初始化完成');
 
     // 显示测试数据
