@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
 import { getAuthUser, requireAdministrator } from '@/lib/middleware'
-import { isUuid } from '@/lib/projectAccessPolicy'
+import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
 
 export async function GET(req: NextRequest) {
@@ -9,11 +9,12 @@ export async function GET(req: NextRequest) {
   const block = requireAdministrator(auth)
   if (!auth.ok || block) return block!
   try {
+    const access = projectAccessSql(auth.value, 1, 'manage')
     const result = await pool.query(`
       SELECT p.id, p.name, p.user_id, u.username AS creator_name,
         ARRAY(SELECT pm.user_id FROM project_memberships pm WHERE pm.project_id = p.id) AS member_ids
-      FROM projects p JOIN users u ON u.id = p.user_id WHERE p.team_id=$1 AND p.archived_at IS NULL ORDER BY p.created_at DESC, p.id
-    `,[auth.value.teamId])
+      FROM projects p JOIN users u ON u.id = p.user_id WHERE ${access.sql} ORDER BY p.created_at DESC, p.id
+    `,access.values)
     return NextResponse.json(success(result.rows))
   } catch (error) {
     console.error('Load project memberships failed:', error)
@@ -36,14 +37,15 @@ async function changeMembership(req: NextRequest, associate: boolean) {
     // Lock the target user while checking their role and updating an association.
     const user = await client.query(`SELECT u.role FROM users u WHERE u.id=$1 AND (u.role='administrator' OR EXISTS
         (SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id=$2)) FOR UPDATE`,[userId,auth.value.teamId])
-    const project = await client.query('SELECT id FROM projects WHERE id=$1 AND team_id=$2 AND archived_at IS NULL FOR SHARE',[projectId,auth.value.teamId])
+    const access = projectAccessSql(auth.value, 2, 'manage')
+    const project = await client.query(`SELECT p.id FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR SHARE OF p`,[projectId,...access.values])
     if (!user.rows.length || !project.rows.length) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('用户或项目不存在，请刷新后重试', 404), { status: 404 })
     }
     if (user.rows[0].role === 'administrator') {
       await client.query('ROLLBACK')
-      return NextResponse.json(failure('超级管理员始终可以访问全部项目，无需关联', 400), { status: 400 })
+      return NextResponse.json(failure('系统管理员不能在此更改自己的项目授权', 400), { status: 400 })
     }
     if (associate) {
       await client.query('INSERT INTO project_memberships (project_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [projectId, userId])

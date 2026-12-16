@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
 
-interface AccessUser { id: string; username: string; role: string }
+interface AccessUser { id: string; username: string; role: string; team_role?: string | null }
 interface AccessProject { id: string; name: string; user_id: string; creator_name: string; member_ids: string[] }
 type DragItem = { type: 'project' | 'user'; id: string }
 const DRAG_TYPE = 'application/x-gantt-association'
@@ -22,6 +22,7 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
   const [dropTarget, setDropTarget] = useState('')
   const selectedUser = users.find(u => u.id === selectedId) ?? users.find(u => u.role !== 'administrator') ?? users[0]
   const isAdministrator = selectedUser?.role === 'administrator'
+  const isOwner = selectedUser?.team_role === 'owner'
 
   const loadProjects = useCallback(async () => {
     setLoading(true)
@@ -83,7 +84,7 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
   }
 
   const visibleProjects = projects.filter(p => p.name.toLowerCase().includes(projectSearch.trim().toLowerCase()))
-  const linkedCount = projects.filter(p => isAdministrator || p.member_ids.includes(selectedUser?.id ?? '')).length
+  const linkedCount = projects.filter(p => isOwner || p.member_ids.includes(selectedUser?.id ?? '')).length
   const canEdit = Boolean(selectedUser && !isAdministrator && !saving && !loading)
 
   function projectCard(project: AccessProject, linked: boolean) {
@@ -142,7 +143,7 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
           <div className="access-members space-y-1 overflow-y-auto">
             {users.filter(u => u.username.toLowerCase().includes(userSearch.trim().toLowerCase())).map(user => {
               const admin = user.role === 'administrator'
-              const count = admin ? projects.length : projects.filter(p => p.member_ids.includes(user.id)).length
+              const count = user.team_role === 'owner' ? projects.length : projects.filter(p => p.member_ids.includes(user.id)).length
               return <button key={user.id} type="button" data-user-id={user.id} title={user.username} aria-pressed={selectedUser?.id === user.id}
                 draggable={!admin && !saving && !loading}
                 onDragStart={event => startDrag(event, { type: 'user', id: user.id })} onDragEnd={endDrag}
@@ -155,7 +156,7 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
                 onClick={() => setSelectedId(user.id)}
                 className={`w-full rounded-lg border p-3 text-left transition-colors ${dropTarget === `user:${user.id}` ? 'border-blue-500 bg-blue-100 ring-2 ring-blue-100' : selectedUser?.id === user.id ? 'border-blue-200 bg-blue-50' : 'border-transparent hover:bg-gray-50'}`}>
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-medium text-gray-900">{user.username}</span><span className="shrink-0 whitespace-nowrap text-xs text-gray-500">{loading ? '…' : count} 项目</span></span>
-                <span className="mt-1 block text-xs text-gray-500">{admin ? '超级管理员 · 全部项目' : user.role === 'view' ? '只读用户' : '普通用户 · 可编辑'}</span>
+                <span className="mt-1 block text-xs text-gray-500">{user.team_role === 'owner' ? '工作区所有者 · 全部项目' : admin ? '系统管理 · 已加入的项目' : user.team_role === 'viewer' ? '只读成员' : user.team_role === 'manager' ? '团队管理员' : '工作区成员'}</span>
               </button>
             })}
           </div>
@@ -163,14 +164,14 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
         <div className="min-w-0 rounded-xl border border-gray-200 bg-white p-4">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div><h4 className="font-semibold text-gray-900">{selectedUser?.username ?? '选择一个用户'}</h4>
-              <p className="mt-1 text-xs text-gray-500">{isAdministrator ? '超级管理员始终可以访问全部项目，无需单独关联。' : `已关联 ${linkedCount} 个项目 · 拖动项目到另一栏可添加或移除关联`}</p></div>
+              <p className="mt-1 text-xs text-gray-500">{isOwner ? '工作区所有者可访问本工作区全部项目。项目关联决定是否列入项目人员。' : isAdministrator ? '系统管理员在此工作区只能查看已加入的项目。' : `已关联 ${linkedCount} 个项目 · 拖动项目到另一栏可添加或移除关联`}</p></div>
             <input aria-label="搜索项目" placeholder="搜索项目" value={projectSearch} onChange={e => setProjectSearch(e.target.value)}
               className="w-full rounded border border-gray-300 px-3 py-2 text-sm sm:w-52" />
           </div>
           {loading ? <p className="py-16 text-center text-sm text-gray-500">加载项目关联中…</p> : (
             <div className={`grid gap-4 ${isAdministrator ? '' : 'md:grid-cols-2'}`}>
               {(isAdministrator ? [true] : [false, true]).map(linked => {
-                const list = visibleProjects.filter(p => (isAdministrator || p.member_ids.includes(selectedUser?.id ?? '')) === linked)
+                const list = visibleProjects.filter(p => ((isAdministrator && isOwner) || p.member_ids.includes(selectedUser?.id ?? '')) === linked)
                 return <div key={String(linked)} data-association-column={linked ? 'linked' : 'unlinked'}
                   onDragOver={event => allowDrop(event, `column:${linked}`, canEdit && dragItem.current?.type === 'project')}
                   onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget('') }}

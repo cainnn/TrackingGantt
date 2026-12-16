@@ -24,7 +24,7 @@ export function POST(req: NextRequest) {
     for (const key of ['includeNotes', 'includeValues']) {
       if (input[key] !== undefined && typeof input[key] !== 'boolean') throw new InputError('请选择有效的模板内容')
     }
-    const project = await lockManagedProject(db, user.teamId, input.projectId)
+    const project = await lockManagedProject(db, user, input.projectId)
     const plan = await confirmedProjectPlan(db, req, project, input.projectName)
     const snapshot = makeProjectTemplate(plan, project.time_granularity, {
       includeNotes: input.includeNotes === true, includeValues: input.includeValues === true,

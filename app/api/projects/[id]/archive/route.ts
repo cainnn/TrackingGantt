@@ -6,7 +6,7 @@ export function POST(req: NextRequest, { params }: { params: Promise<{ id: strin
   return projectAdminApi(req, async (db, user) => {
     const input = await body(req)
     if (typeof input.archived !== 'boolean') throw new InputError('请选择归档或恢复项目')
-    const project = await lockManagedProject(db, user.teamId, (await params).id, !input.archived)
+    const project = await lockManagedProject(db, user, (await params).id, !input.archived)
     if (input.archived) {
       await confirmedProjectPlan(db, req, project, input.projectName)
     } else if (input.archivedAt !== project.archived_at.toISOString()) {

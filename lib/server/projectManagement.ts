@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server'
 import type { PoolClient } from 'pg'
 import type { JwtPayload } from '../auth'
-import { isUuid } from '../projectAccessPolicy'
+import { isUuid, projectAccessSql } from '../projectAccessPolicy'
 import { lockPlan, PLAN_REVISION_HEADER, readPlanState } from './planRevision'
 import { InputError, teamApi } from './teamApi'
 
@@ -15,12 +15,13 @@ export function projectAdminApi(req: NextRequest, run: (db: PoolClient, user: Ad
   })
 }
 
-export async function lockManagedProject(db: PoolClient, teamId: string, projectId: string, archived = false) {
+export async function lockManagedProject(db: PoolClient, user: Admin, projectId: string, archived = false) {
   if (!isUuid(projectId)) throw new InputError('项目不存在或无权访问', 404)
   await lockPlan(db, projectId)
+  const access = projectAccessSql(user, 2, 'manage', archived ? 'archived' : 'active')
   const { rows: [project] } = await db.query(
-    `SELECT id, name, archived_at, time_granularity FROM projects
-     WHERE id=$1 AND team_id=$2 AND (archived_at IS NOT NULL)=$3 FOR UPDATE`, [projectId, teamId, archived])
+    `SELECT p.id, p.name, p.archived_at, p.time_granularity FROM projects p
+     WHERE p.id=$1 AND (${access.sql}) FOR UPDATE OF p`, [projectId, ...access.values])
   if (!project) throw new InputError(archived ? '未找到该归档项目，请刷新后重试' : '项目不存在、已归档或无权访问', 404)
   return project
 }

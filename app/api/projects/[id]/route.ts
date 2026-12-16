@@ -184,7 +184,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
 export async function DELETE(req: NextRequest, { params }: Params) {
   return projectAdminApi(req, async (db, user) => {
-    const project = await lockManagedProject(db, user.teamId, (await params).id)
+    const project = await lockManagedProject(db, user, (await params).id)
     if (req.headers.has(PLAN_REVISION_HEADER)) {
       await confirmedProjectPlan(db, req, project, (await readBody(req)).projectName)
     } else {
