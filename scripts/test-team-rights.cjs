@@ -318,6 +318,7 @@ async function run(){
     await testUI({token,project,limited,advanced,commenter,editor,manager,outsider,own,hidden,toTransfer,crew,
       newEmail:addressee('apply'),convertEmail:addressee('crew'),incoming,work,roster,urlProject})
   }
+  await require('./member-duration-scenario.cjs')({db,api,url,token,limited,advanced,commenter,outsider,dir})
 }
 async function testUI({token,project,limited,advanced,commenter,editor,manager,outsider,own,hidden,toTransfer,crew,newEmail,convertEmail,incoming,work,roster,urlProject}) {
   const puppeteer=require('puppeteer')
