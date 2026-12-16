@@ -18,13 +18,14 @@ export function GET(req:NextRequest) {
     const manager=managesWorkspace(user)
     const scope=project?await projectScope(db,user,project,false,'scoped'):null
     const manage=scope?managesProjectPeople(user,scope):manager
+    const mailReady=manage&&!!(await db.query('SELECT 1 FROM team_mail_settings WHERE team_id=$1',[team])).rowCount
     if(params.has('candidates')) {
       if(!project) throw new InputError('请选择项目')
       if(!manage) throw new InputError('需要项目人员管理权限',403)
       const candidates=await db.query(`SELECT u.id,u.username,u.pending_activation AS pending,tm.role='viewer' AS viewer,tm.role='owner' AS owner FROM team_members tm JOIN users u ON u.id=tm.user_id
         WHERE tm.team_id=$1 AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=$2 AND pm.user_id=u.id)
         ORDER BY u.username,u.id`,[team,project])
-      return {members:candidates.rows.map(({id,username,viewer,owner,pending})=>({id,username,...(pending&&{pending:true}),...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
+      return {mailReady,members:candidates.rows.map(({id,username,viewer,owner,pending})=>({id,username,...(pending&&{pending:true}),...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
     }
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
     const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId)
@@ -41,7 +42,6 @@ export function GET(req:NextRequest) {
         AND (i.project_id IS NULL OR (${inviteAccess.sql})) ORDER BY i.expires_at DESC`,[team,project,...inviteAccess.values])).rows:[]
     const seats=project?null:(await db.query('SELECT * FROM team_seats($1)',[team])).rows[0]
     const resources=project?[]:(await db.query('SELECT id,name,kind,rate::float8,capacity::float8,workdays FROM team_resources WHERE team_id=$1 ORDER BY name,id',[team])).rows
-    const mailReady=manage&&!!(await db.query('SELECT 1 FROM team_mail_settings WHERE team_id=$1',[team])).rowCount
     const budget=allowed(user,'budget')
     return {mailReady,manage,members,invites,seats,resources:budget?resources:resources.filter(r=>r.kind!=='fixed').map(r=>({...r,rate:0}))}
   })

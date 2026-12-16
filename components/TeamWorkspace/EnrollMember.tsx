@@ -6,11 +6,11 @@ import {AccessSelect} from './MemberControls'
 
 type Props={
   task?:EnrollmentTask; initial?:string; candidate?:ProjectCandidate
-  busy:boolean; error?:string; onCancel:()=>void
-  onEnroll:(input:EnrollmentInput,hours:number)=>void
+  busy:boolean; error?:string; mailReady?:boolean; sending?:boolean; onCancel:()=>void
+  onEnroll:(input:EnrollmentInput,hours:number,sendMail:boolean)=>void
 }
 
-export function EnrollMember({task,initial='',candidate,busy,error,onCancel,onEnroll}:Props) {
+export function EnrollMember({task,initial='',candidate,busy,error,mailReady,sending,onCancel,onEnroll}:Props) {
   const [access,setAccess]=useState('limited')
   const seed=initial.trim()
   const emailSearch=seed.includes('@')
@@ -21,7 +21,7 @@ export function EnrollMember({task,initial='',candidate,busy,error,onCancel,onEn
     const input:EnrollmentInput=candidate
       ?{memberId:candidate.id,access:candidate.viewer?'view':access}
       :{name:String(data.get('name')).trim(),email:String(data.get('email')).trim(),access}
-    onEnroll(input,task?.automatic?task.hours:Number(data.get('hours')))
+    onEnroll(input,task?.automatic?task.hours:Number(data.get('hours')),!!mailReady&&!candidate&&data.has('sendMail'))
   }}>
     <h3>{candidate?'从工作区添加':'新建成员'}</h3>
     {candidate?<p className="enroll-identity"><strong>{candidate.username}</strong>
@@ -40,10 +40,12 @@ export function EnrollMember({task,initial='',candidate,busy,error,onCancel,onEn
         {task.automatic&&<small>按工期和可用工时自动计算</small>}</label>}
     </div>
     {!candidate&&<p className="enroll-note">新账号预留 1 个席位，加入后即可分配任务，本人设置密码后才能登录。工作区已有此邮箱时复用账号，保留已有项目权限。</p>}
+    {!candidate&&mailReady&&<label className="enroll-send"><input type="checkbox" name="sendMail" disabled={busy}/>
+      新账号创建后，用团队邮箱发送激活链接</label>}
     {error&&<p role="alert">{error}</p>}
     <footer>
       <button type="button" onClick={onCancel} disabled={busy}>取消</button>
-      <button type="submit" disabled={busy}>{busy?'正在保存…':task?candidate?'加入并分配':'新建并分配':'新建并加入项目'}</button>
+      <button type="submit" disabled={busy}>{sending?'正在提交邮件…':busy?'正在保存…':task?candidate?'加入并分配':'新建并分配':'新建并加入项目'}</button>
     </footer>
   </form>
 }

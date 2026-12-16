@@ -20,7 +20,9 @@ export async function downloadWorkspaceFile(entry:{id:string;file_name:string}) 
 }
 
 export type ProjectCandidate={id:string;username:string;pending?:boolean;viewer?:boolean;workspaceOwner?:boolean}
+export function enrollmentOptions(project:string) {
+  return teamRequest<{members:ProjectCandidate[];mailReady:boolean}>('/api/team-directory?'+new URLSearchParams({project,candidates:'1'}))
+}
 export async function projectCandidates(project:string) {
-  const result=await teamRequest<{members:ProjectCandidate[]}>('/api/team-directory?'+new URLSearchParams({project,candidates:'1'}))
-  return result.members
+  return (await enrollmentOptions(project)).members
 }

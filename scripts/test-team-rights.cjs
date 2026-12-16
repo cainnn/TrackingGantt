@@ -655,7 +655,29 @@ async function localSmtp({admin,project,token,roster,click,openRoster,open,close
     await recipientPage.click('.invite-page form button')
     await recipientPage.waitForFunction(id=>location.pathname==='/projects/'+id,{},project)
     await close(recipientPage)
-    console.log(tls,'settings, connection check, explicit submission and invitation acceptance passed')
+    // Issue an activation for a real pending ID. Both recipients and both
+    // SMTP endpoints are isolated by test-team-smtp.py.
+    const pending='activate-'+tls+'-'+key+'@example.invalid'
+    accounts.push(pending)
+    await click(admin,'.directory-tools button','＋ 新建成员')
+    await admin.waitForSelector('.enroll-member input[name=sendMail]')
+    assert.equal(await admin.$eval('.enroll-member [name=sendMail]',el=>el.checked),false)
+    await admin.type('.enroll-member [name=name]','激活测试'+tls+key)
+    await admin.type('.enroll-member [name=email]',pending)
+    await admin.click('.enroll-member [name=sendMail]')
+    await click(admin,'.enroll-member button','新建并加入项目')
+    await admin.waitForFunction(()=>document.querySelector('.invite-links .primary-action')?.innerText==='邮件已提交')
+    const newLink=new URL(await admin.$eval('.invite-links input',el=>el.value))
+    assert.equal(newLink.origin,publicOrigin)
+    const snapshot=await api(token,roster)
+    const account=snapshot.members.find(m=>m.email===pending)
+    assert.ok(account.pending)
+    const sent=snapshot.invites.find(i=>i.email===pending)
+    assert.ok(sent.sent_at&&sent.activation_user_id===account.id)
+    const active=await api(null,'/team-invitations/accept','POST',{action:'accept',token:newLink.hash.slice(1),password})
+    assert.equal(active.user.id,account.id)
+    assert.equal((await api(token,roster)).members.find(m=>m.id===account.id).pending,false)
+    console.log(tls,'connection, regular invitation, opt-in delivery and activation passed')
   }
 }
 

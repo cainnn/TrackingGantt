@@ -117,14 +117,21 @@ def test():
                 raise RuntimeError("Test app was not ready")
             subprocess.run(["node", "scripts/test-team-rights.cjs", "--browser", "--smtp"], env=env, check=True, timeout=240)
             for mode, server in servers.items():
-                assert server.logins == 2 and len(server.messages) == 1
+                assert server.logins == 3 and len(server.messages) == 2
                 message = server.messages[0]
                 assert str(message["From"]) == "sender@example.invalid"
                 assert re.fullmatch(r"delivery-[a-z0-9]+@example\.invalid", str(message["To"]))
                 body = message.get_content()
                 public = origin if mode == "implicit" else "https://gantt.example.invalid"
                 assert public + "/invite#" in body and "受限成员" in body and "城域网扩容" in body
-                print(mode, "one scoped invitation accepted by loopback server")
+                activation = server.messages[1]
+                assert str(activation["From"]) == "sender@example.invalid"
+                assert re.fullmatch(r"activate-" + mode + r"-[a-z0-9]+@example\.invalid", str(activation["To"]))
+                assert "请激活账号" in str(activation["Subject"])
+                text = activation.get_content()
+                assert "城域网扩容" in text and "受限成员" in text and "设置密码" in text
+                assert public + "/invite#" in text and "注册" not in text and "fixture-only" not in text
+                print(mode, "one scoped invitation and one activation accepted by loopback server")
         finally:
             proc.terminate()
             try:

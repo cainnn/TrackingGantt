@@ -1,7 +1,7 @@
 'use client'
 import {useState} from 'react'
 import {isProjectRight,PROJECT_RIGHTS,type ProjectRight} from '@/lib/projectRights'
-import type {CreatedInvitation} from '@/lib/projectEnrollment'
+import type {CreatedInvitation,EnrollmentResult} from '@/lib/projectEnrollment'
 import {postTeam} from '@/lib/client/teamRequest'
 
 export type DirectoryMember={
@@ -43,15 +43,30 @@ export function AccessSelect({value,onChange,managerOption=false,label='项目�
   </div>
 }
 
-export function InviteLinks({links,mailReady,onSent,onClose,activation=false}:{
-  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void;activation?:boolean
+const submitInvite=(link:InviteLink)=>postTeam('/api/team-mail',{action:'send',token:link.path.split('#')[1]})
+export type Delivery={sent:boolean;error?:string}
+
+// Submit only in response to a checked form, once the assignment has committed.
+// Retrying SMTP must never submit the assignment or issue a second account.
+export async function sendActivation(result:EnrollmentResult):Promise<Delivery|undefined>{
+  if(!result.created||!result.mailReady||result.links.length!==1)return
+  try{
+    await submitInvite(result.links[0])
+    return {sent:true}
+  }catch(e){
+    return {sent:false,error:'账号已保存，激活邮件未确认送达。可复制链接或重新发送。'+(e as Error).message}
+  }
+}
+
+export function InviteLinks({links,mailReady,onSent,onClose,activation=false,initialDelivery}:{
+  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void;activation?:boolean;initialDelivery?:Delivery
 }) {
-  const [sent,setSent]=useState<string[]>([])
-  const [copied,setCopied]=useState(''),[error,setError]=useState(''),[sending,setSending]=useState('')
+  const [sent,setSent]=useState<string[]>(initialDelivery?.sent?[links[0].email]:[])
+  const [copied,setCopied]=useState(''),[error,setError]=useState(initialDelivery?.error??''),[sending,setSending]=useState('')
   async function send(link:InviteLink) {
     setSending(link.email);setError('')
     try {
-      await postTeam('/api/team-mail',{action:'send',token:link.path.split('#')[1]})
+      await submitInvite(link)
       setSent(prev=>[...prev,link.email]);onSent?.()
     }catch(e){setError((e as Error).message)}finally{setSending('')}
   }

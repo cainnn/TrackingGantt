@@ -267,3 +267,6 @@
   .allocation-picker .enroll-member input {font-size:16px}
   .allocation-picker footer {flex-wrap:wrap}
 }
+
+.enroll-member label.enroll-send,.team-editor .enroll-member label.enroll-send {display:flex;align-items:center;gap:8px;cursor:pointer}
+.enroll-member .enroll-send input {width:16px;height:16px;flex:none;accent-color:#1764bd}

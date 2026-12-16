@@ -11,7 +11,7 @@ import {EnrollMember,EnrollmentNotice} from './EnrollMember'
 import ResourceLoadLink from './ResourceLoadLink'
 import MemberCalendar from './MemberCalendar'
 import TeamMailSettings from './TeamMailSettings'
-import {AccessSelect,InviteLinks,grantOptions,memberMode,rightDescription,rightTitle,type DirectoryMember,type InviteLink} from './MemberControls'
+import {AccessSelect,InviteLinks,sendActivation,type Delivery,grantOptions,memberMode,rightDescription,rightTitle,type DirectoryMember,type InviteLink} from './MemberControls'
 const roles:Record<string,string>={owner:'团队所有者',manager:'团队管理员',member:'团队成员',viewer:'只读成员'}
 type Invitation={id:string;activation_user_id?:string|null;email:string;account_role:string;access_mode:string;project_name:string|null;project_right?:string|null;status:string;expires_at:string;sent_at?:string;conversion_name?:string}
 interface Directory {mailReady:boolean;manage:boolean;members:DirectoryMember[];invites:Invitation[];resources:VirtualResource[];seats:{active:number;reserved:number;seat_limit:number|null}|null}
@@ -19,7 +19,8 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
   const user=useAppSelector(s=>s.auth.user)
   const [data,setData]=useState<Directory|null>(null),[revision,setRevision]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const [tab,setTab]=useState('members'),[action,setAction]=useState(''),[search,setSearch]=useState(''),[access,setAccess]=useState('limited'),[role,setRole]=useState('member'),[emails,setEmails]=useState('')
-  const [receipt,setReceipt]=useState<EnrollmentResult|null>(null)
+  const [receipt,setReceipt]=useState<(EnrollmentResult&{delivery?:Delivery})|null>(null)
+  const [sending,setSending]=useState(false)
   const [activation,setActivation]=useState(false)
   const [links,setLinks]=useState<InviteLink[]>([])
   const [candidates,setCandidates]=useState<ProjectCandidate[]|null>(null)
@@ -35,20 +36,22 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
     teamRequest<Directory>('/api/team-directory'+(project?'?project='+project:'')).then(d=>{if(current)setData(d)}).catch(e=>{if(current)setError(e.message)})
     return()=>{current=false}
   },[project,user?.teamId,revision])
-  async function save(values:Record<string,unknown>){
+  async function save(values:Record<string,unknown>,sendMail=false){
     if(busy)return false
     setError('');setBusy(true)
     try{
       const result=await postTeam<{links?:InviteLink[]}>('/api/team-directory',{...values,project})
       const enrolled=values.action==='enroll'?result as EnrollmentResult:null
-      setReceipt(enrolled)
+      if(sendMail&&enrolled)setSending(true)
+      const delivery=sendMail&&enrolled?await sendActivation(enrolled):undefined
+      setReceipt(enrolled?{...enrolled,delivery}:null)
       setActivation(!!enrolled||values.action==='activationLink'||!!data?.invites.find(i=>i.id===values.invite)?.activation_user_id)
       setLinks(result?.links??[]);setRevision(n=>n+1);onChanged?.()
       setAction('');setEditing(null);setEmails('');setSelected([])
       if(enrolled)setSearch('')
       return true
     }
-    catch(e){setError((e as Error).message);return false}finally{setBusy(false)}
+    catch(e){setError((e as Error).message);return false}finally{setBusy(false);setSending(false)}
   }
   const manage=data?.manage&&!readOnly
   const members=data?.members.filter(m=>[m.username,m.email].some(value=>value?.toLowerCase().includes(search.toLowerCase())))
@@ -71,8 +74,8 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
       {manage&&tab==='resources'&&<button onClick={()=>open('resource')}>＋ 创建虚拟资源</button>}</div>
     {action==='mail'&&manage&&<TeamMailSettings onSaved={()=>setRevision(n=>n+1)}/>}
     {action&&action!=='mail'&&manage&&<div className="team-editor"><button className="editor-close" onClick={()=>open('')} aria-label="关闭编辑">×</button>
-      {action==='enroll'&&project&&<EnrollMember initial={search} busy={busy}
-        onCancel={()=>open('')} onEnroll={enrollment=>void save({action,enrollment})}/>}
+      {action==='enroll'&&project&&<EnrollMember initial={search} busy={busy} sending={sending} mailReady={data.mailReady}
+        onCancel={()=>open('')} onEnroll={(enrollment,_,sendMail)=>void save({action,enrollment},sendMail)}/>}
       {action==='seats'&&<form onSubmit={e=>{e.preventDefault();const n=new FormData(e.currentTarget).get('limit');void save({action,limit:n?Number(n):null})}}><label>团队席位上限（留空为不限）<input name="limit" type="number" min={1} defaultValue={seats?.seat_limit??''}/></label><button disabled={busy}>保存席位</button></form>}
       {action==='grant'&&<form className="member-form" onSubmit={e=>{e.preventDefault();void save({action,members:selected,...grantOptions(access)})}}>
         <h3>从工作区选择项目成员</h3>
@@ -96,7 +99,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
       {action==='resource'&&<ResourceForm key={editing?.id??'new'} resource={editing} busy={busy} onSave={v=>save({action,...v})}/>}
     </div>}
     {manage&&receipt&&<EnrollmentNotice result={receipt}/>}
-    {manage&&!!links.length&&<InviteLinks key={links[0].path} links={links} activation={activation} mailReady={data.mailReady}
+    {manage&&!!links.length&&<InviteLinks key={links[0].path} links={links} activation={activation} initialDelivery={receipt?.delivery} mailReady={receipt?.mailReady??data.mailReady}
       onClose={()=>setLinks([])} onSent={()=>setRevision(n=>n+1)}/>}
     {tab==='members'?<>
       <table className="workspace-table member-list">

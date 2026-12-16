@@ -4,14 +4,14 @@ import {Fragment,useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import type {Task} from '@/types'
 import {taskDays,workingDays,type TaskMeta} from '@/lib/projectWorkspace'
-import {projectCandidates,type ProjectCandidate} from '@/lib/client/teamRequest'
+import {enrollmentOptions,type ProjectCandidate} from '@/lib/client/teamRequest'
 import {useResourceDirectory} from '@/lib/client/useResourceDirectory'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 import { allocationCalendar, capacityInSpan } from '@/lib/effort'
 import { resourceQuantity } from '@/lib/projectBudget'
 import { workdayCount } from '@/lib/workCalendar'
 import { WORKLOAD_MODES } from '@/lib/projectSettings'
-import {InviteLinks} from '../TeamWorkspace/MemberControls'
+import {InviteLinks,sendActivation,type Delivery} from '../TeamWorkspace/MemberControls'
 import {EnrollMember,EnrollmentNotice} from '../TeamWorkspace/EnrollMember'
 import type {AssignedEnrollment,EnrollmentResult} from '@/lib/projectEnrollment'
 import type {WorkspacePatch} from '@/lib/client/useWorkspace'
@@ -24,7 +24,7 @@ export type Member=LoadMember & {role:string;pending?:boolean}
 export type AllocationTarget={task:Task;left:number;bottom:number}
 type Pending={userId:string;hours:number;dailyHours?:DailyHours}
 const round=(hours:number)=>Math.round(hours*100)/100
-export default function PeopleAllocationPicker({target,meta,members,canAdd,project,busy,error,onSave,onReload,onClose}:{
+export default function PeopleAllocationPicker({target,meta,members,canAdd,project,busy:workspaceBusy,error,onSave,onReload,onClose}:{
   target:AllocationTarget;meta?:TaskMeta;members:Member[];canAdd:boolean;project:string;busy:boolean;error:string
   onSave:(selection:Selection,onEnrolled?:(result:EnrollmentResult)=>void)=>Promise<boolean>;onReload:()=>void;onClose:()=>void
 }){
@@ -37,16 +37,19 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
   const [search,setSearch]=useState(''),[extra,setExtra]=useState<ProjectCandidate[]|null>(null),[message,setMessage]=useState('')
   const [expanded,setExpanded]=useState(false)
   const [enrolling,setEnrolling]=useState<ProjectCandidate|'new'|null>(null)
-  const [receipt,setReceipt]=useState<EnrollmentResult|null>(null)
+  const [receipt,setReceipt]=useState<(EnrollmentResult&{delivery?:Delivery})|null>(null)
+  const [mailReady,setMailReady]=useState(false),[sending,setSending]=useState(false)
+  const busy=workspaceBusy||sending
   const query=search.trim().toLowerCase()
   const showWorkspace=canAdd&&(expanded||!!query)
+  const needOptions=showWorkspace||(canAdd&&enrolling==='new')
   useEffect(()=>{
-    if(!showWorkspace||extra)return
+    if(!needOptions||extra)return
     let current=true
-    projectCandidates(project).then(rows=>{if(current){setExtra(rows);setMessage('')}})
+    enrollmentOptions(project).then(result=>{if(current){setExtra(result.members);setMailReady(result.mailReady);setMessage('')}})
       .catch(e=>{if(current)setMessage(e.message)})
     return()=>{current=false}
-  },[showWorkspace,project,extra])
+  },[needOptions,project,extra])
   const directory=useResourceDirectory(project,true)
   const [virtualDraft,setVirtualDraft]=useState<VirtualSelection[]|null>(null)
   const virtual=virtualDraft??directory.data?.assignments.filter(a=>a.task_id===target.task.id).map(a=>({id:a.resource_id,quantity:a.quantity,dailyHours:a.dailyHours??undefined}))??[]
@@ -74,19 +77,23 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     const next={userId:id,hours:round(value),dailyHours}
     setSelected(prev=>prev.some(p=>p.userId===id)?prev.map(p=>p.userId===id?next:p):[...prev,next])
   }
-  async function saveSelection(enrollment?:AssignedEnrollment){
+  async function saveSelection(enrollment?:AssignedEnrollment,sendMail=false){
     const people=selected.filter(p=>members.some(m=>m.id===p.userId))
       .map(({userId,hours,dailyHours})=>({userId,hours,dailyHours:manual(dailyHours)}))
     const virtual=virtualDraft?.map(a=>({...a,dailyHours:manual(a.dailyHours)}))
     const keepLegacyName=retainLegacy&&!people.length&&!enrollment?legacyName:undefined
     if(keepLegacyName&&!virtual){onClose();return}
-    const saved=await onSave({people,virtual,resourceRevision:directory.data?.revision,keepLegacyName,enrollment},result=>{
-      const userId=result.member.id
-      setSelected(people.some(p=>p.userId===userId)?people:[...people,{userId,hours:enrollment!.hours}])
-      setReceipt(result);setEnrolling(null);setSearch('');setExpanded(false);setExtra(null);setMessage('')
-      if(virtual){setVirtualDraft(null);directory.reload()}
-    })
-    if(saved&&!enrollment)onClose()
+    let result:EnrollmentResult|undefined
+    const saved=await onSave({people,virtual,resourceRevision:directory.data?.revision,keepLegacyName,enrollment},r=>{result=r})
+    if(!saved)return
+    if(!result||!enrollment){onClose();return}
+    const userId=result.member.id
+    setSelected(people.some(p=>p.userId===userId)?people:[...people,{userId,hours:enrollment.hours}])
+    if(virtual){setVirtualDraft(null);directory.reload()}
+    if(sendMail)setSending(true)
+    const delivery=sendMail?await sendActivation(result):undefined
+    setSending(false)
+    setReceipt({...result,delivery});setEnrolling(null);setSearch('');setExpanded(false);setExtra(null);setMessage('')
   }
   const match=(m:{username:string})=>m.username.toLowerCase().includes(query)
   const filtered=members.filter(match)
@@ -109,14 +116,14 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     <div className="view-heading"><strong>人员 · {target.task.name}</strong><button aria-label="关闭分配面板" disabled={busy} onClick={onClose}>×</button></div>
     {receipt?<section className="allocation-receipt">
       <EnrollmentNotice result={receipt} assigned/>
-      {!!receipt.links.length&&<InviteLinks links={receipt.links} activation mailReady={receipt.mailReady}
+      {!!receipt.links.length&&<InviteLinks links={receipt.links} activation mailReady={receipt.mailReady} initialDelivery={receipt.delivery}
         onClose={()=>setReceipt({...receipt,links:[]})}/>}
       {error&&<p role="alert">{error}</p>}
       <footer><button type="button" onClick={()=>setReceipt(null)}>继续分配</button>
         <button type="button" className="allocation-done" onClick={onClose}>完成</button></footer>
     </section>:enrolling&&canAdd?<EnrollMember task={enrollmentTask} initial={search.trim()||legacyName} candidate={candidate}
-      busy={busy} error={error} onCancel={()=>setEnrolling(null)}
-      onEnroll={(input,hours)=>void saveSelection({...input,hours})}/>:<>
+      busy={busy} error={error} mailReady={mailReady} sending={sending} onCancel={()=>setEnrolling(null)}
+      onEnroll={(input,hours,sendMail)=>void saveSelection({...input,hours},sendMail)}/>:<>
     <div className="allocation-search">
       <input type="search" aria-label="搜索项目成员" placeholder={canAdd?'搜索项目或工作区成员':'搜索项目成员'} value={search} onChange={e=>setSearch(e.target.value)}/>
       {canAdd&&<button type="button" disabled={busy} onClick={()=>setEnrolling('new')}>＋ 新建成员</button>}
