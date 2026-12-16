@@ -4,7 +4,7 @@ import WorkspaceIcon from '../WorkspaceIcon'
 import {useEffect,useState} from 'react'
 import type {ProgressMode, Task,PlanBaseline} from '@/types'
 import {teamRequest} from '@/lib/client/teamRequest'
-import {computeProjectProgressPercent} from '@/lib/projectProgress'
+import {waitingTaskIds, computeProjectProgressPercent} from '@/lib/projectProgress'
 import { projectBudget } from '@/lib/projectBudget'
 import { estimatedHours, taskEfforts } from '@/lib/effort'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
@@ -28,7 +28,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
       .then(v=>{if(current)setMetrics(v)}).catch(e=>{if(current)setError(e.message)})
     return ()=>{current=false}
   },[projectId,date,revision,live,retry])
-  const projectProgress=computeProjectProgressPercent(tasks,statusDate,progressMode,settings), base=new Map(baseline?.tasks.map(t=>[t.id,t])??[])
+  const projectProgress=computeProjectProgressPercent(tasks,statusDate,progressMode,settings,waitingTaskIds(meta)), base=new Map(baseline?.tasks.map(t=>[t.id,t])??[])
   const delayed=tasks.filter(t=>base.has(t.id)&&(taskScheduleVariance(t,base.get(t.id)!).finish??0)>0)
   const milestones=tasks.filter(t=>t.is_milestone).sort((a,b)=>(a.end_date||'').localeCompare(b.end_date||''))
   const progress={waiting:'未开始',active:'进行中',done:'已完成'}

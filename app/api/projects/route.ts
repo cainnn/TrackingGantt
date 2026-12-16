@@ -1,3 +1,4 @@
+import { assignmentGates } from '@/lib/server/assignmentStatus'
 import { publicProject } from '@/lib/server/scopedProject'
 import { projectGranularity, invalidScheduleField } from '@/lib/projectPrecision'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
@@ -24,14 +25,16 @@ export async function GET(req: NextRequest) {
   )
 
   // 为每个项目计算进度和预计完成时间
+  const gates = await assignmentGates(pool,projectsResult.rows)
   const projects = await Promise.all(
     projectsResult.rows.map(async (p: any) => {
+      const waiting = gates.get(p.id)
       const hourly = projectGranularity(p.time_granularity) === 'hour'
       if (p.project_right==='limited') {
         const {rows}=await pool.query(`SELECT t.id,t.parent_id,t.duration,t.percent_done,t.start_date,t.end_date,t.is_milestone
           FROM tasks t JOIN project_workspace w ON t.project_id=w.project_id WHERE t.project_id=$1 AND NOT t.is_deleted AND
           (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$2::text))`,[p.id,auth.value.userId])
-        const progress=computeProjectProgressPercent(rows,progressDate(p.status_date,hourly),p.progress_mode,p.project_settings)
+        const progress=computeProjectProgressPercent(rows,progressDate(p.status_date,hourly),p.progress_mode,p.project_settings,waiting)
         const ends=rows.map(t=>t.end_date).filter(Boolean).sort()
         return {...publicProject(p,auth.value),progress,estimated_end_date:ends.at(-1)?.slice(0,10)??null}
       }
@@ -45,6 +48,7 @@ export async function GET(req: NextRequest) {
            COALESCE(SUM(
              t.duration *
              CASE
+               WHEN t.id=ANY($5::uuid[]) THEN 0
                WHEN $3 = 'manual' OR $2::timestamp IS NULL THEN t.percent_done / 100.0
                WHEN t.end_date <= $2::timestamp OR
                  ($4::boolean AND t.end_date < date_trunc('day', $2::timestamp) + INTERVAL '1 day') THEN 1.0
@@ -65,13 +69,13 @@ export async function GET(req: NextRequest) {
              SELECT 1 FROM tasks c
              WHERE c.parent_id = t.id AND c.is_deleted = false
            )`,
-        [p.id, progressDate(p.status_date, hourly), p.progress_mode, !hourly]
+        [p.id, progressDate(p.status_date, hourly), p.progress_mode, !hourly, [...waiting??[]]]
       )
 
       const totalDuration = Number(progressResult.rows[0]?.total_duration) || 0
       const completedDuration = Number(progressResult.rows[0]?.completed_duration) || 0
       const progress = p.project_settings
-        ? computeProjectProgressPercent(progressResult.rows, progressDate(p.status_date, hourly), p.progress_mode, p.project_settings)
+        ? computeProjectProgressPercent(progressResult.rows, progressDate(p.status_date, hourly), p.progress_mode, p.project_settings, waiting)
         : totalDuration > 0 ? Math.round((completedDuration / totalDuration) * 100) : 0
 
       // 预计完成时间：取所有任务中最晚的 end_date

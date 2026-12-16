@@ -54,7 +54,7 @@ import { waitingForPredecessors } from '@/lib/statusScheduling'
 import { emptyFilters, matchesWorkspaceFilters, overdueTaskIds, clampTimelineZoom, workspaceFilterCount } from '@/lib/workspaceFilters'
 import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
-import { computeProjectProgressPercent, progressDate } from '@/lib/projectProgress'
+import { computeProjectProgressPercent, progressDate, waitingTaskIds } from '@/lib/projectProgress'
 import { DEFAULT_TASK_NAME_WIDTH, taskGridWidth, DEFAULT_VISIBLE_COLS, OPTIONAL_COL_META, DEFAULT_INDICATORS, type OptionalCol, type IndicatorsConfig } from '@/components/GanttChart/GanttChart'
 
 const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
@@ -112,8 +112,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const chartDate = ordinary ? toDateTimeStr(today) : effectiveStatusDate
   const progressStatusDate = progressDate(ordinary ? chartDate : previewStatusDate ?? chartDate, isMinute)
   const displayedTasks = useMemo(() => (viewSnapshot?.tasks ?? tasks).filter(t => !t.is_deleted), [viewSnapshot, tasks])
-  const projectProgressPct = useMemo(() => viewSnapshot?.statusReview?.progress ??
-    computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode, activeSettings), [viewSnapshot, displayedTasks, progressStatusDate, progressMode, activeSettings])
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const calendarEnabled=useBenefit('calendar'), loadEnabled=useBenefit('workload')
@@ -183,6 +181,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     for (const [id, waitingFor] of blocked) taskMeta[id] = { ...taskMeta[id], stage: 'open', waitingFor }
     return { ...workspace.data, taskMeta }
   }, [viewSnapshot, workspace.data, progressMode, progressStatusDate, displayedTasks, dependencies, isMinute])
+  const projectProgressPct = useMemo(() => viewSnapshot?.statusReview?.progress ??
+    computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode, activeSettings, waitingTaskIds(viewWorkspace.taskMeta)),
+    [viewSnapshot, displayedTasks, progressStatusDate, progressMode, activeSettings, viewWorkspace.taskMeta])
   const scheduleOptions = useMemo(() => ({ isMinute, settings: activeSettings, workspace: viewWorkspace,
     members:viewSnapshot?undefined:workspace.members }),
     [isMinute, activeSettings, viewWorkspace, viewSnapshot, workspace.members])

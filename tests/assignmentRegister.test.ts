@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {computeProjectProgressPercent,waitingTaskIds} from '../lib/projectProgress'
 import type {Task} from '../types'
 import {emptyFilters,matchesWorkspaceFilters,normalizeWorkspaceFilters,workspaceFilterCount} from '../lib/workspaceFilters'
 import { assignmentRows, arrangeAssignments, type RegisterProject } from '../lib/assignmentRegister'
@@ -56,4 +57,12 @@ test('the personal filter follows account identity after a rename and across sav
   assert.equal(matches('甲'),false)
   assert.equal(matches('other'),false)
   assert.equal(matches(),false)
+})
+
+test('live project progress and the register both count waiting work once, manual reports stay independent',()=>{
+  const rows=[task,{...task,id:'another'}]
+  const waiting=waitingTaskIds({one:{waitingFor:['前置任务']},another:{}})
+  assert.equal(computeProjectProgressPercent(rows,project.status_date,'auto',null,waiting),50)
+  assert.equal(computeProjectProgressPercent(rows,project.status_date,'manual',null,waiting),27)
+  assert.equal(computeProjectProgressPercent(rows,project.status_date,'auto',null),100)
 })

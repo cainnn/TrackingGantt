@@ -135,8 +135,14 @@ export function ganttProgressOverrides(tasks: Task[], at: string | null, mode: P
   return progress
 }
 
-/** Project cards and summaries use the same selected weight. */
-export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null): number {
+export function waitingTaskIds(meta?:Record<string,{waitingFor?:string[]}>|null) {
+  return new Set(Object.keys(meta??{}).filter(id=>meta?.[id]?.waitingFor?.length))
+}
+
+/** Project cards and summaries use the same selected weight. Keep blocked
+ * tasks in the denominator even when the viewer cannot see their predecessors. */
+export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto',
+  settings?: ProjectSettings | null, waiting?: ReadonlySet<string>): number {
   if (tasks.length === 0) return 0
   const sd = progressWindow(statusDate)
   const parentIds = new Set<string>()
@@ -148,6 +154,7 @@ export function computeProjectProgressPercent(tasks: Task[], statusDate?: string
     if (settings?.progressWeight !== 'count' && (t.duration == null || (mode === 'auto' && (!t.start_date || !t.end_date)))) continue
     const weight = progressWeight(t, settings)
     totalWork += weight
+    if (mode==='auto' && waiting?.has(t.id)) continue
     completedWork += weight * progressRatio(t, sd, mode, settings)
   }
   return totalWork > 0 ? Math.round((completedWork / totalWork) * 100) : 0

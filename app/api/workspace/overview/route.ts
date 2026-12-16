@@ -43,7 +43,7 @@ export function GET(req:NextRequest) {
     if(mode==='load')for(const task of tasks)if(limited.includes(task.project_id))task.assignee=null
     // Limited members may review their own logs for currently assigned tasks.
     const visibleTasks=tasks.map(t=>t.id)
-    if (mode==='mine'||mode==='choices') await annotateAssignmentStatus(db,projects,new Set<string>(visibleTasks),tasks)
+    if (mode!=='load') await annotateAssignmentStatus(db,projects,new Set<string>(visibleTasks),mode==='reports'?undefined:tasks)
     const time=mode==='reports'?(await db.query(`SELECT project_id,sum(minutes)::int AS minutes FROM workspace_entries
       WHERE kind='time' AND project_id=ANY($1::uuid[])
       AND (NOT(project_id=ANY($2::uuid[])) OR (user_id=$3 AND task_id=ANY($4::uuid[])))

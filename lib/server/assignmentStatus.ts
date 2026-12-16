@@ -6,19 +6,21 @@ import type { TaskMeta } from '../projectWorkspace'
 import { isHourlyProject } from '../projectPrecision'
 import { waitingForPredecessors } from '../statusScheduling'
 
-type Summary = Pick<Project,'id'|'progress_mode'|'time_granularity'|'status_date'|'project_right'> & {
+type ProjectScope = Pick<Project,'id'|'progress_mode'|'time_granularity'|'status_date'|'project_right'>
+type Summary = ProjectScope & {
   task_meta: Record<string,TaskMeta>
 }
 
 // A limited member and a filtered register may be missing whole dependency chains.
 // Resolve the gate on the server, never include names or IDs of hidden predecessors.
-export async function annotateAssignmentStatus(db:Pool|PoolClient, projects:Summary[], visible:Set<string>, register?:RegisterTask[]) {
+export async function assignmentGates(db:Pool|PoolClient, projects:ProjectScope[], register?:RegisterTask[]) {
+  const result = new Map<string,Set<string>>()
   const active = projects.filter(p=>p.progress_mode==='auto' && p.status_date)
-  if (!visible.size || (!active.length && !register)) return
+  if (!active.length && !register) return result
   const links = active.length ? await db.query<Dependency>(`SELECT project_id,from_task_id,to_task_id,type,lag
     FROM dependencies WHERE project_id=ANY($1::uuid[]) AND active IS DISTINCT FROM false AND type=2`,
   [active.map(p=>p.id)]) : {rows:[]}
-  if (!links.rows.length && !register) return
+  if (!links.rows.length && !register) return result
   const byProject = new Map<string,Dependency[]>()
   for (const link of links.rows) {
     if (!byProject.has(link.project_id)) byProject.set(link.project_id,[])
@@ -33,7 +35,7 @@ export async function annotateAssignmentStatus(db:Pool|PoolClient, projects:Summ
     tasks.get(t.project_id)!.push(t)
   }
   if (register) {
-    const positions = new Map<string,string>()
+    const positions = new Map<string,string>(), visible=new Set(register.map(t=>t.id))
     for (const project of projects) {
       const all = tasks.get(project.id)??[]
       // Use only the numbered rows visible in a restricted member's Gantt chart.
@@ -46,7 +48,16 @@ export async function annotateAssignmentStatus(db:Pool|PoolClient, projects:Summ
     const deps = byProject.get(p.id)
     if (!deps) continue
     const waiting = waitingForPredecessors(tasks.get(p.id)??[],deps,p.status_date,isHourlyProject(p.time_granularity))
-    for (const task of waiting.keys()) if (visible.has(task)) {
+    if (waiting.size) result.set(p.id,new Set(waiting.keys()))
+  }
+  return result
+}
+
+export async function annotateAssignmentStatus(db:Pool|PoolClient, projects:Summary[], visible:Set<string>, register?:RegisterTask[]) {
+  if (!visible.size) return
+  const gates = await assignmentGates(db,projects,register)
+  for (const p of projects) {
+    for (const task of gates.get(p.id)??[]) if (visible.has(task)) {
       p.task_meta[task] = {...p.task_meta[task],waitingFor:['前置任务']}
     }
   }
