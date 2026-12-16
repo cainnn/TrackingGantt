@@ -5,6 +5,7 @@ import Link from 'next/link'
 import {teamRequest} from '@/lib/client/teamRequest'
 import {PROJECT_HEALTH,type ProjectHealth} from '@/lib/projectWorkspace'
 import WorkspaceIcon from './WorkspaceIcon'
+import WorkspaceFinder from './WorkspaceFinder'
 import {useAppSelector} from '@/store/hooks'
 import {PLAN_NAMES} from '@/lib/subscription'
 import SubscriptionSync from './Subscription/SubscriptionSync'
@@ -19,7 +20,7 @@ export default function WorkspaceShell({ children, section, username, administra
   children: ReactNode
   section: WorkspaceSection
   username: string
-  projectTeam?: {name:string;open:()=>void}
+  projectTeam?: {name:string;open:()=>void;current?:{id:string;locate:(id:string)=>boolean}}
   projectFullscreen?: boolean
   teamName?: string
   createLink?: boolean
@@ -30,6 +31,8 @@ export default function WorkspaceShell({ children, section, username, administra
   onLogout?: () => void
 }) {
   const subscription=useAppSelector(s=>s.auth.user?.subscription)
+  const [finder,setFinder]=useState<'search'|'notices'|null>(null)
+  const canFind=!subscription?.expired && (!projectTeam || !!projectTeam.current)
   const [collapsed, setCollapsed] = useState(false)
   const [mobile,setMobile]=useState(false),[directory,setDirectory]=useState(false)
   // Selecting the current section doesn't change the route, but still dismisses its drawer.
@@ -58,18 +61,26 @@ export default function WorkspaceShell({ children, section, username, administra
     return()=>{current=false}
   },[directory,teamName,subscription?.expired])
   useEffect(()=>{
-    const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMobile(false);setDirectory(false)}}
+    const close=(e:KeyboardEvent)=>{
+      if(e.defaultPrevented||document.querySelector('dialog[open]'))return
+      if(e.key==='Escape'){setMobile(false);setDirectory(false)}
+      if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='k'&&canFind&&!projectFullscreen
+        && !document.querySelector('[role="dialog"],[aria-modal="true"]')
+        && !(e.target instanceof Element && e.target.closest('input,select,textarea,[contenteditable=true]'))){
+        e.preventDefault();setFinder('search')
+      }
+    }
     window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)
-  },[])
+  },[canFind,projectFullscreen])
   return <div data-project-fullscreen={projectFullscreen || undefined}
     className={`workspace-shell ${projectTeam?'project-shell':''} ${mobile?'nav-open':''} ${collapsed ? 'is-collapsed' : ''}`}>
     <button className="mobile-workspace-toggle" onClick={()=>{setMobile(!mobile);setCollapsed(false)}} aria-expanded={mobile} aria-label="工作区导航"><WorkspaceIcon name="menu" size={20} /></button>
     {mobile&&<button className="workspace-scrim" aria-label="关闭菜单" onClick={()=>setMobile(false)}/>}
     <aside className="workspace-sidebar" aria-label="工作区导航">
       <div className="workspace-brand"><AppLogo showText={!collapsed} /><button type="button" className="sidebar-toggle" aria-label={collapsed ? '展开导航' : '收起导航'} aria-expanded={!collapsed} onClick={() => mobile ? setMobile(false) : setCollapsed(v => !v)}><WorkspaceIcon name={collapsed ? "expand" : "collapse"} size={17} /></button></div>
-      {projectTeam?<button type="button" className="workspace-team" aria-label="My Team · 当前项目成员" title="查看当前项目成员" onClick={()=>{projectTeam.open();setMobile(false)}}>
+      {projectTeam?<button type="button" className="workspace-team" aria-label={(teamName||'My Team')+' · 当前项目成员'} title="查看当前项目成员" onClick={()=>{projectTeam.open();setMobile(false)}}>
         <span className="workspace-avatar" aria-hidden="true">{projectTeam.name.slice(0,1)}</span>
-        <span className="sidebar-label"><strong>My Team</strong><small>{projectTeam.name}</small></span>
+        <span className="sidebar-label"><strong>{teamName||'My Team'}</strong><small>{projectTeam.name}</small></span>
       </button>:<Link className="workspace-team" href="/dashboard?view=teams" onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('teams')}:onLeave} title="工作区设置">
         <span className="workspace-avatar">{username.slice(0,1).toUpperCase()}</span><span className="sidebar-label"><strong>{teamName&&teamName!=='My Team'?teamName:'我的工作区'}</strong><small>{username}</small></span><WorkspaceIcon name="down" size={14} />
       </Link>}
@@ -98,10 +109,26 @@ export default function WorkspaceShell({ children, section, username, administra
           <span className="sidebar-label"><strong>{subscription.expired?'恢复会员':subscription.plan==='trial'?'升级账户':'会员与订阅'}</strong>
             <small>{subscription.expired?'会员已到期':subscription.plan==='trial'?'剩余 '+subscription.daysLeft+' 天 · 全功能':subscription.plan==='legacy'?'长期有效':PLAN_NAMES[subscription.plan]+(subscription.autoRenew?' · 自动续期':' · 剩余 '+subscription.daysLeft+' 天')}</small></span>
         </Link>}
+        {canFind&&<>
+          <button type="button" className="workspace-logout finder-link" aria-label="通知" title="通知"
+            aria-haspopup="dialog" onClick={()=>setFinder('notices')}>
+            <WorkspaceIcon name="bell"/><span className="sidebar-label">通知</span>
+            {(unread||assignments>0)&&<i className="unread-dot" aria-label="有未读通知"/>}
+            <span className="sidebar-label"><WorkspaceIcon name="right" size={15}/></span>
+          </button>
+          <button type="button" className="workspace-logout finder-link" aria-label="搜索" title="搜索项目和任务 (Ctrl/⌘ + K)"
+            aria-haspopup="dialog" onClick={()=>setFinder('search')}>
+            <WorkspaceIcon name="search"/><span className="sidebar-label">搜索</span>
+            <span className="sidebar-label"><WorkspaceIcon name="right" size={15}/></span>
+          </button>
+        </>}
         <Link className="workspace-logout" href="/dashboard?view=teams" onClick={onSectionChange?e=>{e.preventDefault();onSectionChange('teams')}:onLeave} title="账户设置 · 团队与资源"><WorkspaceIcon name="settings" /><span className="sidebar-label">账户设置</span></Link>
         {onLogout && <button type="button" className="workspace-logout" onClick={onLogout} title="退出登录"><WorkspaceIcon name="logout" /><span className="sidebar-label">退出登录</span></button>}
       </div>
     </aside>
+    {finder&&canFind&&<WorkspaceFinder key={username+'-'+teamName} notices={finder==='notices'}
+      close={()=>setFinder(null)} activeProject={projectTeam?.current} onLeave={onLeave}
+      onNavigate={()=>{setFinder(null);setDirectory(false);setMobile(false)}}/>}
     <main className="workspace-main">{children}</main>
     <SubscriptionSync project={section==='gantt'}/>
   </div>

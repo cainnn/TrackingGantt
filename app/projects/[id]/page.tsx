@@ -496,7 +496,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   return (
     <ScheduleContext.Provider value={scheduleOptions}>
     <WorkspaceShell projectFullscreen={fullscreen}
-      projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:openPeople}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
+      projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:openPeople,
+        current:shared?undefined:{id:projectId,locate:id=>{
+          if(!displayedTasks.some(task=>task.id===id))return false
+          setExpandAllSignal(n=>n+1)
+          locateTask(id)
+          return true
+        }}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
     }}>
       <header className="project-workspace-header">

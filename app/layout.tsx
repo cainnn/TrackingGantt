@@ -7,6 +7,7 @@ import './projects.css'
 import './project-actions.css'
 import './subscription.css'
 import './task-grid.css'
+import './workspace-finder.css'
 import { Toaster } from 'sonner'
 import { StoreProvider } from '@/store/provider'
 

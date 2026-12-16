@@ -1,0 +1,160 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { postTeam, teamRequest } from '@/lib/client/teamRequest'
+import WorkspaceIcon from './WorkspaceIcon'
+
+type Hit = {
+  kind: 'project' | 'task' | 'assignment' | 'comment'
+  project_id: string
+  project_name: string
+  task_id: string | null
+  name: string
+  code?: string
+  is_milestone?: boolean
+  entry_id?: string
+  detail?: string
+  event_time?: string
+}
+const filters = { all: '全部', projects: '项目', tasks: '任务' }
+const labels = { project: '项目', task: '任务', assignment: '任务分配', comment: '新评论' }
+const pageSize = 30
+
+export default function WorkspaceFinder({ notices, close, activeProject, onLeave, onNavigate }: {
+  notices: boolean
+  close: () => void
+  activeProject?: { id: string; locate: (id: string) => boolean }
+  onLeave?: (event: MouseEvent<HTMLAnchorElement>) => void
+  onNavigate: () => void
+}) {
+  const panel = useRef<HTMLDialogElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const results = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<keyof typeof filters>('all')
+  const [offset, setOffset] = useState(0)
+  const [reload, setReload] = useState(0)
+  const [hits, setHits] = useState<Hit[] | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const el = panel.current!
+    const position = () => {
+      const edge = el.parentElement?.querySelector('aside')?.getBoundingClientRect().right || 0
+      el.style.left = (edge + 420 <= window.innerWidth ? edge : 0) + 'px'
+    }
+    position()
+    window.addEventListener('resize', position)
+    el.showModal()
+    search.current?.focus()
+    return () => { window.removeEventListener('resize', position); el.close() }
+  }, [])
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const params = new URLSearchParams({ mode: notices ? 'notices' : filter, q: query.trim(), offset: String(offset) })
+    setError('')
+    setHits(null)
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await teamRequest<Hit[]>('/api/workspace/finder?' + params, { signal })
+        if (signal.aborted) return
+        if (!rows.length && offset > 0) { setOffset(offset - pageSize); return }
+        setHits(rows)
+        results.current?.scrollTo(0, 0)
+      } catch (e) {
+        if (!signal.aborted) setError(e instanceof Error ? e.message : '无法读取结果')
+      }
+    }, query ? 180 : 0)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [notices, filter, query, offset, reload])
+
+  const read = async (item: Hit) => {
+    setBusy(true)
+    setError('')
+    try {
+      await postTeam('/api/workspace/discussions', item.kind === 'assignment'
+        ? { action: 'readAssignments', tasks: [item.task_id] }
+        : { action: 'read', entries: [item.entry_id], projects: [item.project_id] })
+      window.dispatchEvent(new Event('discussion-read'))
+      setReload(v => v + 1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '标记已读失败')
+    } finally { setBusy(false) }
+  }
+  const visit = (event: MouseEvent<HTMLAnchorElement>, item: Hit) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
+    if (activeProject?.id === item.project_id) {
+      // Keep the current draft or history preview alive for same-project results.
+      event.preventDefault()
+      if (item.task_id && !activeProject.locate(item.task_id)) {
+        setError('当前草稿或历史版本中没有这项任务')
+        return
+      }
+    } else {
+      onLeave?.(event)
+      if (event.defaultPrevented) return
+    }
+    onNavigate()
+  }
+
+  const title = notices ? '通知' : '搜索'
+  return <dialog ref={panel} className="workspace-finder" aria-label={'工作区' + title}
+    onClick={e => { if (e.target === panel.current) close() }}
+    onCancel={e => { e.preventDefault(); close() }}
+    onKeyDown={e => {
+      e.stopPropagation()
+      if (e.nativeEvent.isComposing) return
+      const links = Array.from(results.current?.querySelectorAll('a') ?? [])
+      if (e.target === search.current && e.key === 'Enter') { e.preventDefault(); links[0]?.click(); return }
+      if (!['ArrowUp', 'ArrowDown'].includes(e.key) || !links.length) return
+      const index = links.indexOf(e.target as HTMLAnchorElement)
+      if (index < 0 && e.target !== search.current) return
+      e.preventDefault()
+      if (e.key === 'ArrowUp' && index === 0 && search.current) search.current.focus()
+      else links[(index + (e.key === 'ArrowDown' ? 1 : index < 0 ? 0 : -1) + links.length) % links.length].focus()
+    }}>
+    <div className="finder-content">
+      <header>
+        <h2>{title}</h2>
+        {notices && <button type="button" onClick={() => setReload(v => v + 1)}>刷新</button>}
+        <button aria-label={'关闭' + title} type="button" onClick={close}><WorkspaceIcon name="close" size={20}/></button>
+      </header>
+      {notices ? <h3>未读任务分配与评论</h3> : <>
+        <label><WorkspaceIcon name="search" />
+          <input ref={search} type="search" maxLength={200} value={query} placeholder="搜索项目、任务或任务编号"
+            aria-label="搜索项目和任务" onChange={e => { setQuery(e.target.value); setOffset(0) }}/>
+        </label>
+        <div className="finder-tabs">{(Object.keys(filters) as (keyof typeof filters)[]).map(key =>
+          <button type="button" key={key} aria-pressed={filter === key}
+            onClick={() => { setFilter(key); setOffset(0) }}>{filters[key]}</button>)}</div>
+      </>}
+      {error && <p role="alert">{error} <button type="button" onClick={() => setReload(v => v + 1)}>重试</button></p>}
+      <div className="finder-rows" aria-busy={!hits && !error} ref={results}>
+        {!hits && !error && <p role="status">加载中…</p>}
+        {hits?.length === 0 && <p role="status">{notices ? '暂无未读通知' : '没有找到匹配的项目或任务'}</p>}
+        {hits?.slice(0, pageSize).map(item => <div key={item.entry_id || item.task_id || item.project_id}>
+          <Link href={'/projects/' + item.project_id + (item.task_id ? '?task=' + item.task_id : '')}
+            prefetch={false} onClick={e => visit(e, item)}>
+            <WorkspaceIcon name={item.kind === 'project' ? 'folder' : item.kind === 'comment' ? 'message' : 'mine'}/>
+            <span><small>{item.is_milestone ? '里程碑' : labels[item.kind]}
+              {item.kind !== 'project' && ' · ' + item.project_name}{item.code && ' · ' + item.code}</small>
+              <strong>{item.name}</strong>
+              {item.detail && <span>{item.detail}</span>}
+              {item.event_time && <time dateTime={item.event_time}>{new Date(item.event_time).toLocaleString('zh-CN')}</time>}
+            </span>
+          </Link>
+          {notices && <button type="button" disabled={busy} onClick={() => read(item)} title="标为已读"
+            aria-label={'标为已读 · ' + item.name}><WorkspaceIcon name="check" size={16}/></button>}
+        </div>)}
+      </div>
+      {(offset > 0 || (hits?.length ?? 0) > pageSize) && <footer>
+        <button type="button" disabled={!offset || busy} onClick={() => setOffset(offset - pageSize)}>上一页</button>
+        第 {offset / pageSize + 1} 页
+        <button type="button" disabled={!hits || hits.length <= pageSize || busy} onClick={() => setOffset(offset + pageSize)}>下一页</button>
+      </footer>}
+    </div>
+  </dialog>
+}
