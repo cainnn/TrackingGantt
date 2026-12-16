@@ -1,0 +1,43 @@
+.assigned-duration {
+  position:fixed; margin:auto; inset:0; padding:0; border:0; border-radius:10px; font-size:14px;
+  background:#fff; color:#212b36; width:min(450px, calc(100vw - 24px)); max-width:none;
+  max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; box-shadow:0 16px 56px #10325c35;
+}
+.assigned-duration::backdrop { background:rgb(14 31 53 / 28%) }
+.assigned-duration header,.assigned-duration footer { display:flex; align-items:center; gap:10px; padding:12px 20px; background:white }
+.assigned-duration header { border-bottom:1px solid #e2e5e9; justify-content:space-between }
+.assigned-duration header h2 { font-size:16px; font-weight:600 }
+.assigned-duration header button { width:30px; height:30px; color:#576574; font-size:24px; line-height:1 }
+.assigned-duration section { padding:16px 20px; overflow-wrap:anywhere }
+.assigned-duration .duration-project { font-size:12px; color:#606b76 }
+.assigned-duration h3 { font-size:17px; margin:3px 0; font-weight:600 }
+.assigned-duration .duration-cutoff { font-size:13px; color:#b3283a; border-left:2px solid #d64355; padding-left:8px; margin:8px 0 18px }
+.assigned-duration .duration-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; font-size:13px; color:#4d5a69 }
+.assigned-duration label { display:grid; gap:5px; min-width:0; font-size:13px; color:#4d5a69 }
+.assigned-duration .duration-pair strong { display:block; font-size:18px; font-weight:600; line-height:38px; color:#263546; margin-top:5px }
+.assigned-duration input { width:100%; min-width:0; background:#fff; border:1px solid #bfcbd6; padding:7px 9px; border-radius:5px; height:38px; color:#202935; font-size:15px }
+.assigned-duration small { display:block; margin:8px 0 16px; line-height:1.55; color:#536377; font-size:12px }
+.assigned-duration .duration-preview { padding:12px; margin:8px 0 16px; border:1px solid #c5dff8; background:#f1f7fe; border-radius:6px; font-size:13px }
+.assigned-duration .duration-preview>div { display:flex; gap:8px; align-items:baseline; justify-content:space-between; margin-block:3px; font-variant-numeric:tabular-nums }
+.assigned-duration .duration-preview span:first-child { flex:none }
+.assigned-duration .duration-preview span:last-child { text-align:right }
+.assigned-duration [role=alert],.assigned-duration .duration-preview p { color:#b53137; font-size:13px; margin-top:9px }
+.assigned-duration footer { justify-content:flex-end; border-top:1px solid #e1e5e9; position:sticky; bottom:0 }
+.assigned-duration footer button,.task-participation .duration-open { padding:7px 14px; border-radius:5px; border:1px solid #c9d2de; font-weight:500 }
+.assigned-duration footer [type=submit] { color:white; background:#1165be; border-color:#1165be }
+.assigned-duration button:disabled { opacity:.5; cursor:default }
+.assigned-duration :is(button,input):focus-visible { outline:2px solid #246fc9; outline-offset:1px }
+.task-participation .assigned-switch,.task-participation .locate-assignment { color:#1366bd; font-weight:550 }
+.task-participation .assigned-switch:hover,.task-participation .locate-assignment:hover { text-decoration:underline }
+.task-participation .assignment-tools,.task-participation .assignment-duration {
+  display:flex; align-items:center; justify-content:space-between; gap:6px 10px; flex-wrap:wrap; font-size:13px
+}
+.task-participation .assignment-duration { border:1px solid #dce5ee; border-radius:7px; padding:11px 13px }
+.task-participation .assignment-duration strong { display:block; margin-top:2px; font-weight:600; font-size:16px }
+.task-participation .duration-open { border-color:#bad4ef; color:#0d62b7; background:#f8fbff }
+.task-participation .duration-open:hover { background:#e2f0ff }
+@media(max-width:540px){
+  .assigned-duration section { padding:14px }
+  .assigned-duration :is(header,footer) { padding:10px 14px }
+  .assigned-duration input { font-size:16px }
+}

@@ -571,6 +571,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </div>
       {!shared&&!viewSnapshot&&user.role!=='view'&&right&&(isContributor(right)||right==='commenter')&&
         <TaskParticipation key={projectId+right} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={right}
+          hourly={isMinute} onLocate={id=>{setExpandAllSignal(n=>n+1);locateTask(id)}}
+          onDurationSaved={()=>{workspace.reload();requestAnimationFrame(livePlan.check)}}
           tasks={displayedTasks} selected={selectedIds[0]} workspace={viewWorkspace} progressMode={progressMode}
           statusDate={progressStatusDate} settings={activeSettings} busy={!workspace.ready||workspace.loading||workspace.saving}
           error={workspace.error} onSave={workspace.save} reload={workspace.reload}/>}
