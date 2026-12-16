@@ -34,7 +34,8 @@ export function EnrollMember({task,initial='',candidate,busy,error,mailReady,sen
       </div>}
     <div className="enroll-access">
       {candidate?.workspaceOwner?<p>工作区所有者可查看和编辑全部项目。</p>:
-        <div>项目权限<AccessSelect describe disabled={busy||candidate?.viewer} value={candidate?.viewer?'view':access} onChange={setAccess}/></div>}
+        <div>项目权限<AccessSelect describe={!candidate?.viewer} disabled={busy||candidate?.viewer} value={candidate?.viewer?'view':access} onChange={setAccess}/>
+          {candidate?.viewer&&<small>工作区只读成员加入后可查看此项目的全部任务。</small>}</div>}
       {task&&<label>预计总工时（小时）<input type="number" name="hours" min="0" max="100000" step=".01"
         required disabled={task.automatic} defaultValue={task.hours}/>
         {task.automatic&&<small>按工期和可用工时自动计算</small>}</label>}

@@ -84,10 +84,14 @@ export async function enrollProjectMember(db:PoolClient,user:JwtPayload,project:
     }
   }
   if(recipient.role==='administrator'&&recipient.team_role!=='owner')throw new InputError('请选择当前工作区成员',403)
-  const viewer=recipient.team_role==='viewer'
+  // A workspace viewer sees the entire project when added as read-only.
+  // Matching an email must not silently widen an assigned-only request.
+  if(recipient.team_role==='viewer' && (grant.mode!=='view'||grant.right!==null)) {
+    throw new InputError('这是工作区只读成员。若允许查看全部项目任务，请明确选择「只读」。',409)
+  }
   const inserted=await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode,project_right)
     VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING user_id`,
-    [project.id,recipient.id,viewer?'view':grant.mode,viewer?null:grant.right])
+    [project.id,recipient.id,grant.mode,grant.right])
   const invitation=created?await sendableLink(db,user,project,recipient.id):{links:[],mailReady:false}
   return {member:{id:recipient.id,username:recipient.username,pending:recipient.pending_activation},
     created,joined:!!inserted.rowCount,...invitation}
