@@ -75,6 +75,7 @@ async function run(){
   await change(owner.token,1,'withdraw',{requestId:applied.pending.id})
   const member=await accept(invite,'accept',{username:'manager_'+key,password})
   const privateView=await get(member.token)
+  assert.equal(privateView.storage,null)
   assert.equal(privateView.manage,false)
   assert.equal(privateView.billing,null)
   assert.deepEqual(privateView.events,[])
@@ -94,6 +95,12 @@ async function run(){
   await api(guest,'/projects/'+project)
   const reserve=(await dir({action:'invite',emails:'reserved_'+key+'@example.invalid'})).links[0]
   if(process.argv.includes('--browser'))await browserFlow({owner,token,admin,team,get,member})
+  let sample
+  if(process.argv.includes('--browser')){
+    sample=(await api(token,'/projects','POST',{name:'设备交付计划',start_date:'2026-12-08',end_date:'2026-12-15',status_date:'2026-12-08',time_granularity:'day',use_template:false},201)).id
+    await api(token,'/tasks/'+sample,'POST',Array.from({length:20},(_,i)=>({id:randomUUID(),task_code:String(i+1),name:'站点 '+(i+1)+' 设备验收',parent_id:null,start_date:'2026-12-08T00:00:00',end_date:'2026-12-11T00:00:00',duration:4320,auto_schedule:false})),201)
+    await exportChecks(token,sample,true)
+  }
   const beforeExpiration=await get()
   assert.equal(beforeExpiration.summary.plan,'trial')
   const expire=()=>db.query("UPDATE team_subscriptions SET anchor_at=now()-interval '15 days',period_start=now()-interval '15 days',ends_at=now()-interval '1 day',auto_renew=false WHERE team_id=$1",[team])
@@ -128,6 +135,22 @@ async function run(){
   await api(guest,'/projects/'+project)
   await api(null,share)
   await accept(reserve)
+  if(sample)await exportChecks(token,sample,false)
+  const fileBody=Buffer.from('会员附件统计 · '+key)
+  const upload=async name=>{
+    const res=await fetch(new URL('/api/workspace/activity?upload=1&project='+project+'&name='+name,url),{method:'POST',headers:{Authorization:'Bearer '+token},body:fileBody})
+    assert.equal(res.status,200);checked++
+    return (await res.json()).value.id
+  }
+  const fileIds=await Promise.all([upload('a.txt'),upload('b.txt')])
+  assert.deepEqual((await get()).storage,{used:2*fileBody.length,limit:5000000000})
+  await api(token,'/workspace/activity','POST',{action:'remove',project,id:fileIds[0]})
+  assert.equal((await get()).storage.used,fileBody.length)
+  const download=await fetch(new URL('/api/workspace/activity?download='+fileIds[1],url),{headers:{Authorization:'Bearer '+token}})
+  assert.equal(download.status,200);checked++
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()),fileBody)
+  await api(token,'/workspace/activity','POST',{action:'remove',project,id:fileIds[1]})
+  assert.equal((await get()).storage.used,0)
   await dir({action:'seats',limit:null},409)
   await dir({action:'invite',emails:'a'+key+'@example.invalid,b'+key+'@example.invalid,c'+key+'@example.invalid'},409)
   assert.equal((await get()).seats.reserved,1)
@@ -542,6 +565,69 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
     assert.deepEqual(errors,[])
     assert.deepEqual(denied,[])
     console.log('An open editor retained the unsaved task name across suspension, approval and reactivation')
+  }
+  async function exportChecks(actor,project,trial) {
+    const page=await open(actor,'/projects/'+project)
+    const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'membership-download-'))
+    const cdp=await page.createCDPSession()
+    await cdp.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:folder})
+    try{
+      await page.waitForSelector('.chart-export-button:not(:disabled)',{visible:true})
+      for(const format of ['png','pdf']){
+        await page.click('.chart-export-button')
+        await page.waitForSelector('.gantt-export-dialog[open]')
+        await page.select('.gantt-export-dialog select',format)
+        assert.equal(!!(await page.$('.gantt-trial-note')),trial)
+        if(trial&&format==='pdf')await shot(page,'trial-export')
+        await page.click('[data-action=download-plan]')
+        await page.waitForSelector('.gantt-export-dialog[open]',{hidden:true})
+        let name
+        for(let i=0;!name&&i<80;i++){
+          name=fs.readdirSync(folder).find(n=>n.endsWith('.'+format))
+          if(!name)await new Promise(r=>setTimeout(r,100))
+        }
+        assert.ok(name,'missing '+format)
+        const bytes=fs.readFileSync(path.join(folder,name))
+        const pages=[]
+        if(format==='png') {
+          assert.equal(bytes.subarray(1,4).toString(),'PNG')
+          pages.push(bytes)
+        }else{
+          assert.equal(bytes.subarray(0,4).toString(),'%PDF')
+          let at=0
+          for(;;){
+            const start=bytes.indexOf(Buffer.from([255,216,255]),at)
+            if(start===-1)break
+            const end=bytes.indexOf(Buffer.from([255,217]),start+3)
+            assert.ok(end>start)
+            pages.push(bytes.subarray(start,end+2))
+            at=end+2
+          }
+          assert.equal(pages.length,2,'a chart with 20 rows must export both PDF pages')
+        }
+        for(const picture of pages) {
+          const count=await page.evaluate(async src=>{
+            const img=new Image(); img.src=src;await img.decode()
+            const scale=img.width/841.89
+            const canvas=document.createElement('canvas')
+            canvas.width=Math.round(160*scale);canvas.height=Math.round(18*scale)
+            const ctx=canvas.getContext('2d')
+            ctx.drawImage(img,Math.round((canvas.width-img.width)/2),-img.height+Math.round(23*scale))
+            const d=ctx.getImageData(0,0,canvas.width,canvas.height).data
+            let dark=0
+            for(let i=0;i<d.length;i+=4)if(d[i]<185&&d[i+3]===255)dark++
+            return dark
+          },'data:image/'+(format==='png'?'png':'jpeg')+';base64,'+picture.toString('base64'))
+          if(trial)assert.ok(count>130,'missing trial label on '+format+' footer: '+count)
+          else assert.equal(count,0,'paid export must not have a trial label')
+        }
+      }
+      console.log('Downloaded PNG and both PDF pages verified for '+(trial?'trial':'active plan'))
+    }finally {
+      await close(page)
+      for(const item of fs.readdirSync(folder))fs.unlinkSync(path.join(folder,item))
+      fs.rmdirSync(folder)
+    }
   }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
   if(browser)await browser.close()
