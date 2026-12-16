@@ -7,6 +7,7 @@ import {PROJECT_HEALTH,type ProjectHealth} from '@/lib/projectWorkspace'
 import WorkspaceIcon from './WorkspaceIcon'
 import {useAppSelector} from '@/store/hooks'
 import {PLAN_NAMES} from '@/lib/subscription'
+import SubscriptionSync from './Subscription/SubscriptionSync'
 import AppLogo from './AppLogo'
 
 import {TEAM_SECTIONS,type TeamSection} from '@/lib/teamWorkspace'
@@ -50,12 +51,12 @@ export default function WorkspaceShell({ children, section, username, administra
   const [items,setItems]=useState<{id:string;name:string;health_status:ProjectHealth}[]>([]),[error,setError]=useState('')
   useEffect(()=>{setMobile(false);setDirectory(false)},[section,teamName])
   useEffect(()=>{
-    if(!directory)return
+    if(!directory||subscription?.expired)return
     let current=true
     setItems([]);setError('')
     teamRequest<typeof items>('/api/projects?fields=menu').then(v=>current&&setItems(v)).catch(e=>current&&setError(e.message))
     return()=>{current=false}
-  },[directory,teamName])
+  },[directory,teamName,subscription?.expired])
   useEffect(()=>{
     const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMobile(false);setDirectory(false)}}
     window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)
@@ -77,9 +78,9 @@ export default function WorkspaceShell({ children, section, username, administra
         <div className="directory-control" data-active={section === "projects" || section === "gantt"}>
           {onSectionChange ? <button type="button" aria-current={section === 'projects' ? 'page' : undefined} onClick={() => onSectionChange('projects')} title="所有项目"><WorkspaceIcon name="folder" /><span className="sidebar-label">所有项目</span></button>
           : <Link href="/dashboard" onClick={onLeave} title="返回项目列表"><WorkspaceIcon name="folder" /><span className="sidebar-label">所有项目</span></Link>}
-          <button aria-expanded={directory} aria-label="展开项目目录" title="展开项目目录" onClick={()=>{setDirectory(!directory);setCollapsed(false)}}><WorkspaceIcon name={directory ? "down" : "right"} size={15} /></button>
+          <button aria-expanded={directory} disabled={subscription?.expired} aria-label="展开项目目录" title="展开项目目录" onClick={()=>{setDirectory(!directory);setCollapsed(false)}}><WorkspaceIcon name={directory ? "down" : "right"} size={15} /></button>
         </div>
-        {directory&&<div className="project-directory"><input type="search" value={query} aria-label="搜索项目目录" placeholder="搜索项目" onChange={e=>setQuery(e.target.value)}/>
+        {directory&&!subscription?.expired&&<div className="project-directory"><input type="search" value={query} aria-label="搜索项目目录" placeholder="搜索项目" onChange={e=>setQuery(e.target.value)}/>
           <select aria-label="目录项目状态" value={health} onChange={e=>setHealth(e.target.value)}><option value="">全部状态</option>{Object.entries(PROJECT_HEALTH).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select>
           {error&&<p role="alert">{error}</p>}{items.filter(p=>p.name.toLowerCase().includes(query.toLowerCase())&&(!health||p.health_status===health)).map(p=><Link key={p.id} href={'/projects/'+p.id} onClick={onLeave}>{p.name}</Link>)}</div>}
         {onSectionChange ? <button type="button" aria-current={section === 'portfolios' ? 'page' : undefined} onClick={() => onSectionChange('portfolios')} title="项目组合"><WorkspaceIcon name="portfolios" /><span className="sidebar-label">项目组合</span></button> : <Link href="/dashboard?view=portfolios" onClick={onLeave} title="项目组合"><WorkspaceIcon name="portfolios" /><span className="sidebar-label">项目组合</span></Link>}
@@ -102,5 +103,6 @@ export default function WorkspaceShell({ children, section, username, administra
       </div>
     </aside>
     <main className="workspace-main">{children}</main>
+    <SubscriptionSync project={section==='gantt'}/>
   </div>
 }

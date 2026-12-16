@@ -33,6 +33,12 @@ export default function Membership({team,openTeams}:{team:string;openTeams:()=>v
     finally{if(v===version.current)load(false)}
   },[dispatch,team])
   useEffect(()=>{void refresh();return()=>{version.current++}},[refresh])
+  useEffect(()=>{
+    if (review || busy)return
+    const update=()=>{if(document.visibilityState==='visible')void refresh()}
+    window.addEventListener('focus',update)
+    return()=>window.removeEventListener('focus',update)
+  },[review,busy,refresh])
   function open(value:Review|null) {
     setError('');announce('');showReview(value)
   }

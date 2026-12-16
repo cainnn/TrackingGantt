@@ -34,7 +34,7 @@ type CompatibleChatParams = ChatCompletionCreateParamsNonStreaming & {
 
 export async function POST(req: NextRequest) {
   const auth = await getAuthUser(req)
-  if (!auth.ok) return NextResponse.json(auth, { status: 401 })
+  if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
 
   if (!process.env.OPENAI_API_KEY) {
     return NextResponse.json(failure('OPENAI_API_KEY not configured', 500), { status: 500 })

@@ -29,5 +29,10 @@ export function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Pro
     }))
   }
 
-  return fetch(input, { credentials: 'include', ...init, headers })
+  return fetch(input, { credentials: 'include', ...init, headers }).then(response=>{
+    if(response.status===402 && path!=='/api/auth/session' && typeof window!=='undefined'){
+      window.dispatchEvent(new Event('subscription-check'))
+    }
+    return response
+  })
 }

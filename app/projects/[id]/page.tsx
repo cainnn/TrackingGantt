@@ -377,7 +377,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [dispatch, projectId, viewSnapshot, restoreReview, restoring, draftChanged])
 
   useEffect(() => {
-    if (!user) { router.push('/login'); return }
+    if (!user?.id) { router.push('/login'); return }
 
     dispatch(setCurrentProject(null))
     dispatch(clearTasks())
@@ -420,7 +420,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     return () => {
       cancelled = true
     }
-  }, [user, projectId, token, dispatch, router])
+  // A subscription status refresh must not reinitialize a live draft.
+  }, [user?.id, user?.teamId, projectId, token, dispatch, router])
 
   // ── 未保存提醒 ──────────────────────────────────────────────────────
   useEffect(() => {

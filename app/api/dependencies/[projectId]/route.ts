@@ -42,7 +42,7 @@ async function logDepLifecycle(
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const auth = await getAuthUser(req)
-    if (!auth.ok) return NextResponse.json(auth, { status: 401 })
+    if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
     const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
     const { projectId } = await params
 
@@ -185,7 +185,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
 export async function PUT(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
-  if (!auth.ok) return NextResponse.json(auth, { status: 401 })
+  if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
   const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
   const { projectId } = await params
 
@@ -285,7 +285,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
 export async function DELETE(req: NextRequest, { params }: Params) {
   const auth = await getAuthUser(req)
-  if (!auth.ok) return NextResponse.json(auth, { status: 401 })
+  if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
   const writeBlock = await requireProjectWrite(auth,(await params).projectId); if (writeBlock) return writeBlock
   const { projectId } = await params
 

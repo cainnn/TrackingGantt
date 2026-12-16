@@ -56,7 +56,7 @@ export default function AuthPage({ children, register = false }: { children: Rea
     <section className="auth-entry">
       <div className="auth-form-panel">
         <h1>{register ? '创建账号' : '登录工作区'}</h1>
-        <p>{register ? '注册后将创建你的团队。加入已有团队请使用邀请链接。' : '使用用户名或邮箱登录，继续跟进项目。'}</p>
+        <p>{register ? '新团队可免费试用全部功能 14 天，到期不扣款。加入已有团队请使用邀请链接。' : '使用用户名或邮箱登录，继续跟进项目。'}</p>
         {children}
         <div className="auth-next">
           {register ? '已有账号？' : '没有账号？'}
