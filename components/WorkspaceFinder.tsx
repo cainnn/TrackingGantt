@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { watchProjectVisibility } from '@/lib/client/useVisibleProjects'
 import { postTeam, teamRequest } from '@/lib/client/teamRequest'
 import WorkspaceIcon from './WorkspaceIcon'
 
@@ -59,18 +60,24 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
     const params = new URLSearchParams({ mode: notices ? 'notices' : filter, q: query.trim(), offset: String(offset) })
     setError('')
     setReply(null)
-    const timer = setTimeout(async () => {
+    let loading=false
+    const update=async (initial=false) => {
+      if(loading)return
+      loading=true
       try {
-        const rows = await teamRequest<Hit[]>('/api/workspace/finder?' + params, { signal })
+        const rows = await teamRequest<Hit[]>('/api/workspace/finder?' + params, { signal,cache:'no-store' })
         if (signal.aborted) return
         if (!rows.length && offset > 0) { setOffset(offset - pageSize); return }
         setReply({key, rows})
-        results.current?.scrollTo(0, 0)
+        setError('')
+        if(initial)results.current?.scrollTo(0, 0)
       } catch (e) {
-        if (!signal.aborted) setError(e instanceof Error ? e.message : '无法读取结果')
-      }
-    }, query ? 180 : 0)
-    return () => { controller.abort(); clearTimeout(timer) }
+        if (!signal.aborted) {setReply(null);setError(e instanceof Error ? e.message : '无法读取结果')}
+      } finally {loading=false}
+    }
+    const timer=setTimeout(()=>void update(true),query ? 180 : 0)
+    const stop=watchProjectVisibility(()=>void update())
+    return () => { controller.abort(); clearTimeout(timer); stop() }
   }, [notices, filter, query, offset, key])
 
   const read = async (item: Hit) => {

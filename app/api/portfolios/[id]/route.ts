@@ -54,9 +54,9 @@ async function mutate(req: NextRequest, { params }: Params, remove: boolean) {
       const allowed = (await client.query(`SELECT p.id FROM projects p WHERE p.id=ANY($1::uuid[]) AND (${access.sql}) FOR SHARE`, [body.projectIds, ...access.values])).rows
       if (allowed.length !== body.projectIds.length) { await client.query('ROLLBACK'); return NextResponse.json(failure('部分项目不存在或无权访问', 403), { status: 403 }) }
       await client.query('UPDATE portfolios SET name=$2, description=$3, revision=revision+1 WHERE id=$1', [id, body.name, body.description])
-      // Archived projects are absent from the editor. Keep their links for a later restore.
+      // Leave hidden links untouched when editing the visible part of a portfolio.
       await client.query(`DELETE FROM portfolio_projects pp USING projects p
-        WHERE pp.portfolio_id=$1 AND p.id=pp.project_id AND p.archived_at IS NULL`, [id])
+        WHERE pp.portfolio_id=$1 AND p.id=pp.project_id AND (${access.sql})`, [id,...access.values])
       for (const projectId of body.projectIds) await client.query('INSERT INTO portfolio_projects VALUES($1,$2)', [id, projectId])
     }
     await client.query('COMMIT'); return NextResponse.json(success({ updated: true }))

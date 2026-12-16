@@ -49,7 +49,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
     {!data?(!error&&<p>正在读取团队目录…</p>):<>
     <p className="directory-note">{tab==='resources'?'虚拟资源只用于排期、工作负载与成本，无登录账号，不占席位。转换为真实用户请进入对应项目的「人员 → 虚拟资源」。':
       project?'已激活的成员可以分配任务。项目权限决定成员能查看和修改的内容，分配任务不会改变权限。':
-      '接受邀请后才能登录工作区。加入具体项目后，成员才能查看该项目和接收任务分配。'}</p>
+      '工作区所有者可查看本工作区的全部项目。团队管理员和成员只看到自己加入的项目，任务分配不会自动授予项目权限。'}</p>
     {!project&&seats&&<div className="seat-summary"><span>已激活 <strong>{seats.active}</strong></span><span>邀请预留 <strong>{seats.reserved}</strong></span><span>可用席位 <strong>{seats.seat_limit===null?'不限':seats.seat_limit-seats.active-seats.reserved}</strong></span>{user?.role==='administrator'&&(isPlan(user.subscription?.plan)?<a href="/dashboard?view=subscription">调整套餐席位</a>:<button onClick={()=>open('seats')}>设置席位</button>)}{user?.role==='administrator'&&<button onClick={()=>open(action==='mail'?'':'mail')}>发件邮箱设置</button>}</div>}
     <div className="directory-tools"><input type="search" placeholder={tab==='resources'?'搜索虚拟资源':'搜索成员'} aria-label="搜索团队目录" value={search} onChange={e=>setSearch(e.target.value)}/>
       {manage&&tab==='members'&&<>{project&&<button onClick={()=>open('grant')}>从工作区添加</button>}<button className="primary-action" onClick={()=>open('invite')}>邀请成员</button></>}
@@ -87,17 +87,17 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
             <td><div className="directory-person"><i aria-hidden="true">{m.username.slice(0,1).toUpperCase()}</i>
               <div><strong>{m.username}</strong>{m.id===user?.id&&<span>（我）</span>}{m.email&&<small>{m.email}</small>}</div>
             </div></td>
-            <td>{project?(editable&&m.role!=='viewer'?<AccessSelect managerOption value={mode} disabled={busy} label={m.username+'的项目权限'}
+            <td>{project?(editable&&m.role!=='viewer'&&m.role!=='owner'?<AccessSelect managerOption value={mode} disabled={busy} label={m.username+'的项目权限'}
               onChange={next=>save({action:'grant',members:[m.id],...grantOptions(next)})}/>:
-              <strong>{m.owner?'项目所有者':m.super?'超级管理员':rightTitle(mode)}</strong>):
+              <strong>{m.owner?'项目所有者':m.role==='owner'?'工作区所有者':rightTitle(mode)}</strong>):
               m.super?'超级管理员':roles[m.role]}
-              {project&&!m.owner&&!m.super&&<small>{rightDescription(mode)}</small>}
+              {project&&!m.owner&&<small>{m.role==='owner'?'可查看和编辑本工作区全部项目':rightDescription(mode)}</small>}
             </td>
             <td><span className="member-state">已激活</span>
               <ResourceLoadLink kind="member" id={m.id} name={m.username}/></td>
             {!project&&manage&&personal&&<td className="member-availability"><MemberCalendar member={m} onChanged={()=>setRevision(n=>n+1)}/></td>}
             {project&&manage&&<td>{editable&&<button disabled={busy}
-              onClick={()=>confirm('移除 '+m.username+' 的项目访问权限？')&&save({action:'removeFromProject',member:m.id})}>移出项目</button>}</td>}
+              onClick={()=>confirm(m.role==='owner'?'将 '+m.username+' 移出项目人员列表？该账号作为工作区所有者仍可访问本项目。':'移除 '+m.username+' 的项目访问权限？')&&save({action:'removeFromProject',member:m.id})}>移出项目</button>}</td>}
           </tr>
         })}</tbody>
       </table>

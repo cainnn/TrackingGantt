@@ -7,6 +7,20 @@ import { setProjects } from '@/store/slices/projectSlice'
 import { PROJECT_SCOPE_HEADER, WORKSPACE_HEADER, workspaceKey } from '../projectVisibility'
 import { authFetch } from './authFetch'
 
+/** Check while visible and immediately after returning to an open tab. */
+export function watchProjectVisibility(update:()=>void) {
+  const check=()=>{if(!document.hidden)update()}
+  const timer=window.setInterval(check,15000)
+  const events=['focus','pageshow','online','project-scope-check']
+  for(const name of events)window.addEventListener(name,check)
+  document.addEventListener('visibilitychange',check)
+  return ()=>{
+    window.clearInterval(timer)
+    for(const name of events)window.removeEventListener(name,check)
+    document.removeEventListener('visibilitychange',check)
+  }
+}
+
 /** Refresh all mounted project selectors together when a grant changes. */
 export function useVisibleProjects(refresh:number) {
   const {user,token}=useAppSelector(s=>s.auth)
@@ -74,25 +88,14 @@ export function useVisibleProjects(refresh:number) {
         if(!closed)setLoading(false)
       }
     }
-    const check=()=>{if(!document.hidden)void update()}
     setLoading(true)
     setError('')
     void update()
-    const timer=window.setInterval(check,15000)
-    window.addEventListener('focus',check)
-    window.addEventListener('pageshow',check)
-    window.addEventListener('online',check)
-    window.addEventListener('project-scope-check',check)
-    document.addEventListener('visibilitychange',check)
+    const stop=watchProjectVisibility(update)
     return ()=>{
       closed=true
       controller.abort()
-      window.clearInterval(timer)
-      window.removeEventListener('focus',check)
-      window.removeEventListener('pageshow',check)
-      window.removeEventListener('online',check)
-      window.removeEventListener('project-scope-check',check)
-      document.removeEventListener('visibilitychange',check)
+      stop()
     }
   },[user,token,dispatch,refresh])
   return {loading,error,generation}

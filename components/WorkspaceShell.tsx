@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode, type MouseEvent } from 'react'
 import Link from 'next/link'
+import {watchProjectVisibility} from '@/lib/client/useVisibleProjects'
 import {teamRequest} from '@/lib/client/teamRequest'
 import {PROJECT_HEALTH,type ProjectHealth} from '@/lib/projectWorkspace'
 import WorkspaceIcon from './WorkspaceIcon'
@@ -54,11 +55,24 @@ export default function WorkspaceShell({ children, section, username, administra
   const [items,setItems]=useState<{id:string;name:string;health_status:ProjectHealth}[]>([]),[error,setError]=useState('')
   useEffect(()=>{setMobile(false);setDirectory(false)},[section,teamName])
   useEffect(()=>{
-    if(!directory||subscription?.expired)return
-    let current=true
     setItems([]);setError('')
-    teamRequest<typeof items>('/api/projects?fields=menu').then(v=>current&&setItems(v)).catch(e=>current&&setError(e.message))
-    return()=>{current=false}
+    if(!directory||subscription?.expired)return
+    const controller=new AbortController()
+    const {signal}=controller
+    let loading=false
+    const update=async()=>{
+      if(loading)return
+      loading=true
+      try {
+        const rows=await teamRequest<typeof items>('/api/projects?fields=menu',{signal,cache:'no-store'})
+        if(!signal.aborted){setItems(rows);setError('')}
+      } catch {
+        if(!signal.aborted){setItems([]);setError('项目目录暂时不可用')}
+      } finally {loading=false}
+    }
+    void update()
+    const stop=watchProjectVisibility(update)
+    return()=>{controller.abort();stop()}
   },[directory,teamName,subscription?.expired])
   useEffect(()=>{
     const close=(e:KeyboardEvent)=>{

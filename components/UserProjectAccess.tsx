@@ -180,7 +180,7 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
                     if (item?.type === 'project' && selectedUser && canEdit) void associate(selectedUser.id, item.id, linked)
                   }}
                   className={`min-h-64 rounded-lg border-2 border-dashed p-3 ${dropTarget === `column:${linked}` ? 'border-blue-400 bg-blue-50' : 'border-gray-200 bg-gray-50'}`}>
-                  <h5 className="mb-3 text-sm font-medium text-gray-700">{isAdministrator ? '全部项目' : linked ? '已关联' : '未关联'} <span className="text-gray-400">{list.length}</span></h5>
+                  <h5 className="mb-3 text-sm font-medium text-gray-700">{isAdministrator ? (isOwner ? '全部项目' : '已加入的项目') : linked ? '已关联' : '未关联'} <span className="text-gray-400">{list.length}</span></h5>
                   <div className="max-h-[520px] space-y-2 overflow-y-auto">{list.map(p => projectCard(p, linked))}</div>
                   {!list.length && <p className="py-12 text-center text-xs text-gray-400">{projectSearch ? '没有匹配的项目' : linked ? '拖动项目到这里进行关联' : '拖动已关联项目到这里移除权限'}</p>}
                 </div>
