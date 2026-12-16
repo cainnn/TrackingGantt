@@ -1,0 +1,60 @@
+.task-register { container:personal-register / inline-size; min-width:0 }
+.task-register .register-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; border-bottom:1px solid #e1e4e7; margin-bottom:12px }
+.register-heading nav { display:flex; align-items:stretch; gap:16px; flex-wrap:wrap }
+.register-heading button { font-size:13px; font-weight:500; min-height:36px; color:#414950; padding:5px 0; border-bottom:2px solid transparent }
+.register-heading nav button { font-size:14px; line-height:1.6 }
+.register-heading button[aria-pressed=true] { color:#0966c0; border-color:currentColor; font-weight:600 }
+.register-heading b,.task-register .register-group b { font-weight:400; font-variant-numeric:tabular-nums; opacity:.76; margin-left:3px }
+.register-heading>button:enabled:hover,.task-register .workspace-table th button:hover { color:#0a60b7 }
+.task-register .register-sort { display:inline-flex; gap:3px }
+.task-register .resource-tools label { display:inline-flex; align-items:center; gap:4px; cursor:pointer }
+.task-register .resource-tools input[type=checkbox] { accent-color:#1469be }
+.task-register .register-notice { display:flex; justify-content:space-between; gap:8px; overflow-wrap:anywhere; padding:8px 10px; color:#096249; background:#edfaf4; font-size:13px }
+.register-notice button { flex:none }
+.task-register .load-table-scroll { overflow:auto; margin-inline:-1px }
+.task-register .workspace-table { width:100%; border-collapse:collapse; white-space:nowrap; font-size:13px }
+.task-register .workspace-table :is(td,th) { padding:8px; border-bottom:1px solid #e4e6e8; color:#2b3035; text-align:left }
+.task-register .workspace-table th { color:#586068; font-size:12px; background:#f7f8f9; font-weight:500 }
+.task-register .workspace-table .register-group th { padding:6px 8px; background:#f0f3f6; color:#242d37; white-space:normal; overflow-wrap:anywhere; font-weight:600; font-size:13px }
+.task-register .register-group button { text-align:left; max-width:100%; min-height:24px; overflow-wrap:anywhere }
+.task-register .register-group small { display:inline-block; padding:0 6px; margin-left:12px; color:#a33547; font-size:12px; font-weight:500; border-left:2px solid #ed737b }
+.task-register .workspace-table .register-title { width:30%; font-size:14px }
+.task-register .register-title a { color:#24282d; text-decoration:none }
+.task-register .register-title a:hover { color:#0b68c0; text-decoration:underline }
+.task-register .register-title b { color:#586068; font-weight:500; padding-right:7px }
+.task-register .workspace-table .register-project { white-space:normal; width:16%; font-size:12px; color:#56616a }
+.task-register .register-person .task-owner-label { max-width:135px; min-width:80px }
+.task-register .register-stage { display:inline-block; border-radius:16px; color:white; background:#737b80; font-size:12px; padding:1px 8px }
+.task-register .register-stage::before { display:inline-block; content:''; width:5px; height:5px; border-radius:50%; margin-right:5px; vertical-align:2px; background:currentColor }
+.task-register .register-stage[data-stage=in_progress] { background:#ffad33; color:#452800 }
+.task-register .register-stage[data-stage=done] { background:#49c1d4; color:#073d46 }
+.task-register .register-stage[data-stage=waiting] { background:#fae6da; color:#903f1a }
+.task-register .duration-trigger { color:#0c5eae; padding:3px 4px; margin:-3px -4px; border-radius:4px }
+.task-register .duration-trigger span { font-size:12px; margin-left:3px }
+.task-register .duration-trigger:hover { background:#e9f4ff }
+.task-register [data-overdue] .register-title :is(a,em) { color:#b42537 }
+.task-register .register-title em { margin-left:6px; font-weight:500; font-size:12px; font-style:normal }
+@container personal-register (max-width:850px) {
+  .task-register .workspace-table,.task-register .workspace-table tbody { display:block; min-width:0; width:100% }
+  .task-register .workspace-table thead { display:none }
+  .task-register .workspace-table .register-group { display:block }
+  .task-register .workspace-table .register-group th { display:flex; flex-wrap:wrap; align-items:center; gap:5px }
+  .task-register .workspace-table .register-group small { margin-left:0 }
+  .task-register .workspace-table [data-register-task] {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:5px 10px; border-bottom:1px solid #e5e8eb; padding:10px 5px;
+  }
+  .task-register .workspace-table [data-register-task] td { display:flex; align-items:center; gap:5px; border:0; white-space:normal; width:auto; min-width:0; padding:0; font-size:12px; overflow-wrap:anywhere; flex-wrap:wrap }
+  .task-register .workspace-table [data-register-task] td[data-label]::before { content:attr(data-label); color:#667382 }
+  .task-register .workspace-table [data-register-task] .register-title { grid-column:1/-1; font-size:14px; font-weight:550 }
+  .task-register .workspace-table [data-register-task] .register-person { justify-self:end; max-width:100% }
+  .task-register .workspace-table [data-register-task] .register-person .task-owner-label { min-width:0 }
+  .task-register .workspace-table [data-register-task] .duration-trigger { min-height:30px; background:#eef6ff }
+  .task-register .workspace-table [data-register-task] td:nth-child(6) { grid-column:1/-1 }
+}
+@container personal-register (max-width:420px) {
+  .task-register .register-heading nav { justify-content:space-between; gap:2px; width:100% }
+  .task-register .register-heading nav button { font-size:13px }
+  .task-register .register-heading { gap:2px }
+  .task-register .resource-tools { gap:6px }
+  .task-register .resource-tools select { max-width:100%; min-width:0; font-size:12px; padding-inline:4px }
+}

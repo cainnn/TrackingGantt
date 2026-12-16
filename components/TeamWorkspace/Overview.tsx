@@ -22,8 +22,24 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
   const [data,setData]=useState<OverviewData|null>(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0)
   const [refreshing,setRefreshing]=useState(false)
   useEffect(()=>{
-    let current=true
     if(view!=='load')setData(null)
+  },[view,filter,scope])
+  useEffect(()=>{
+    if(view!=='mine')return
+    function update() {
+      if (!document.hidden && !document.querySelector('.assigned-duration[open]')) setRefresh(n=>n+1)
+    }
+    window.addEventListener('focus',update)
+    document.addEventListener('visibilitychange',update)
+    const timer=window.setInterval(update,30000)
+    return ()=>{
+      window.removeEventListener('focus',update)
+      document.removeEventListener('visibilitychange',update)
+      window.clearInterval(timer)
+    }
+  },[view])
+  useEffect(()=>{
+    let current=true
     setRefreshing(true);setError('')
     teamRequest<OverviewData>('/api/workspace/overview?'+new URLSearchParams({view:view==='mine'&&scope==='all'?'choices':view,project:view==='load'?'':filter}))
       .then(d=>current&&setData(d)).catch(e=>{if(current){setData(null);setError(e.message)}})
@@ -49,7 +65,7 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
         <button aria-label={'标记已读 '+n.name} onClick={()=>void markRead([n.task_id])}>已读</button>
       </div>)}</div>
     </section>}
-    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope} tasks={data.tasks} projects={data.projects} meta={meta}/>}
+    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope+filter} refresh={()=>setRefresh(n=>n+1)} tasks={data.tasks} projects={data.projects} meta={meta}/>}
     {data&&view==='reports'&&<Reports logs={data.logs} allocations={data.allocations} projects={data.projects} tasks={data.tasks}/>}
     {data&&view==='reports'&&<table className="workspace-table"><thead><tr><th>项目</th><th>进度依据</th><th>进度</th><th>任务数</th><th>已记录工时</th><th>项目预算</th></tr></thead><tbody>{data.projects.map(p=>{
       const tasks=data.tasks.filter(t=>t.project_id===p.id)

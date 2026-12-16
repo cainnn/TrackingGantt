@@ -43,7 +43,7 @@ export default function PortfolioManager({projects,readOnly}:{projects:Project[]
         return <div className="portfolio-timeline-row portfolio-task-row" key={t.id}><Link href={'/projects/'+p.id+'?task='+t.id}>{t.task_code} {t.name}</Link><div>
           {s!==null&&e!==null&&<Link title={t.name} href={'/projects/'+p.id+'?task='+t.id} style={{left:(s-first)/span*100+'%',width:Math.max(.4,(e-s+1)/span*100)+'%',background:'#47a8b5'}}/>}</div></div>
       })}</div>})}</div>}
-      {tab==='list'&&<TaskRegister projects={detail.projects} tasks={detail.tasks} meta={meta}/>}
+      {tab==='list'&&<TaskRegister refresh={()=>setReload(n=>n+1)} projects={detail.projects} tasks={detail.tasks} meta={meta}/>}
       {tab==='dashboard'&&<div className="portfolio-dashboard">{stats.map(p=>{
         const tasks=leafTasks(detail.tasks.filter(t=>t.project_id===p.id))
         const at=progressDate(p.status_date,isHourlyProject(p.time_granularity))
