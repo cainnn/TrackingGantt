@@ -160,7 +160,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     return () => observer.disconnect()
   }, [workspaceView])
   const [allocation,setAllocation]=useState<AllocationTarget|null>(null)
-  const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId)
+  const workspace = useWorkspace(projectId, loadedBaseline?.projectId === projectId, isContributor(right) && !viewSnapshot)
   const [filters, setFilters] = useState(emptyFilters)
   const viewWorkspace = useMemo(() => {
     if (viewSnapshot) {

@@ -1,3 +1,4 @@
+import { annotateAssignmentStatus } from '@/lib/server/assignmentStatus'
 import { allowed, requireBenefit, omitBudget } from '@/lib/server/benefits'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
@@ -34,6 +35,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       ...(m.project_right&&m.role!=='viewer'&&{project_right:m.project_right}),
     }))
     const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project,auth.value.userId)
+    if (project.project_right==='limited') await annotateAssignmentStatus(pool,[{...project,task_meta:taskMeta}],new Set(Object.keys(taskMeta)))
     if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
     return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: project.project_right==='limited'?[]:state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
@@ -168,6 +170,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const health = (await client.query('SELECT health_status FROM projects WHERE id=$1', [id])).rows[0].health_status
     const taskMeta=visibleMeta(await withResourceNames(client,id,updated.task_meta),project,auth.value.userId)
     if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
+    if (project.project_right==='limited') await annotateAssignmentStatus(client,[{...project,task_meta:taskMeta}],new Set(Object.keys(taskMeta)))
     await client.query('COMMIT')
     return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: project.project_right==='limited'?[]:updated.resources, health, progress }))
   } catch (error) {

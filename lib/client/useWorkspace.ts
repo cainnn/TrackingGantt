@@ -10,7 +10,7 @@ import { authFetch } from './authFetch'
 import type {DailyHours,LoadMember} from '../workloadCalendar'
 import { emptyWorkspace, type WorkspaceData, type ProjectHealth, type Resource, type TaskMeta } from '../projectWorkspace'
 export type WorkspacePatch = {action:'people';taskId:string;keepLegacyName?:string;virtual?:{id:string;quantity:number;dailyHours?:DailyHours}[];resourceRevision?:number;people:{userId:string;hours:number;dailyHours?:DailyHours}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta; reportPercent?:number } | { action: 'resources'; resources: Resource[] }
-export function useWorkspace(projectId: string, enabled: boolean) {
+export function useWorkspace(projectId: string, enabled: boolean, liveAssignments = false) {
   const store = useStore<RootState>()
   const [data, setData] = useState<WorkspaceData>(emptyWorkspace)
   const [health, setHealth] = useState<ProjectHealth>('none')
@@ -51,6 +51,44 @@ export function useWorkspace(projectId: string, enabled: boolean) {
     }).catch(e => { if (!cancelled) setError(e.message) }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [projectId, enabled, reload, updateEstimates])
+  // Assignment-only changes do not necessarily change the visible plan revision.
+  // Keep a contributor's workspace current without touching drafts or reports in flight.
+  useEffect(() => {
+    if (!liveAssignments || !enabled) return
+    let cancelled = false, checking = false
+    const sync = async () => {
+      if (checking || document.hidden || busy.current || !loaded.current) return
+      const prior = ref.current
+      checking = true
+      try {
+        const r = await authFetch(`/api/projects/${projectId}/workspace`,{cache:'no-store'})
+        const json = await r.json()
+        if (cancelled || prior !== ref.current || !loaded.current || busy.current) return
+        if (!r.ok || !json.ok) {
+          if (r.status===403 || r.status===404) {
+            loaded.current=false
+            ref.current=emptyWorkspace();setData(ref.current);setMembers([])
+            setError('项目权限已变化，请返回所有项目核对。')
+          }
+          return
+        }
+        const fresh = json.value
+        if (fresh.revision !== prior.revision || JSON.stringify(fresh.taskMeta)!==JSON.stringify(prior.taskMeta)) {
+          ref.current=fresh;setData(fresh);setMembers(fresh.members??[]);setHealth(fresh.health)
+        }
+      } catch { /* A temporary connection failure is retried on the next check. */ }
+      finally { checking = false }
+    }
+    const timer = window.setInterval(sync,15000)
+    window.addEventListener('focus',sync)
+    document.addEventListener('visibilitychange',sync)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      window.removeEventListener('focus',sync)
+      document.removeEventListener('visibilitychange',sync)
+    }
+  },[projectId,enabled,liveAssignments,reload])
   const save = useCallback(async (patch: WorkspacePatch) => {
     if (busy.current || !loaded.current) return false
     busy.current = true; setSaving(true); setError('')
