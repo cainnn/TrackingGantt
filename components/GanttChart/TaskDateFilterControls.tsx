@@ -15,6 +15,7 @@ export default function TaskDateFilterControls({ value, today, onChange, inline 
   const [to, setTo] = useState('')
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const editor = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ left: 0, top: 0, width: 340 })
   const range = resolveTaskDateFilter(value, today)
   const error = !from || !to ? '请选择起始日期和截止日期'
@@ -23,7 +24,28 @@ export default function TaskDateFilterControls({ value, today, onChange, inline 
   const close = () => { setOpen(false); trigger.current?.focus() }
 
   useLayoutEffect(() => {
-    if (!open || inline) return
+    if (!open) return
+    if (inline) {
+      // Keep both dates and the apply button visible without moving the project
+      // under the filter. The panel also resizes when the mobile keyboard opens.
+      const box = editor.current
+      const panel = box?.closest<HTMLElement>('.workspace-filter-panel')
+      if (!box || !panel) return
+      const reveal = () => {
+        const outer = panel.getBoundingClientRect(), inner = box.getBoundingClientRect()
+        const area = inner.height <= panel.clientHeight - 16 ? inner
+          : box.querySelector(':focus')?.getBoundingClientRect()
+        if (!area) return
+        const overflow = area.bottom - outer.bottom + 8
+        if (overflow > 0) panel.scrollTop += Math.ceil(overflow)
+        else if (area.top < outer.top + 8) panel.scrollTop -= Math.ceil(outer.top + 8 - area.top)
+      }
+      reveal()
+      const observer = new ResizeObserver(reveal)
+      observer.observe(panel)
+      observer.observe(box)
+      return () => observer.disconnect()
+    }
     const place = () => {
       const rect = trigger.current?.getBoundingClientRect()
       if (!rect) return
@@ -57,7 +79,7 @@ export default function TaskDateFilterControls({ value, today, onChange, inline 
       <span data-date-filter-summary className="text-xs text-blue-700">{TASK_DATE_FIELD_LABELS[range.field]}：{range.from} 至 {range.to}</span>
       <button type="button" className="h-8 whitespace-nowrap px-1 text-xs text-gray-500 hover:text-blue-600" onClick={() => { setOpen(false); onChange(null) }}>清除日期筛选</button>
     </>}
-    {open && <div role="dialog" aria-label="自定义日期筛选" style={inline ? undefined : { ...position, maxHeight: `calc(100dvh - ${position.top + 12}px)` }}
+    {open && <div ref={editor} role="dialog" aria-label="自定义日期筛选" style={inline ? undefined : { ...position, maxHeight: `calc(100dvh - ${position.top + 12}px)` }}
       className={inline ? "w-full min-w-0 rounded border border-gray-200 bg-white p-2 text-sm" : "fixed z-50 overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 text-sm shadow-xl"}
       onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold text-gray-900">自定义日期筛选</h2>
@@ -68,7 +90,7 @@ export default function TaskDateFilterControls({ value, today, onChange, inline 
             {Object.entries(TASK_DATE_FIELD_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        <div className="grid grid-cols-2 gap-3">
+        <div className={inline ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
           <label className="min-w-0 text-xs text-gray-600">起始日期
             <input type="date" aria-label="筛选起始日期" value={from} onChange={event => setFrom(event.target.value)} required className="mt-1 h-9 w-full min-w-0 rounded border border-gray-300 px-2 text-sm" />
           </label>

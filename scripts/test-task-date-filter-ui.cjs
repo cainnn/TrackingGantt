@@ -14,7 +14,14 @@ async function click(selector) {
   await page.$eval(selector, el => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); el.click(); });
   await frame();
 }
+const filters = '[role=dialog][aria-label="项目筛选器"]';
+async function openFilters() {
+  if (await page.$(filters)) return;
+  await click('[aria-controls="workspace-filter-panel"]');
+  await page.waitForSelector(filters,{visible:true});
+}
 async function button(label) {
+  if (['近一周','自定义日期','清除日期筛选'].includes(label)) await openFilters();
   const find = label => [...document.querySelectorAll('button')].find(b => !b.disabled && b.getClientRects().length
     && (b.textContent.trim() === label || b.getAttribute('aria-label') === label || b.title === label));
   await page.waitForFunction(find, {}, label);
@@ -47,6 +54,7 @@ async function custom(field, from, to) {
   await button('应用筛选'); await page.waitForSelector(dialog, { hidden: true });
 }
 async function saveLayout() {
+  if(await page.$(filters)) await click(filters+' [aria-label="关闭筛选器"]');
   await button('显示设置'); await button('常用布局');
   const saved = page.waitForResponse(response => response.url().endsWith('/view-preferences') && response.request().method() === 'PUT');
   await button('保存当前布局'); await saved;
@@ -99,7 +107,10 @@ async function fixture(minute) {
     const url = new URL(request.url());
     if (!url.pathname.startsWith('/api/')) return request.continue();
     let value = [];
-    if (url.pathname === '/api/auth/login') value = { user: { id: 'fixture', username: 'fixture', role: minute ? 'view' : 'admin' }, token: 'fixture' };
+    if (url.pathname === '/api/auth/login') value = { user: { id: 'fixture', username: 'fixture', teamId:'test-team', teamName:'日期筛选测试', teamRole:'owner',
+      subscription:{plan:'legacy',expired:false}, role: minute ? 'view' : 'admin' }, token: 'fixture' };
+    else if (url.pathname === '/api/workspace/overview') value={tasks:[],projects:[],notices:[],time:[],logs:[],allocations:[]};
+    else if (url.pathname.endsWith('/workspace')) value={taskMeta:{},resources:[],revision:0,members:[],health:'none'};
     else if (url.pathname.endsWith('/view-preferences')) {
       if (request.method() === 'PUT') preferences = { ...JSON.parse(request.postData()), revision: preferences.revision + 1 };
       value = preferences;
@@ -114,7 +125,20 @@ async function fixture(minute) {
     await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
     await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
     await fill('input[type=text]', 'fixture'); await fill('input[type=password]', 'fixture'); await button('登录');
-    await page.waitForSelector(`a[href="/projects/${project.id}"]`); await click(`a[href="/projects/${project.id}"]`);
+    await page.waitForSelector('.task-register',{visible:true});
+    const empty='.task-register .project-gallery-empty';
+    assert.match(await page.$eval(empty,el=>el.innerText),/工作区和登录账号/);
+    assert.equal(await page.$(empty+' button'),null);
+    const projectSelect='.team-overview > .resource-tools label select';
+    await page.waitForSelector(projectSelect+' option[value="'+project.id+'"]');
+    await page.select(projectSelect,project.id);
+    await page.waitForSelector(empty+' button');
+    assert.match(await page.$eval(empty,el=>el.innerText),/这个项目还没有分配/);
+    await button('查看全部项目的任务');
+    await page.waitForSelector(empty+' small');
+    assert.equal(await page.$eval(projectSelect,el=>el.value),'');
+    await button('所有项目');
+    await page.waitForSelector(`a[href="/projects/${project.id}"]`,{visible:true}); await click(`a[href="/projects/${project.id}"]`);
     await page.waitForSelector('[data-gantt-grid]'); await page.waitForNetworkIdle({ idleTime: 150 }); await frame();
   };
   await open();
@@ -128,23 +152,34 @@ async function fixture(minute) {
   assert.match(await page.$eval('[data-date-filter-summary]', el => el.textContent), /结束日期：2026-11-11 至 2026-11-18/);
   assert.equal(await page.$eval('[data-task-toggle=parent]', el => el.getAttribute('aria-expanded')), 'true');
   // Both predicates must be satisfied by the same child; an otherwise matching ancestor is not enough.
-  await fill('input[placeholder="搜索任务..."]', '范围外'); await expectRows([]);
+  await fill('input[aria-label="筛选任务名称"]', '范围外'); await expectRows([]);
   assert.match(await page.$eval('[data-gantt-grid]', el => el.textContent), /没有符合当前筛选条件的任务/);
-  await fill('input[placeholder="搜索任务..."]', '今日'); await expectRows(['parent', 'today']);
+  await fill('input[aria-label="筛选任务名称"]', '今日'); await expectRows(['parent', 'today']);
   await button('清除日期筛选'); await expectRows(['parent', 'today']);
-  assert.equal(await page.$eval('input[placeholder="搜索任务..."]', el => el.value), '今日');
-  await fill('input[placeholder="搜索任务..."]', '');
+  assert.equal(await page.$eval('input[aria-label="筛选任务名称"]', el => el.value), '今日');
+  await fill('input[aria-label="筛选任务名称"]', '');
   await button('近一周');
+  await click(filters+' [aria-label="关闭筛选器"]');
+  // Older saved layouts still restore their collapsed rows. Show the current
+  // assignment column through the visible column picker before filtering it.
+  await button('添加或隐藏任务列');
+  await page.$eval('.task-column-menu',el=>{
+    const input=[...el.querySelectorAll('label')].find(l=>l.textContent.trim()==='分配').querySelector('input');
+    if(!input.checked) input.click();
+  });
+  await button('关闭任务显示列');
+  await page.waitForSelector('[data-task-cell="today"][data-col="assigned"]');
   const filter = await page.evaluateHandle(() => [...document.querySelectorAll('[draggable]')]
-    .find(el => [...el.querySelectorAll('span')].some(span => span.textContent === '责任人'))?.querySelector('button[title="筛选"]'));
+    .find(el => [...el.querySelectorAll('span')].some(span => span.textContent === '已分配'))?.querySelector('button[title="筛选"]'));
   assert.ok(filter.asElement()); await filter.evaluate(el => el.click()); await filter.dispose();
   const option = await page.evaluateHandle(() => [...document.querySelectorAll('div')].find(el => el.textContent.trim() === '李四' && el.querySelector(':scope > input[type="checkbox"]')));
   assert.ok(option.asElement()); await option.evaluate(el => el.click()); await option.dispose(); await click('h1');
   await expectRows(['parent', 'today']);
   await button('清除日期筛选'); await expectRows(['parent', 'today']);
+  await click(filters+' [aria-label="关闭筛选器"]');
   // Clear only the assignee condition through its existing menu.
   const clearFilter = await page.evaluateHandle(() => [...document.querySelectorAll('[draggable]')]
-    .find(el => [...el.querySelectorAll('span')].some(span => span.textContent === '责任人'))?.querySelector('button[title="筛选"]'));
+    .find(el => [...el.querySelectorAll('span')].some(span => span.textContent === '已分配'))?.querySelector('button[title="筛选"]'));
   await clearFilter.evaluate(el => el.click()); await clearFilter.dispose(); await button('清除'); await click('h1');
   await expectRows(dates.map(row => row[0]));
   await custom('start', '2026-11-18', '2026-11-24'); await expectRows(['parent', 'last', 'start']);
@@ -165,6 +200,7 @@ async function fixture(minute) {
   await open(); await expectRows(['parent', 'today', 'last', 'start']);
   await button('近一周'); await saveLayout(); assert.deepEqual(preferences.currentView.dateFilter, { kind: 'week' });
   await open(); await expectRows(['parent', 'today', 'weekAgo', 'past']);
+  await openFilters();
   // Relative presets refresh when the app regains focus on the next calendar day.
   await page.evaluate(() => { window.__dateFilterNow = Date.parse('2026-11-19T00:30:00Z'); window.dispatchEvent(new Event('focus')); });
   await expectRows(['parent', 'today', 'past']);
@@ -180,9 +216,25 @@ async function fixture(minute) {
   await custom('either', '2026-11-18', '2026-11-24'); await button('自定义日期');
   await page.screenshot({ path: path.join(output, `${minute ? 'minute-readonly' : 'day'}-desktop.png`), fullPage: true });
   await page.setViewport({ width: 1000, height: 800 }); await frame();
-  const bounds = await page.$eval(dialog, el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom }; });
-  assert.ok(bounds.left >= 0 && bounds.right <= 1000 && bounds.bottom <= 800, JSON.stringify(bounds));
-  await page.screenshot({ path: path.join(output, `${minute ? 'minute-readonly' : 'day'}-compact.png`), fullPage: true });
+  for(const [width,height,layout] of [[1000,800,'compact'],[390,844,'phone'],[320,568,'small']]) {
+    await page.setViewport({width,height});
+    await page.waitForFunction(selector=>{
+      const el=document.querySelector(selector);
+      if(!el)return false;
+      const box=el.getBoundingClientRect(), panel=el.closest('.workspace-filter-panel').getBoundingClientRect();
+      return box.top>=Math.max(0,panel.top)&&box.bottom<=Math.min(innerHeight,panel.bottom);
+    },{},dialog);
+    const bounds = await page.$eval(dialog,el=>{
+      const r=el.getBoundingClientRect();
+      const visible=[...el.querySelectorAll('select,input,button[type=submit]')].every(n=>{
+        const b=n.getBoundingClientRect();
+        return b.left>=r.left&&b.right<=r.right&&b.top>=r.top&&b.bottom<=r.bottom && n.scrollWidth<=n.clientWidth+1;
+      });
+      return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,visible};
+    });
+    assert.ok(bounds.left>=0&&bounds.right<=width&&bounds.top>=0&&bounds.bottom<=height&&bounds.visible,JSON.stringify(bounds));
+    await page.screenshot({ path: path.join(output, `${minute ? 'minute-readonly' : 'day'}-${layout}.png`) });
+  }
   await button('取消');
   console.log(`PASS ${minute ? 'minute/read-only' : 'day/editor'}: boundaries, hierarchy, combined filters, validation, cancel, empty results, layouts, relative rollover, compact panel and no plan writes`);
   await page.close();
