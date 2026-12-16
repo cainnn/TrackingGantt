@@ -10,13 +10,13 @@ export const PLAN_NAMES:Record<License,string> = {
 }
 export const CYCLE_NAMES:Record<Cycle,string> = {monthly:'月付', annual:'年付'}
 export const MIN_PLAN = {
-  templates: 'advanced', customFields: 'advanced', exceptions: 'advanced', calendar: 'advanced',
+  cascadeSort:'advanced', bulkEdit:'advanced', templates: 'advanced', customFields: 'advanced', exceptions: 'advanced', calendar: 'advanced',
   portfolio: 'business', reports: 'business', workload: 'business', time: 'business', budget:'business',
   personalCalendar:'business', conversion:'enterprise',
 } as const
 export type Benefit = keyof typeof MIN_PLAN
 export const FEATURE_NAMES:Record<Benefit,string> = {
-  templates:'自定义模板', customFields:'自定义字段', exceptions:'例外工作日', calendar:'日历视图',
+  cascadeSort:'级联排序', bulkEdit:'批量修改任务', templates:'自定义模板', customFields:'自定义字段', exceptions:'例外工作日', calendar:'日历视图',
   portfolio:'项目组合', reports:'报告', workload:'工作负载', time:'工时记录', budget:'预算',
   personalCalendar:'成员工作日历', conversion:'虚拟资源转为成员',
 }

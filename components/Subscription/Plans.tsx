@@ -1,7 +1,7 @@
 'use client'
 import {useState} from 'react'
 import WorkspaceIcon from '../WorkspaceIcon'
-import {PLANS,PLAN_NAMES,rate,formatUsd,minimumSeats,SEAT_MAX,VOLUME_FROM,MIN_PLAN,FEATURE_NAMES,includesBenefit,
+import {PLANS,PLAN_NAMES,rate,formatUsd,minimumSeats,SEAT_MAX,VOLUME_FROM,storageLimit,bytesLabel,MIN_PLAN,FEATURE_NAMES,includesBenefit,
   type Benefit,type Plan,type Cycle,type Selection,type SubscriptionDetails} from '@/lib/subscription'
 
 const intros:Record<Plan,string>={
@@ -9,14 +9,17 @@ const intros:Record<Plan,string>={
 }
 const features:Record<Plan,string[]>={
   core:['甘特图、看板与任务列表','任务依赖与自动调度','虚拟资源不限数量','项目分享与评论'],
-  advanced:['自定义字段','团队项目模板','日历视图','工作日例外设置'],
+  advanced:['自定义字段与团队模板','级联排序与批量修改','日历视图','工作日例外设置'],
   business:['跨项目工作负载','项目组合与报告','工时记录与预算','成员工作日历'],
-  enterprise:['虚拟资源转为真实成员','保留转换前的任务与工时','沿用项目权限范围'],
+  enterprise:['附件空间不限','虚拟资源转为真实成员','保留转换前的任务与工时','沿用项目权限范围'],
 }
 export function BenefitTable({plan}:{plan:Plan|null}) {
   return <details className="sub-compare"><summary>对比全部套餐权益</summary>
     <div><table><thead><tr><th>功能</th>{PLANS.map(p=><th key={p} data-selected={p===plan}>{PLAN_NAMES[p]}</th>)}</tr></thead>
-      <tbody><tr><th scope="row">附件空间</th>{PLANS.map(p=><td key={p} data-selected={p===plan}>{p==='enterprise'?'不限':'每席 1 GB'}</td>)}</tr>
+      <tbody><tr><th scope="row">附件空间</th>{PLANS.map(p=>{
+          const limit=storageLimit(p,1)
+          return <td key={p} data-selected={p===plan}>{limit===null?'不限':'每席 '+bytesLabel(limit)}</td>
+        })}</tr>
         <tr><th scope="row">任务、依赖、虚拟资源</th>{PLANS.map(p=><td key={p} aria-label="包含" data-selected={p===plan}><WorkspaceIcon name="check" size={17}/></td>)}</tr>
         {(Object.keys(MIN_PLAN) as Benefit[]).map(key=><tr key={key}><th scope="row">{FEATURE_NAMES[key]}</th>{PLANS.map(p=>
           <td data-selected={p===plan} key={p} aria-label={includesBenefit(p,key)?'包含':'未包含'}>{includesBenefit(p,key)?<WorkspaceIcon name="check" size={17}/>:'—'}</td>)}</tr>)}
@@ -50,7 +53,7 @@ export default function Plans({data,choose}:{data:SubscriptionDetails;choose:(s:
         <button aria-label="增加席位" disabled={valid&&seats>=SEAT_MAX} onClick={()=>setInput(String(valid?(seats===1?5:seats+5):min))}>＋</button>
       </div>
       <span id="sub-seat-hint" className={!valid?'sub-warning':''} aria-live="polite">{!valid?`至少 ${min} 席，团队按 5 席递增`:
-        cycle==='monthly'?'月付按 5 席递增':volume?'前三档已享年付人数折扣':(min===1?'支持单人，':'')+'年付满 '+VOLUME_FROM+' 席有折扣'}</span>
+        cycle==='monthly'?'月付按 5 席递增':volume?'已享年付人数折扣':(min===1?'支持单人，':'')+'年付满 '+VOLUME_FROM+' 席有折扣'}</span>
     </div>
     <div className="sub-plans">{PLANS.map((plan,i)=>{
       const annualOnly=plan==='enterprise' && cycle==='monthly'

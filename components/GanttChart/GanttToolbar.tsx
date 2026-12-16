@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import dynamic from 'next/dynamic'
@@ -249,6 +250,8 @@ export default function GanttToolbar({
   const hasSelection = selectedIds.length > 0
 
 
+  const allowBulkEdit=useBenefit('bulkEdit')
+  const allowCascade=useBenefit('cascadeSort')
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [taskRepairOpen, setTaskRepairOpen] = useState(false)
   const [scheduleIssuesOpen, setScheduleIssuesOpen] = useState(false)
@@ -1294,7 +1297,7 @@ export default function GanttToolbar({
         </svg>
       } actions={[
         ...(!readOnly ? [
-          { label: '批量修改任务', disabled: !hasSelection, onSelect: () => setBulkEditOpen(true) },
+          { label: allowBulkEdit?'批量修改任务':'批量修改任务 · Advanced', disabled: !hasSelection || !allowBulkEdit, onSelect: () => setBulkEditOpen(true) },
           { label: '复制选中任务', disabled: !hasSelection, shortcut: 'Ctrl/Cmd+C', divider: true, onSelect: handleCopy },
           { label: '粘贴任务', disabled: clipboard.length === 0, shortcut: 'Ctrl/Cmd+V', onSelect: handlePaste },
           { label: '提升任务层级', disabled: !hasSelection, divider: true, onSelect: handlePromote },
@@ -1324,7 +1327,9 @@ export default function GanttToolbar({
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 2v12m-3-3 3 3 3-3M9 3h2M9 7h4m-4 4h6"/>
         </svg>
-      } actions={[
+      } actions={!allowCascade ? [
+        {label:'级联排序 · Advanced',disabled:true,onSelect:()=>{}},
+      ] : [
         {label:'按开始时间升序',onSelect:()=>onCascadeSort('start')},
         {label:'按完成时间升序',onSelect:()=>onCascadeSort('end')},
         {label:'按工期升序',onSelect:()=>onCascadeSort('duration')},
@@ -1556,7 +1561,7 @@ export default function GanttToolbar({
         </div>, progressHost)}
 
       {attributeViewTask && <TaskCustomFieldsPanel task={attributeViewTask} fields={taskCustomFields(attributeViewTask, viewSnapshot?.customFields ?? currentProject?.custom_fields)} onClose={() => setAttributeViewTask(null)} />}
-      {bulkEditOpen && !readOnly && <BulkEditPanel onClose={() => setBulkEditOpen(false)} />}
+      {bulkEditOpen && allowBulkEdit && !readOnly && <BulkEditPanel onClose={() => setBulkEditOpen(false)} />}
       {taskRepairOpen && !readOnly && <TaskRepairPanel tasks={getFlatOrder(tasks.filter(task => !task.is_deleted))} onClose={() => setTaskRepairOpen(false)} />}
       {scheduleIssuesOpen && <ScheduleIssuesPanel tasks={viewSnapshot?.tasks ?? tasks} dependencies={viewSnapshot?.dependencies ?? dependencies} projectFinish={viewSnapshot ? null : currentProject?.end_date}
         isMinute={isMinute}

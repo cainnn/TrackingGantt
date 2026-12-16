@@ -1,4 +1,5 @@
 'use client'
+import { useBenefit } from '@/lib/client/useBenefit'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { layoutTaskLabel, customBarInk, dateBadges, taskAvatars } from '@/lib/ganttLabels'
@@ -445,8 +446,12 @@ export default function GanttChart({
     return new Map(source.map(t => [t.id, t]))
   }, [comparison, statusBaseline])
 
-  const [sortCol, setSortCol] = useState<OptionalCol | null>(null)
-  const [sortDir, setSortDir] = useState<'asc' | 'desc' | null>(null)
+  const allowCascade=useBenefit('cascadeSort')
+  const [preferredCol, setSortCol] = useState<OptionalCol | null>(null)
+  const [preferredDir, setSortDir] = useState<'asc' | 'desc' | null>(null)
+  // Pause saved sorting without losing the user's order on reactivation.
+  const sortCol=allowCascade?preferredCol:null
+  const sortDir=allowCascade?preferredDir:null
   const [colFilters, setColFilters] = useState<Partial<Record<OptionalCol, Set<string>>>>({})
   const analysisTasks = useMemo(() => Object.keys(previewMap).length
     ? tasks.map(t => previewMap[t.id] ?? t) : tasks, [tasks, previewMap])
@@ -620,6 +625,7 @@ export default function GanttChart({
   }, [visibleCols, onVisibleColsChange])
 
   const toggleSort = useCallback((col: OptionalCol) => {
+    if (!allowCascade) return
     if (sortCol === col) {
       if (sortDir === 'asc') setSortDir('desc')
       else if (sortDir === 'desc') { setSortCol(null); setSortDir(null) }
@@ -627,7 +633,7 @@ export default function GanttChart({
     } else {
       setSortCol(col); setSortDir('asc')
     }
-  }, [sortCol, sortDir])
+  }, [allowCascade, sortCol, sortDir])
 
   // 关闭列下拉菜单
   useEffect(() => {
@@ -2729,12 +2735,12 @@ export default function GanttChart({
            className="h-full flex items-center px-1 border-r border-gray-200 flex-none overflow-visible select-none cursor-grab active:cursor-grabbing">
         {width >= 24 && (
           <div className="flex items-center w-full gap-0.5">
-            <span className="text-[11px] truncate flex-1 cursor-pointer"
+            <span className={'text-[11px] truncate flex-1'+(allowCascade?' cursor-pointer':'')}
                   onClick={e => { e.stopPropagation(); toggleSort(colKey) }}
-                  title="点击排序，拖动表头可调整列顺序">{label}</span>
+                  title={allowCascade?'点击排序，拖动表头可调整列顺序':'级联排序需要 Advanced 或更高版本'}>{label}</span>
             <button type="button" className="flex-none p-0.5 hover:bg-gray-200 rounded cursor-pointer"
                     onClick={e => { e.stopPropagation(); toggleSort(colKey) }}
-                    title="排序">
+                    disabled={!allowCascade} title={allowCascade?'排序':'级联排序需要 Advanced 或更高版本'}>
               <svg width="8" height="10" viewBox="0 0 8 10">
                 <path d="M4 0 L7 4 L1 4 Z" fill={sortActive && sortDir === 'asc' ? '#2563eb' : '#cbd5e1'} />
                 <path d="M4 10 L7 6 L1 6 Z" fill={sortActive && sortDir === 'desc' ? '#2563eb' : '#cbd5e1'} />
@@ -3071,13 +3077,13 @@ export default function GanttChart({
     }
     onCaptureReady?.(() => ({
       expanded, filters: Object.fromEntries(Object.entries(colFilters).map(([key, values]) => [key, [...values!]])),
-      sortCol, sortDir, widths: colWidthOverrides, nameWidth: nameW - FORMER_SELECTION_WIDTH, panelWidth: panelW,
+      sortCol: preferredCol, sortDir: preferredDir, widths: colWidthOverrides, nameWidth: nameW - FORMER_SELECTION_WIDTH, panelWidth: panelW,
       panelCollapsed, rightCollapsed,
       centerTime: centerTime(),
       scrollTop: leftRef.current?.scrollTop ?? 0,
     }))
     return () => onCaptureReady?.(null)
-  }, [onCaptureReady, expanded, colFilters, sortCol, sortDir, colWidthOverrides, nameW, panelW, panelCollapsed, rightCollapsed, origin, colW, isMinute, axis])
+  }, [onCaptureReady, expanded, colFilters, preferredCol, preferredDir, colWidthOverrides, nameW, panelW, panelCollapsed, rightCollapsed, origin, colW, isMinute, axis])
 
   useEffect(() => {
     if (!viewRestore) return

@@ -6,6 +6,6 @@
     "core":       { "monthly": 900,  "annual": 800,  "annualVolume": 700 },
     "advanced":   { "monthly": 1500, "annual": 1200, "annualVolume": 1000 },
     "business":   { "monthly": 2400, "annual": 1900, "annualVolume": 1700 },
-    "enterprise": { "monthly": null, "annual": 3500, "annualVolume": 3500 }
+    "enterprise": { "monthly": null, "annual": 3500, "annualVolume": 3000 }
   }
 }

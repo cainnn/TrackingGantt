@@ -11,6 +11,8 @@ test('workspace benefits are cumulative and distinct from billing authority',()=
     assert.equal(includesBenefit('enterprise',benefit),true)
   }
   assert.equal(includesBenefit('advanced','customFields'),true)
+  assert.equal(includesBenefit('advanced','bulkEdit'),true)
+  assert.equal(includesBenefit('advanced','cascadeSort'),true)
   assert.equal(includesBenefit('advanced','time'),false)
   assert.equal(includesBenefit('business','workload'),true)
   assert.equal(includesBenefit('business','conversion'),false)
@@ -37,6 +39,8 @@ test('seat steps, discounts and integer cents apply even to direct API input',()
   assert.deepEqual(rate(validateSelection('core','annual',1,1)),{unitCents:800,totalCents:9600})
   assert.deepEqual(rate(validateSelection('business','annual',20,17)),{unitCents:1700,totalCents:408000})
   assert.deepEqual(rate(validateSelection('enterprise','annual',5,5)),{unitCents:3500,totalCents:210000})
+  assert.deepEqual(rate(validateSelection('enterprise','annual',15,10)),{unitCents:3500,totalCents:630000})
+  assert.deepEqual(rate(validateSelection('enterprise','annual',20,16)),{unitCents:3000,totalCents:720000})
 })
 test('expiry is exclusive, a partial day is one remaining day',()=>{
   const end=new Date('2027-01-01T10:32:13Z')
