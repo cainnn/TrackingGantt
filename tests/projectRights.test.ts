@@ -50,3 +50,26 @@ test('a project administrator can review status without becoming a team manager'
   assert.equal(canRecordStatus({...member,role:'view'},project),false)
   assert.equal(canRecordStatus({...member,teamRole:'manager'},{...project,project_right:'editor'}),false)
 })
+
+test('workspace ownership alone grants all active projects in the selected team', () => {
+  const owner={userId:'a',username:'a',role:'admin' as const,teamId:'b',teamRole:'owner'}
+  for (const view of ['full','scoped','manage'] as const) {
+    const all=projectAccessSql(owner,3,view)
+    assert.deepEqual(all.values,['b'])
+    assert.match(all.sql,/p\.archived_at IS NULL AND p\.team_id = \$3::uuid/)
+    assert.doesNotMatch(all.sql,/project_memberships/)
+    for (const teamRole of ['platform','manager','member','viewer',undefined]) {
+      const user={...owner,teamRole,role:teamRole==='platform'?'administrator' as const:'admin' as const}
+      const access=projectAccessSql(user,3,view)
+      assert.match(access.sql,/pm\.user_id=\$4::uuid/)
+      assert.deepEqual(access.values,['b','a'])
+    }
+  }
+  assert.match(projectAccessSql({...owner,teamRole:'manager'},1,'manage').sql,/pm\.project_right='admin'/)
+  assert.equal(projectAccessSql({...owner,role:'view'},1,'manage').sql,'FALSE')
+  assert.match(projectAccessSql(owner,1,'manage','archived').sql,/archived_at IS NOT NULL/)
+  const shared={...owner,shareProjectId:'shared'}
+  assert.deepEqual(projectAccessSql(shared).values,['shared'])
+  assert.equal(projectAccessSql(shared,1,'manage').sql,'FALSE')
+  assert.equal(projectAccessSql(shared,1,'full','archived').sql,'FALSE')
+})

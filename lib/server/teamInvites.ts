@@ -1,7 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto'
 import type {PoolClient} from 'pg'
 import type {ProjectRight} from '../projectRights'
-import {managesProjectPeople,managesWorkspace} from './projectMembers'
+import {managesWorkspace,projectAccessSql} from '../projectAccessPolicy'
 import {accountScope} from './accountScope'
 import {InputError} from './teamApi'
 export const inviteDigest=(token:string)=>createHash('sha256').update(token).digest('hex')
@@ -25,12 +25,10 @@ export async function canHonorInvitation(db:Pick<PoolClient,'query'>,invite:Pend
   if(!invite.invited_by) return true // outstanding invitations issued before the rights migration
   const inviter=(await db.query(accountScope,[invite.invited_by,invite.team_id])).rows[0]
   if(!inviter||inviter.role==='view')return false
-  if(inviter.role==='administrator')return true
   if(!invite.project_id) return managesWorkspace(inviter)
-  const scope=(await db.query(`SELECT p.user_id,m.access_mode AS project_access,m.project_right FROM projects p
-    JOIN project_memberships m ON m.project_id=p.id AND m.user_id=$2 WHERE p.id=$1 AND p.team_id=$3 AND p.archived_at IS NULL`,
-    [invite.project_id,inviter.id,invite.team_id])).rows[0]
-  return !!scope && managesProjectPeople({...inviter,userId:inviter.id},scope)
+  const access=projectAccessSql({...inviter,userId:inviter.id},2,'manage')
+  return !!(await db.query(`SELECT 1 FROM projects p WHERE p.id=$1 AND (${access.sql})`,
+    [invite.project_id,...access.values])).rowCount
 }
 
 export async function issueInvite(db:PoolClient,team:string,project:string|null,email:string,role:string,

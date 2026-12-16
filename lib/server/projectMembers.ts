@@ -2,13 +2,12 @@ import type {PoolClient} from 'pg'
 import type {ProjectGrant, ProjectRight} from '../projectRights'
 import type {JwtPayload} from '../auth'
 
-export function managesWorkspace(user:JwtPayload) {
-  return user.role==='administrator'||user.teamRole==='owner'||user.teamRole==='manager'
-}
+import { canViewAllProjects, managesWorkspace } from '../projectAccessPolicy'
+export { managesWorkspace }
 
 export function managesProjectPeople(user:JwtPayload, project:ProjectGrant & {user_id?:string}) {
   if (user.shareProjectId || user.role==='view' || project.project_access!=='edit') return false
-  return user.role==='administrator' || project.project_right==='admin' || (!project.project_right &&
+  return canViewAllProjects(user) || project.project_right==='admin' || (!project.project_right &&
     (managesWorkspace(user) || user.userId===project.user_id))
 }
 
@@ -29,10 +28,10 @@ interface ProjectMember {
 // administrator appears on the roster only with an explicit project membership.
 export async function projectMembers(db:Pick<PoolClient,'query'>,project:string,includeEmail=false) {
   const result=await db.query<ProjectMember>(`SELECT u.id,u.username,CASE WHEN $2 THEN u.email END AS email,
-    pm.project_right,tm.workload_calendar AS calendar,u.id=p.user_id AS owner,
-    coalesce(tm.role,'owner') AS role,u.role='administrator' AS super,
+    CASE WHEN tm.role='owner' THEN NULL ELSE pm.project_right END AS project_right,tm.workload_calendar AS calendar,u.id=p.user_id AS owner,
+    coalesce(tm.role,'platform') AS role,u.role='administrator' AS super,
     EXISTS (SELECT 1 FROM project_status_managers sm WHERE sm.project_id=pm.project_id AND sm.user_id=pm.user_id) AS "projectManager",
-    CASE WHEN u.role='administrator' THEN 'edit' WHEN tm.role='viewer' THEN 'view' ELSE pm.access_mode END AS access
+    CASE WHEN tm.role='owner' THEN 'edit' WHEN tm.role='viewer' THEN 'view' ELSE pm.access_mode END AS access
     FROM project_memberships pm JOIN projects p ON p.id=pm.project_id JOIN users u ON u.id=pm.user_id
     LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=pm.user_id
     WHERE p.id=$1 AND (tm.user_id IS NOT NULL OR u.role='administrator') ORDER BY u.username,u.id`,[project,includeEmail])

@@ -7,7 +7,7 @@ import { projectAccessModeSql } from '@/lib/projectAccess'
 import { attachLoadData } from '@/lib/server/loadProjects'
 import { visibleMeta } from '@/lib/server/scopedProject'
 import { canSeeBudget } from '@/lib/projectRights'
-import { projectAccessSql } from '@/lib/projectAccessPolicy'
+import { canViewAllProjects, projectAccessSql } from '@/lib/projectAccessPolicy'
 
 export function GET(req:NextRequest) {
   return teamApi(req,async(db,user)=>{
@@ -52,7 +52,7 @@ export function GET(req:NextRequest) {
       FROM workspace_entries e LEFT JOIN tasks t ON t.id=e.task_id LEFT JOIN users u ON u.id=e.user_id
       WHERE e.kind='time' AND e.project_id=ANY($1::uuid[]) AND ($2 OR e.user_id=$3)
       AND (NOT(e.project_id=ANY($4::uuid[])) OR e.task_id=ANY($5::uuid[]))
-      ORDER BY e.entry_date DESC,e.created_at DESC,e.id`,[ids,user.role==='administrator',user.userId,limited,visibleTasks])).rows:[]
+      ORDER BY e.entry_date DESC,e.created_at DESC,e.id`,[ids,canViewAllProjects(user),user.userId,limited,visibleTasks])).rows:[]
     const notices=mode==='mine'?(await db.query(`SELECT n.project_id,n.task_id,t.name,p.name AS project_name,n.assigned_at
       FROM task_assignment_notices n JOIN projects p ON p.id=n.project_id JOIN tasks t ON t.id=n.task_id AND t.project_id=p.id
       WHERE n.project_id=ANY($1::uuid[]) AND n.user_id=$2 AND n.read_at IS NULL AND NOT t.is_deleted AND n.task_id=ANY($3::uuid[])

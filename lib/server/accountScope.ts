@@ -1,11 +1,12 @@
 import {subscriptionSummary, type License} from '../subscription'
 
 // The account grant and the selected team's grant are independent. Only the
-// system administrator may select a team without an explicit membership.
+// system administrator may select a team for platform operations without joining it.
+// This does not confer the owner's access to that team's projects.
 export const accountScope = `
   SELECT u.id, u.username, u.email, t.id AS "teamId", t.name AS "teamName",
     s.plan, s.ends_at, s.auto_renew, statement_timestamp() AS now,
-    CASE WHEN u.role='administrator' THEN 'owner' ELSE m.role END AS "teamRole",
+    COALESCE(m.role,'platform') AS "teamRole",
     CASE WHEN u.role='administrator' THEN 'administrator'
          WHEN m.role='viewer' THEN 'view' ELSE 'admin' END AS role
   FROM users u JOIN teams t ON ($2::uuid IS NULL OR t.id=$2)

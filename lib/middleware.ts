@@ -5,7 +5,8 @@ import pool from './db'
 import { accountScope, accountDetails } from './server/accountScope'
 import { settleRenewal } from './server/subscriptionStore'
 import { benefitMessage, includesBenefit, routeBenefit, subscriptionSummary } from './subscription'
-import { isUuid } from './projectAccessPolicy'
+import { isUuid, projectAccessSql } from './projectAccessPolicy'
+import { projectAccessModeSql } from './projectAccess'
 
 export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>> {
   const cookie = req.cookies.get('token')?.value
@@ -81,8 +82,11 @@ export async function requireProjectWrite(auth: Result<JwtPayload>, projectId: s
   const denied = requireWrite(auth)
   if (denied || !auth.ok) return denied
   if (!isUuid(projectId)) return NextResponse.json(failure('项目不存在',404),{status:404})
-  if (auth.value.role === 'administrator' || auth.value.shareProjectId) return null
-  const grant = await pool.query('SELECT access_mode FROM project_memberships WHERE project_id=$1 AND user_id=$2',[projectId,auth.value.userId])
-  if (grant.rows[0]?.access_mode==='view') return NextResponse.json(failure('此项目仅授予查看权限',403),{status:403})
+  const access = projectAccessSql(auth.value, 2, 'scoped')
+  const mode = projectAccessModeSql(auth.value, access.values.length + 2)
+  const grant = (await pool.query(`SELECT ${mode.sql} FROM projects p WHERE p.id=$1 AND (${access.sql})`,
+    [projectId, ...access.values, ...mode.values])).rows[0]
+  if (!grant) return NextResponse.json(failure('项目不存在或无权访问',404),{status:404})
+  if (grant.project_access!=='edit') return NextResponse.json(failure('此项目仅授予查看权限',403),{status:403})
   return null
 }

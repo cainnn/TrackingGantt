@@ -7,7 +7,7 @@ import {setCredentials} from '@/store/slices/authSlice'
 import {setProjects} from '@/store/slices/projectSlice'
 import type {User} from '@/types'
 import {teamRequest,postTeam} from '@/lib/client/teamRequest'
-const roles={owner:'所有者',manager:'团队管理员',member:'成员',viewer:'只读成员'} as const
+const roles={platform:'系统管理',owner:'所有者',manager:'团队管理员',member:'成员',viewer:'只读成员'} as const
 type Role=keyof typeof roles
 interface Directory {current:string;teams:{id:string;name:string;role:Role}[];members:{id:string;username:string;role:Role}[]}
 export default function Teams({onEnter,onSubscription}:{onEnter:()=>void;onSubscription:()=>void}) {

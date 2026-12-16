@@ -5,6 +5,7 @@ import {issueInvite,emailAddress} from '@/lib/server/teamInvites'
 import {RESOURCE_KINDS} from '@/lib/teamWorkspace'
 import {conversionSource,convertResource} from '@/lib/server/convertResource'
 import {validateAvailability} from '@/lib/workloadCalendar'
+import {projectAccessSql} from '@/lib/projectAccessPolicy'
 import {grantFor} from '@/lib/projectRights'
 import {managesWorkspace,managesProjectPeople,projectMembers} from '@/lib/server/projectMembers'
 
@@ -29,10 +30,12 @@ export function GET(req:NextRequest) {
       u.role='administrator' AS super,NULL AS access,m.workload_calendar AS calendar,m.workload_revision AS "calendarRevision"
       FROM team_members m JOIN users u ON u.id=m.user_id
       WHERE m.team_id=$1 ORDER BY u.username,u.id`,[team])).rows
+    const inviteAccess=projectAccessSql(user,3,'manage')
     const invites=manage?(await db.query(`SELECT i.id,i.email,i.account_role,i.access_mode,i.project_right,i.project_id,p.name AS project_name,
       i.expires_at,i.sent_at,i.conversion_resource_id,r.name AS conversion_name,
       CASE WHEN i.expires_at<=now() THEN 'expired' ELSE i.status END AS status FROM team_email_invites i LEFT JOIN projects p ON p.id=i.project_id LEFT JOIN team_resources r ON r.id=i.conversion_resource_id AND r.team_id=i.team_id
-      WHERE i.team_id=$1 AND i.status='pending' AND ($2::uuid IS NULL OR i.project_id=$2) ORDER BY i.expires_at DESC`,[team,project])).rows:[]
+      WHERE i.team_id=$1 AND i.status='pending' AND ($2::uuid IS NULL OR i.project_id=$2)
+        AND (i.project_id IS NULL OR (${inviteAccess.sql})) ORDER BY i.expires_at DESC`,[team,project,...inviteAccess.values])).rows:[]
     const seats=project?null:(await db.query('SELECT * FROM team_seats($1)',[team])).rows[0]
     const resources=project?[]:(await db.query('SELECT id,name,kind,rate::float8,capacity::float8,workdays FROM team_resources WHERE team_id=$1 ORDER BY name,id',[team])).rows
     const mailReady=manage&&!!(await db.query('SELECT 1 FROM team_mail_settings WHERE team_id=$1',[team])).rowCount

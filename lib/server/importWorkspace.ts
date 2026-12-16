@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import type { JwtPayload } from '../auth'
 import type { ImportDetails, ImportDirectory, ResourceTarget } from '../importPlan'
 import { validateTaskMeta, type TaskMeta } from '../projectWorkspace'
+import { canViewAllProjects } from '../projectAccessPolicy'
 import { canSeeBudget } from '../projectRights'
 import { projectMembers } from './projectMembers'
 import { id, InputError, label } from './teamApi'
@@ -10,7 +11,7 @@ export async function importDirectory(db: PoolClient, user: JwtPayload, project?
   if (!user.teamId || user.shareProjectId) throw new InputError('当前会话无法导入资源',403)
   if (!project && user.role !== 'administrator') throw new InputError('仅超级管理员可导入新项目',403)
   const roster = project ? await projectMembers(db, project) : null
-  if (roster && user.role!=='administrator' && !roster.some(m=>m.id===user.userId && m.access==='edit')) {
+  if (roster && !canViewAllProjects(user) && !roster.some(m=>m.id===user.userId && m.access==='edit')) {
     throw new InputError('需要项目编辑权限才能导入',403)
   }
   const members = roster ?? (await db.query<{id:string;username:string}>(`SELECT u.id,u.username FROM users u
@@ -45,7 +46,7 @@ export async function applyImportedDetails(db:PoolClient, project:string, user:J
     catch (e) { throw new InputError((e as Error).message) }
     return {id,meta,assignments:assignments?.map(target)}
   })
-  const permission=!creating&&user.role!=='administrator'?(await db.query(
+  const permission=!creating&&!canViewAllProjects(user)?(await db.query(
     'SELECT project_right FROM project_memberships WHERE project_id=$1 AND user_id=$2',[project,user.userId])).rows[0]:null
   const costs=canSeeBudget(permission?.project_right)
   if(!costs&&entries.some(e=>Object.hasOwn(e.meta,'budgetCents')||e.assignments?.some(a=>a.kind!=='member'))) {

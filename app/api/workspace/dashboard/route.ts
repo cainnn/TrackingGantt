@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server'
 import { id, InputError, projectScope, teamApi } from '@/lib/server/teamApi'
 import { dayNumber } from '@/lib/projectWorkspace'
 import { virtualAllocations } from '@/lib/server/virtualAllocations'
+import { canViewAllProjects } from '@/lib/projectAccessPolicy'
 import { canSeeBudget } from '@/lib/projectRights'
 import { projectBudget } from '@/lib/projectBudget'
 
@@ -19,7 +20,7 @@ export function GET(req:NextRequest) {
       WHERE t.project_id=$1 AND NOT t.is_deleted AND NOT EXISTS (
         SELECT 1 FROM tasks c WHERE c.parent_id=t.id AND NOT c.is_deleted)`,[project])
     const { costs, labor } = projectBudget(tasks, state.task_meta ?? {}, state.project_settings, allocations)
-    const allTime=allowed(user,'time') && user.role==='administrator'
+    const allTime=allowed(user,'time') && canViewAllProjects(user)
     if(!allowed(user,'time'))return {allTime:false,showCost:false,costs:{},labor,allocations:[],minutes:{},projectMinutes:0}
     const logged=await db.query<{task_id:string|null;minutes:number}>(`SELECT task_id,SUM(minutes)::float8 AS minutes FROM workspace_entries
       WHERE kind='time' AND project_id=$1 AND ($2::date IS NULL OR entry_date<=$2) AND ($3 OR user_id=$4) GROUP BY task_id`,[project,date,allTime,user.userId])
