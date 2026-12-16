@@ -69,7 +69,8 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
         <button aria-label={'标记已读 '+n.name} onClick={()=>void markRead([n.task_id])}>已读</button>
       </div>)}</div>
     </section>}
-    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope+filter} refresh={()=>setRefresh(n=>n+1)} tasks={data.tasks} projects={data.projects} meta={meta}/>}
+    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope+filter}
+      onShowAllProjects={filter?()=>setFilter(''):undefined} refresh={()=>setRefresh(n=>n+1)} tasks={data.tasks} projects={data.projects} meta={meta}/>}
     {data&&view==='reports'&&<Reports logs={data.logs} allocations={data.allocations} projects={data.projects} tasks={data.tasks}/>}
     {data&&view==='reports'&&<table className="workspace-table"><thead><tr><th>项目</th><th>进度依据</th><th>进度</th><th>任务数</th><th>已记录工时</th><th>项目预算</th></tr></thead><tbody>{data.projects.map(p=>{
       const tasks=data.tasks.filter(t=>t.project_id===p.id)

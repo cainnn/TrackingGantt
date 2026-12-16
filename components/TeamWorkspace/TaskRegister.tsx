@@ -18,12 +18,13 @@ interface Props {
   tasks:RegisterTask[]
   meta:Record<string,TaskMeta>
   personal?:boolean
+  onShowAllProjects?:()=>void
   refresh:()=>void
 }
 const size=50
 const options={incomplete:'未完成任务',all:'全部状态',finished:'已完成及已关闭',...LIST_STAGES}
 
-export default function TaskRegister({projects,tasks,meta,personal=false,refresh}:Props) {
+export default function TaskRegister({projects,tasks,meta,personal=false,onShowAllProjects,refresh}:Props) {
   const user=useAppSelector(s=>s.auth.user)
   const now=getNowYmdHm()
   const items=useMemo(()=>assignmentRows(tasks,projects,meta,user?.id??'',!!user&&user.role!=='view',now),
@@ -109,9 +110,15 @@ export default function TaskRegister({projects,tasks,meta,personal=false,refresh
       </tr>)
       return row
     })}</tbody></table></div>}
-    {!rows.length&&<div className="project-gallery-empty"><WorkspaceIcon name="mine" size={34}/>
-      <p>{!items.length&&personal?'目前没有分配给你的任务':'没有符合条件的任务'}</p>
-      {(search||state!=='all'||milestones||overdue)&&<button onClick={clear}>显示全部状态</button>}</div>}
+    {!rows.length&&<div className="project-gallery-empty" role="status"><WorkspaceIcon name="mine" size={34}/>
+      {items.length>0?<><p>没有符合条件的任务</p>
+        <button type="button" onClick={clear}>清除任务筛选</button></>
+      :onShowAllProjects?<><p>{personal?'这个项目还没有分配给你的任务':'这个项目暂无可查看的任务'}</p>
+        <button type="button" onClick={onShowAllProjects}>查看全部项目的任务</button></>
+      :personal?<><p>目前没有分配给你的任务</p>
+        <small>请核对当前工作区和登录账号。项目管理员可在「人员」中添加你的账号，再把任务分配给你。</small></>
+      :<p>目前没有可查看的任务</p>}
+    </div>}
     {rows.length>size&&<div className="resource-tools"><button disabled={!current} onClick={()=>setPage(current-1)}>上一页</button>
       <span>{current+1} / {Math.ceil(rows.length/size)}</span><button disabled={(current+1)*size>=rows.length}
         onClick={()=>setPage(current+1)}>下一页</button></div>}

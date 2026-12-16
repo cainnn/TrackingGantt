@@ -159,6 +159,13 @@ async function verifyUI({url,api,limited,advanced,commenter,day,project,second,o
     assert.ok(await register.$$eval(notices+' a',a=>a.length>1))
     await register.click(notices+' button[aria-expanded=true]')
     await shot(register,'assignments')
+    await register.type('.task-register input[aria-label="搜索任务"]','搜索不到的任务')
+    const emptyResults='.task-register .project-gallery-empty'
+    await register.waitForSelector(emptyResults,{visible:true})
+    assert.match(await register.$eval(emptyResults,e=>e.innerText),/没有符合条件的任务/)
+    await register.click(emptyResults+' button')
+    await register.waitForSelector(row(own))
+    assert.equal(await register.$eval('.task-register input[aria-label="搜索任务"]',e=>e.value),'')
     await register.select('[aria-label=任务分组]','wbs')
     assert.ok((await register.$eval(row(own)+' .register-title',n=>n.innerText)).includes('1 '))
     await register.select('[aria-label=任务状态]','incomplete')

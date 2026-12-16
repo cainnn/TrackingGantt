@@ -58,3 +58,5 @@
   .task-register .resource-tools { gap:6px }
   .task-register .resource-tools select { max-width:100%; min-width:0; font-size:12px; padding-inline:4px }
 }
+
+.task-register .project-gallery-empty small { max-width:38em; padding:0 14px; text-align:center; line-height:1.65; font-size:13px; color:#566e84 }
