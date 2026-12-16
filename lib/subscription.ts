@@ -127,6 +127,7 @@ export interface SubscriptionDetails {
   revision:number
   seats:{active:number;reserved:number;seat_limit:number|null}
   virtual:number
+  storage:{used:number;limit:number|null}|null
   billing:(CreditSource & {cycle:Cycle|null;legacyEligible:boolean;legacyLimit:number|null})|null
   pending:PendingChange|null
   events:SubscriptionEvent[]
@@ -136,4 +137,16 @@ export interface SubscriptionDetails {
 export function routeBenefit(path:string):Benefit|undefined {
   if(/^\/api\/project-templates(?:\/|$)/.test(path))return 'templates'
   if(/^\/api\/portfolios(?:\/|$)/.test(path))return 'portfolio'
+}
+export function storageLimit(plan:License,seats:number|null) {
+  if(plan==='trial'||plan==='legacy'||plan==='enterprise')return null
+  return (seats??0)*prices.storageBytesPerSeat
+}
+export function fitsStorage(used:number,incoming:number,limit:number|null) {
+  return limit===null || used+incoming<=limit
+}
+export function bytesLabel(size:number) {
+  if(size<1000)return size+' B'
+  const unit=size>=1e12?4:size>=1e9?3:size>=1e6?2:1
+  return Number((size/1000**unit).toFixed(2))+' '+['B','KB','MB','GB','TB'][unit]
 }

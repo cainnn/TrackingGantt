@@ -1,5 +1,6 @@
 {
   "currency": "USD",
+  "storageBytesPerSeat": 1000000000,
   "volumeSeats": 20,
   "rates": {
     "core":       { "monthly": 900,  "annual": 800,  "annualVolume": 700 },

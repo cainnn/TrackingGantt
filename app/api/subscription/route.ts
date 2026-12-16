@@ -2,7 +2,8 @@ import type { NextRequest } from 'next/server'
 import type { PoolClient } from 'pg'
 import { body, id, InputError, label, teamApi } from '@/lib/server/teamApi'
 import { billing, period, record, summary, type Period } from '@/lib/server/subscriptionStore'
-import { anniversary, estimate, isPlan, managesSubscription, rate, validateSelection,
+import { storedBytes } from '@/lib/server/subscriptionStorage'
+import { storageLimit, anniversary, estimate, isPlan, managesSubscription, rate, validateSelection,
   type PendingChange, type Selection, type SubscriptionDetails } from '@/lib/subscription'
 
 async function seats(db:PoolClient,team:string):Promise<SubscriptionDetails['seats']> {
@@ -26,6 +27,7 @@ export function GET(req:NextRequest) {
       FROM team_subscription_requests r JOIN teams t ON r.team_id=t.id WHERE r.state='pending' ORDER BY r.requested_at,r.id`)).rows:[]
     return {teamId:team,name:row.name,now:row.now.toISOString(),summary:summary(row),manage,administrator,
       revision:row.revision,seats:await seats(db,team),billing:manage?billing(row):null,
+      storage:manage?{used:await storedBytes(db,team),limit:storageLimit(row.plan,row.seat_limit)}:null,
       virtual:(await db.query('SELECT count(*)::int AS n FROM team_resources WHERE team_id=$1',[team])).rows[0].n,
       pending:manage?await pending(db,team):null,events:events.slice(0,20),more:events.length>20,queue}
   })

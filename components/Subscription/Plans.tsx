@@ -16,7 +16,8 @@ const features:Record<Plan,string[]>={
 export function BenefitTable({plan}:{plan:Plan|null}) {
   return <details className="sub-compare"><summary>对比全部套餐权益</summary>
     <div><table><thead><tr><th>功能</th>{PLANS.map(p=><th key={p} data-selected={p===plan}>{PLAN_NAMES[p]}</th>)}</tr></thead>
-      <tbody><tr><th scope="row">任务、依赖、虚拟资源</th>{PLANS.map(p=><td key={p} aria-label="包含" data-selected={p===plan}><WorkspaceIcon name="check" size={17}/></td>)}</tr>
+      <tbody><tr><th scope="row">附件空间</th>{PLANS.map(p=><td key={p} data-selected={p===plan}>{p==='enterprise'?'不限':'每席 1 GB'}</td>)}</tr>
+        <tr><th scope="row">任务、依赖、虚拟资源</th>{PLANS.map(p=><td key={p} aria-label="包含" data-selected={p===plan}><WorkspaceIcon name="check" size={17}/></td>)}</tr>
         {(Object.keys(MIN_PLAN) as Benefit[]).map(key=><tr key={key}><th scope="row">{FEATURE_NAMES[key]}</th>{PLANS.map(p=>
           <td data-selected={p===plan} key={p} aria-label={includesBenefit(p,key)?'包含':'未包含'}>{includesBenefit(p,key)?<WorkspaceIcon name="check" size={17}/>:'—'}</td>)}</tr>)}
       </tbody></table></div></details>

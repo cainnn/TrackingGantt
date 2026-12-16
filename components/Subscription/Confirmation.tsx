@@ -1,6 +1,6 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
-import {CYCLE_NAMES,PLAN_NAMES,anniversary,estimate,formatUsd,isPlan,PLANS,
+import {storageLimit,CYCLE_NAMES,PLAN_NAMES,anniversary,estimate,formatUsd,isPlan,PLANS,
   type Selection,type SubscriptionDetails} from '@/lib/subscription'
 import WorkspaceIcon from '../WorkspaceIcon'
 
@@ -25,6 +25,7 @@ export default function Confirmation({data,review,submit,cancel,busy,error}:{
   const when=new Date(data.now)
   const quote=choice&&billing?estimate(choice,billing,when):null
   const lower=choice&&isPlan(summary.plan)&&PLANS.indexOf(choice.plan)<PLANS.indexOf(summary.plan)
+  const limit=choice?storageLimit(choice.plan,choice.seats):null
   const nextAuto=action==='approve'?pending?.autoRenew:autoRenew
   const critical=['restore','decline','withdraw'].includes(action)||action==='renewal'&&summary.autoRenew
   const over=choice&&choice.seats<data.seats.active+data.seats.reserved
@@ -52,6 +53,7 @@ export default function Confirmation({data,review,submit,cancel,busy,error}:{
           {summary.plan==='legacy'&&<p className="sub-warning">开通后，当前长期授权将切换为有期限的套餐。系统管理员可恢复原有授权。</p>}
           {summary.plan==='trial'&&!summary.expired&&<p>开通后将结束试用，按所选套餐提供功能。</p>}
           {lower&&<p className="sub-warning">降档后超出套餐的功能会暂停使用，原有数据保留。</p>}
+          {limit!==null&&data.storage&&data.storage.used>=limit&&<p className="sub-warning">已有文件达到所选空间上限。仍可下载，释放空间后才能继续上传。</p>}
           {over&&<p role="alert">当前已占用 {data.seats.active+data.seats.reserved} 席，超过申请数。请退回并调整席位。</p>}
           <p className="sub-note">{action==='apply'?'系统管理员批准后生效。':'确认后立即生效。'}抵扣按生效时间计算，只更新本地授权，不会扣款。</p>
         </>}

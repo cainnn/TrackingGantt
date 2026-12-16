@@ -185,3 +185,14 @@
   .sub-price strong { font-size:27px }
   .sub-choose { margin-top:12px }
 }
+.sub-summary>div.sub-storage {
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;grid-column:1/-1;
+  margin-top:17px;padding-top:13px;border-top:1px solid #e7ecf3;border-left:none;font-size:13px;color:var(--sub-label)
+}
+.sub-storage>span:first-of-type { font-weight:550;color:#243e5c }
+.sub-storage>span:not(:first-of-type):last-child { margin-left:auto }
+.sub-compare tr:first-child td { color:var(--sub-label) }
+@container (max-width:590px) {
+  .sub-summary>div.sub-storage { margin-top:0;font-size:12px }
+  .sub-storage>span:not(:first-of-type):last-child { margin-left:0 }
+}

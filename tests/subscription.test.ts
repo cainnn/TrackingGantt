@@ -69,3 +69,17 @@ test('remaining value offsets the next period and carries forward without negati
   assert.equal(estimate(selection,{...current,totalCents:123,balanceCents:3},halfway).creditCents,65)
   assert.equal(estimate(selection,{...current,endsAt:null},halfway).creditCents,0)
 })
+import {bytesLabel,storageLimit,fitsStorage} from '../lib/subscription'
+test('storage pools seats, admits the exact last byte, and prevents new files after downgrade',()=>{
+  assert.equal(storageLimit('core',1),1000000000)
+  assert.equal(storageLimit('advanced',5),5000000000)
+  assert.equal(storageLimit('business',20),20000000000)
+  for(const plan of ['enterprise','trial','legacy'] as const)assert.equal(storageLimit(plan,null),null)
+  assert.equal(fitsStorage(999999000,1000,storageLimit('core',1)),true)
+  assert.equal(fitsStorage(999999001,1000,storageLimit('core',1)),false)
+  assert.equal(fitsStorage(2000000000,1,storageLimit('core',1)),false)
+  assert.equal(fitsStorage(2000000000,1,storageLimit('enterprise',5)),true)
+  assert.equal(bytesLabel(0),'0 B')
+  assert.equal(bytesLabel(1234000),'1.23 MB')
+  assert.equal(bytesLabel(5000000000),'5 GB')
+})

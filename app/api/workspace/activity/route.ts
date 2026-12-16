@@ -1,3 +1,4 @@
+import {checkUploadSpace} from '@/lib/server/subscriptionStorage'
 import { requireBenefit } from '@/lib/server/benefits'
 import type { NextRequest } from 'next/server'
 import { teamApi, body, InputError, id, label, projectScope } from '@/lib/server/teamApi'
@@ -71,6 +72,7 @@ export function POST(req:NextRequest) {
         if (size>maxFile) {await reader.cancel(); throw new InputError('单个附件最多 5 MB',413)}
         chunks.push(next.value)
       }
+      await checkUploadSpace(db,id(user.teamId),size)
       const result=await db.query("INSERT INTO workspace_entries(project_id,user_id,kind,file_name,content,task_id) VALUES($1,$2,'file',$3,$4,$5) RETURNING id",[project,user.userId,name,Buffer.concat(chunks),task])
       return result.rows[0]
     }

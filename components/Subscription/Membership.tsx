@@ -6,7 +6,7 @@ import { useAppDispatch } from '@/store/hooks'
 import { setCredentials, updateSubscription } from '@/store/slices/authSlice'
 import { setProjects } from '@/store/slices/projectSlice'
 import { postTeam, teamRequest } from '@/lib/client/teamRequest'
-import { CYCLE_NAMES, PLAN_NAMES, formatUsd, isPlan, type SubscriptionDetails as Details } from '@/lib/subscription'
+import { bytesLabel, CYCLE_NAMES, PLAN_NAMES, formatUsd, isPlan, type SubscriptionDetails as Details } from '@/lib/subscription'
 import WorkspaceIcon from '../WorkspaceIcon'
 import Plans from './Plans'
 import Confirmation,{time,type Review} from './Confirmation'
@@ -68,7 +68,7 @@ export default function Membership({team,openTeams}:{team:string;openTeams:()=>v
   }
   const reload=<button className="sub-reload" disabled={busy||loading} onClick={()=>{announce('');setError('');void refresh()}}><WorkspaceIcon name="history" size={16}/>{loading?'读取中…':'刷新'}</button>
   if(!data)return <section className="sub-page" aria-busy={loading}>{error?<p role="alert">{error}</p>:<p>正在读取会员信息…</p>}{reload}</section>
-  const {name,summary,seats,virtual,billing,manage,pending,administrator,queue}=data
+  const {name,summary,seats,virtual,storage,billing,manage,pending,administrator,queue}=data
   const {plan,expired,autoRenew,endsAt,daysLeft}=summary
   const used=seats.active+seats.reserved
   const total=seats.seat_limit
@@ -104,6 +104,12 @@ export default function Membership({team,openTeams}:{team:string;openTeams:()=>v
           <button onClick={()=>setTab('history')}>查看变更记录</button>
         </>:<><h3>{virtual} <small>个</small></h3><p>不占用席位，无法登录</p></>}
       </div>
+      {storage&&<div className="sub-storage">
+        <WorkspaceIcon name="file" size={15}/>附件空间
+        <span>{bytesLabel(storage.used)} / {storage.limit===null?'不限':bytesLabel(storage.limit)}</span>
+        {storage.limit!=null&&storage.used>=storage.limit&&<span className="sub-warning">空间已满，现有文件仍可下载</span>}
+        {billing&&isPlan(plan)&&<span>虚拟资源 {virtual} 个 · 不占席位</span>}
+      </div>}
     </div>
     {pending&&<div className="sub-pending">
       <div><h3>待审批 · {PLAN_NAMES[pending.plan]} · {CYCLE_NAMES[pending.cycle]} · {pending.seats} 席</h3>
