@@ -365,10 +365,12 @@ async function archiveRestore(plan) {
     const active=await api(route)
     assert.ok(active.some(p=>p.id===copy.id) && !active.some(p=>p.id===project.id))
   }
-  for (const actor of [token,member.token,guest]) {
-    await api(projectPath(),'GET',undefined,404,null,actor)
-    await api('/tasks/'+project.id,'GET',undefined,404,null,actor)
-    await api('/tasks/'+project.id,'POST',[{name:'不可修改'}],404,null,actor)
+  // An archived project disappears for signed-in users. The share middleware
+  // rejects an already issued visitor token before dispatching the request.
+  for (const [actor,expected] of [[token,404],[member.token,404],[guest,410]]) {
+    await api(projectPath(),'GET',undefined,expected,null,actor)
+    await api('/tasks/'+project.id,'GET',undefined,expected,null,actor)
+    await api('/tasks/'+project.id,'POST',[{name:'不可修改'}],expected,null,actor)
   }
   await api(projectPath(),'DELETE',undefined,404)
   await api('/share-links/'+share.code,'GET',undefined,410,null,null)

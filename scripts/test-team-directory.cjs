@@ -162,8 +162,10 @@ async function run(){
     await page.goto(new URL('/dashboard?view=teams',url))
     await page.waitForFunction(()=>document.body.textContent.includes('发件邮箱设置'))
     await page.goto(new URL('/projects/'+project,url))
-    await page.waitForSelector('[aria-label="My Team · 当前项目成员"]')
-    await page.click('[aria-label="My Team · 当前项目成员"]')
+    const projectTeam = 'button.workspace-team[aria-label="Team QA '+key+' · 当前项目成员"]'
+    await page.waitForSelector(projectTeam,{visible:true})
+    assert.equal(await page.$eval(projectTeam+' strong',el=>el.textContent),'Team QA '+key)
+    await page.click(projectTeam)
     await page.waitForFunction(name=>document.querySelector('.team-panel tbody')?.textContent.includes(name),{},name)
     assert.equal(new URL(page.url()).pathname,'/projects/'+project)
     assert.ok(!(await page.$eval('.team-panel',el=>el.textContent)).includes(colleagueName))
