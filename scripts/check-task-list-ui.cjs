@@ -43,6 +43,10 @@ module.exports = async function checkList(browser, projectUrl, task) {
     await page.waitForSelector('[aria-label="收起已关闭"]')
     await page.click('[aria-label="收起已关闭"]')
     assert.equal(await page.$(row),null)
+    // Saving the stage refreshes the resource directory. Check the total once
+    // the new budget is rendered, while the group still hides its task rows.
+    await page.waitForFunction(()=>document.querySelector('.list-total [data-column=budget]')?.textContent.endsWith('8.00'))
+    assert.equal(await page.$(row),null)
     assert.ok((await page.$eval('.list-total',e=>e.textContent)).includes('8.00'))
     await page.click('[aria-label="展开已关闭"]')
     await tab('看板')
@@ -125,6 +129,12 @@ module.exports = async function checkList(browser, projectUrl, task) {
     await visibleButton('确认并保存')
     await page.waitForSelector('[data-action=save-plan]:disabled')
     await page.waitForSelector('[data-status-date-handle=body]')
+    // The save button is disabled both in flight and after success. Confirm
+    // that the next browser session will actually open in status-date mode.
+    await page.waitForFunction(async id=>{
+      const res=await fetch('/api/projects/'+id,{cache:'no-store'})
+      return res.ok && (await res.json()).value?.progress_mode==='auto'
+    },{polling:200},new URL(projectUrl).pathname.split('/').pop())
     console.log('列表验收通过：预算、分配、看板同步、分组新增并保存、列偏好、筛选导出及窄屏定位')
   } finally {
     await page.close()

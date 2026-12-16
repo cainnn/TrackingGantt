@@ -104,7 +104,12 @@ async function main() {
   // Save from the new content footer, including error recovery. No plan write is needed.
   const settings='[role="dialog"][aria-label="显示设置"]';
   await page.setViewport({width:1500,height:720});
+  // The column popup dismisses on resize. Allow the browser to dispatch
+  // that event and lay out the resized toolbar before opening it.
+  await page.waitForFunction(()=>innerWidth===1500 && innerHeight===720);
+  await frame();
   await button('添加或隐藏任务列');
+  await page.waitForSelector('.task-column-menu',{visible:true});
   await button('全选');await button('反选');
   assert.equal(await page.$$eval('.task-column-menu input:checked',els=>els.length),0);
   await page.$eval('.task-column-menu',el=>[...el.querySelectorAll('label')].find(l=>l.textContent.trim()==='分配').querySelector('input').click());
