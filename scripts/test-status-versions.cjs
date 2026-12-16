@@ -519,7 +519,9 @@ async function verifyUi({ id, viewer, owner }) {
   await chooseMode(projectMode,'manual')
   assert.equal(await page.$eval(delivery, e => e.value), 'in_progress')
   assert.equal(await page.$eval(delivery, e => e.disabled), true)
-  assert.match(await page.$eval('.view-heading',e => e.innerText), /正在预览进度模式/)
+  const previewNotice = '.task-board [role="status"]'
+  await page.waitForSelector(previewNotice, {visible:true})
+  assert.match(await page.$eval(previewNotice,e => e.innerText), /正在预览进度模式。点击顶部「保存」后即可修改流程状态/)
   assert.equal(await page.$eval(delivery, e => e.closest('article').querySelector('.board-task-progress i').style.width), '35%')
   await action('列表', '.project-view-nav')
   await page.waitForSelector('[aria-label="设备到货的流程状态"]:disabled')
