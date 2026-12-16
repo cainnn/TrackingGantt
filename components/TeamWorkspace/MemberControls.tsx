@@ -1,14 +1,16 @@
 'use client'
 import {useState} from 'react'
 import {isProjectRight,PROJECT_RIGHTS,type ProjectRight} from '@/lib/projectRights'
+import type {CreatedInvitation} from '@/lib/projectEnrollment'
 import {postTeam} from '@/lib/client/teamRequest'
 
 export type DirectoryMember={
   calendar?:import('@/lib/workloadCalendar').Availability|null; calendarRevision?:number
   id:string; username:string; email:string|null; role:string; access:'view'|'edit'|null
+  pending?:boolean; canActivate?:boolean
   project_right?:ProjectRight|null; owner?:boolean; super:boolean; projectManager?:boolean
 }
-export type InviteLink={email:string;path:string;origin?:string}
+export type InviteLink=CreatedInvitation
 
 export function memberMode(m:DirectoryMember) {
   if(m.role==='viewer') return 'view'
@@ -41,8 +43,8 @@ export function AccessSelect({value,onChange,managerOption=false,label='项目�
   </div>
 }
 
-export function InviteLinks({links,mailReady,onSent,onClose}:{
-  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void
+export function InviteLinks({links,mailReady,onSent,onClose,activation=false}:{
+  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void;activation?:boolean
 }) {
   const [sent,setSent]=useState<string[]>([])
   const [copied,setCopied]=useState(''),[error,setError]=useState(''),[sending,setSending]=useState('')
@@ -57,13 +59,13 @@ export function InviteLinks({links,mailReady,onSent,onClose}:{
   const hostname=new URL(origin).hostname
   const local=/^(?:127\.|0\.0\.0\.0$|\[::1\]$|(?:.*\.)?localhost$)/.test(hostname)
   return <section className="team-editor invite-links" aria-live="polite">
-    <h3>邀请链接已生成</h3>
-    <p>{mailReady?'可用团队邮箱发送，也可以单独复制链接。':'尚未配置 SMTP，请复制链接发给对应的受邀人。'}链接 7 天内有效，关闭后需重新生成。</p>
+    <h3>{activation?'激活链接已生成':'邀请链接已生成'}</h3>
+    <p>{mailReady?'可用团队邮箱发送，也可以单独复制链接。':'尚未配置 SMTP，请复制链接发给对应的受邀人。'}{activation?'请仅交给本人，7 天内有效。可在项目「人员」页重新生成。':'链接 7 天内有效，关闭后需重新生成。'}</p>
     {local&&<p className="invite-local-warning"><strong>此链接仅限本机打开。</strong> 邀请其他设备上的成员前，请使用对方能访问的网站地址。</p>}
     {links.map(link=>{
       const url=new URL(link.path,origin).href
       return <div className="directory-tools" key={link.email}>
-        <label>{link.email}<input aria-label={link.email+'的邀请链接'} readOnly value={url} onFocus={e=>e.target.select()}/></label>
+        <label>{link.email}<input aria-label={link.email+(activation?'的激活链接':'的邀请链接')} readOnly value={url} onFocus={e=>e.target.select()}/></label>
         <button type="button" onClick={async e=>{
           const input=e.currentTarget.parentElement?.querySelector('input')
           setError('')

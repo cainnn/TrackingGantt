@@ -221,3 +221,29 @@
   .task-participant-dialog :is(input,textarea,select) { font-size:16px }
   .participant-activity form>div { grid-template-columns:minmax(0,1fr) }
 }
+
+/* A single enrollment form serves both the assignment picker and People. */
+.enroll-member, .team-editor form.enroll-member {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;font-size:14px;color:#223752;
+}
+.enroll-member h3,.allocation-picker .invite-links h3 {font-size:15px;font-weight:600;padding-right:30px}
+.enroll-fields,.enroll-access {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(178px,100%),1fr));gap:12px 16px}
+.enroll-access {grid-template-columns:repeat(auto-fit,minmax(min(202px,100%),1fr))}
+.enroll-member :is(label,.enroll-access>div),.team-editor .enroll-member label {display:grid;align-content:start;gap:6px;min-width:0;font-weight:500}
+.enroll-member input,.enroll-member .project-right-field select,.allocation-picker .invite-links input {
+  min-width:0;width:100%;border-radius:6px;background:white;border:1px solid #c5d3e6;padding:7px 9px;font-size:14px;font-weight:400;color:#162d44
+}
+.enroll-member :is(input,select):focus-visible {outline:2px solid #357dd8;outline-offset:1px}
+.enroll-member :is(input,select):disabled {background:#f1f5f9;color:#5e728b}
+.enroll-member .project-right-field {width:100%}
+.enroll-member small,.enroll-note,.enrollment-notice p,.enroll-identity span {font-size:13px;font-weight:400;color:#506783;line-height:1.55}
+.enroll-identity,.enrollment-notice,.enroll-note {border-radius:6px;padding:10px 12px;background:#f2f7ff;overflow-wrap:anywhere}
+.enroll-identity span {display:block}
+.enrollment-notice {background:#edf9f4;border:1px solid #cce9df;color:#09664d}
+.enrollment-notice p {margin-top:3px}
+.enroll-member footer,.allocation-picker .enroll-member footer {display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:0}
+.enroll-member [role=alert],.allocation-picker [role=alert] {color:#ac2929;overflow-wrap:anywhere}
+.allocation-picker .invite-links {position:relative;margin:12px 0 0;padding:14px;border:1px solid #d4e0ef;border-radius:8px;background:#f8fbff}
+.allocation-picker .invite-links .directory-tools {display:flex;flex-wrap:wrap;gap:8px}
+.allocation-picker .invite-links button:not(.editor-close) {padding:8px 12px;border-radius:6px;background:#e2ecfb;color:#184f9d}
+.allocation-picker .invite-links .editor-close {position:absolute;right:8px;top:8px}
