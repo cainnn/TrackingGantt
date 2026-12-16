@@ -205,7 +205,7 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
   const core={plan:'core',seats:5,cycle:'monthly',totalCents:4500,autoRenew:false}
   const field={id:randomUUID(),name:'合同编号',type:'text'}
   const properties={custom_fields:[field],custom_values:{[field.id]:'GX-2026'}}
-  const t={id:randomUUID(),task_code:'1',name:'设备到货',parent_id:null,start_date:'2026-12-08T00:00:00',end_date:'2026-12-11T00:00:00',duration:4320,auto_schedule:false,...properties}
+  const t={id:randomUUID(),task_code:'1',order_index:1,name:'设备到货',parent_id:null,start_date:'2026-12-08T00:00:00',end_date:'2026-12-11T00:00:00',duration:4320,auto_schedule:false,...properties}
   await api(token,urlProject,'PUT',{custom_fields:[field]})
   await api(token,tasks,'POST',[t],201)
   const managerCalendar={action:'calendar',member:owner.user.id,revision:0,calendar:{hoursPerDay:6,workdays:[1,2,3,4,5]}}
@@ -246,7 +246,7 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
   await api(token,tasks,'PUT',[{id:t.id,custom_values:{[field.id]:'更改'}}],403)
   await api(token,tasks,'PUT',[{id:t.id,name:'设备到货复核',...properties}])
   assert.equal((await api(token,tasks)).tasks.find(row=>row.id===t.id).custom_values[field.id],'GX-2026')
-  await api(token,tasks,'POST',[{...t,id:randomUUID(),task_code:'2',custom_fields:[],custom_values:{}}],201)
+  await api(token,tasks,'POST',[{...t,id:randomUUID(),task_code:'2',order_index:2,start_date:'2026-12-07T00:00:00',end_date:'2026-12-10T00:00:00',custom_fields:[],custom_values:{}}],201)
   await dir(managerCalendar,403)
   await dir({action:'convert',project,resource:randomUUID()},403)
   await dir({action:'resource',kind:'labor',name:'无账号施工队',rate:0,capacity:8,workdays:[1,2,3,4,5]})
@@ -261,6 +261,7 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
   assert.equal((await api(token,'/workspace/resources?project='+project)).canConvert,false)
   if(process.argv.includes('--browser'))await limitedFlow({owner,token,project})
   await set(advanced)
+  if(process.argv.includes('--browser'))await verifyPlanningTools({token,project,set,core,advanced,first:t.id})
   await api(token,'/project-templates')
   await api(token,tasks,'PUT',[{id:t.id,custom_values:{[field.id]:'ADC'}}])
   for(const path of paths)await api(token,path,'GET',undefined,403)
@@ -360,6 +361,8 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
     assert.equal(await trial.$eval('.sub-cycle [aria-pressed=true]',el=>el.textContent),'年付')
     for(let i=0;i<3;i++)await trial.click('[aria-label=增加席位]')
     await waitText(trial,'.sub-plan[data-plan=business] .sub-total','$4,080')
+    await waitText(trial,'.sub-plan[data-plan=enterprise] .sub-total','$7,200')
+    await shot(trial,'volume')
     await trial.click('#sub-seats',{clickCount:3})
     await trial.keyboard.type('3')
     assert.equal(await trial.$$eval('.sub-choose:disabled',els=>els.length),4)
@@ -484,6 +487,66 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
     assert.equal(await projectPage.$('button[aria-label="修改估算工时"]'),null)
     await close(projectPage)
   }
+  async function verifyPlanningTools({token,project,set,core,advanced,first}) {
+    const page=await open(token,'/projects/'+project,1680)
+    try {
+      const cascade='button[aria-label="级联排序"]', tasks='button[aria-label="任务操作"]'
+      const menu='[role=menu] [role=menuitem]'
+      const order=()=>page.$$eval('[data-task-row]',nodes=>nodes.map(el=>el.dataset.taskRow))
+      const refresh=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+      await page.waitForSelector('[data-task-row] .task-outline-number',{visible:true})
+      const original=await order()
+      assert.equal(original.length,2)
+      assert.equal(original[0],first)
+      await page.click('[data-task-row] .task-outline-number')
+      await page.click(tasks)
+      await click(page,menu,'批量修改任务')
+      await click(page,'[aria-label="批量修改任务"] button','取消')
+      await page.click(cascade)
+      await click(page,menu,'按开始时间升序')
+      await page.waitForFunction(id=>document.querySelector('[data-task-row]').dataset.taskRow!==id,{},first)
+      assert.deepEqual(await order(),original.slice().reverse())
+      await set(core)
+      await refresh()
+      await page.waitForFunction(id=>document.querySelector('[data-task-row]').dataset.taskRow===id,{},first)
+      assert.deepEqual(await order(),original)
+      for(const [button,label] of [[cascade,'级联排序'],[tasks,'批量修改任务']]){
+        await page.click(button)
+        await page.waitForSelector(menu,{visible:true})
+        assert.ok(await page.$$eval(menu,(items,label)=>items.some(el=>el.disabled&&el.textContent.includes(label+' · Advanced')),label))
+        await page.keyboard.press('Escape')
+        await page.waitForSelector('[role=menu]',{hidden:true})
+      }
+      await set(advanced)
+      await refresh()
+      await page.waitForFunction(id=>document.querySelector('[data-task-row]').dataset.taskRow!==id,{},first)
+      assert.deepEqual(await order(),original.slice().reverse())
+      const persisted=await api(token,'/tasks/'+project)
+      assert.deepEqual(persisted.tasks.map(t=>t.id),original)
+      console.log('In-place upgrade and downgrade preserved task order and restored preferred sorting')
+    }finally {await close(page)}
+  }
+  async function downloadStatement(page,current) {
+    const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'membership-statement-'))
+    const cdp=await page.createCDPSession()
+    await cdp.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:folder})
+    try{
+      await page.click('.sub-amount button')
+      const name='会员授权明细-'+current.events[0].id+'.txt'
+      const file=path.join(folder,name)
+      for(let i=0;!fs.existsSync(file)&&i<80;i++)await new Promise(r=>setTimeout(r,100))
+      assert.ok(fs.existsSync(file),name+' missing')
+      const statement=fs.readFileSync(file,'utf8')
+      assert.ok(statement.includes(current.name))
+      assert.ok(statement.includes('开通套餐 · Business · 年付 · 5 席'))
+      assert.ok(statement.includes('本期标价 $1,140'))
+      assert.ok(statement.includes('本期参考金额 $0'))
+      assert.ok(statement.includes('未发生实际收款')||statement.includes('无实际收款'))
+    }finally {
+      for(const item of fs.readdirSync(folder))fs.unlinkSync(path.join(folder,item))
+      fs.rmdirSync(folder)
+    }
+  }
   async function finalFlow({token,get}){
     const page=await open(token,root)
     await waitText(page,'.sub-current','Enterprise')
@@ -508,6 +571,7 @@ async function benefitChecks({token,owner,guest,project,get,change,dir,advanced,
     await page.waitForSelector('.sub-amount button')
     await fitAll(page)
     await shot(page,'history')
+    await downloadStatement(page,await get())
     if(process.argv.includes('--benefits')){
       await click(page,'.sub-history>button','更早记录')
       await page.waitForFunction(()=>document.querySelectorAll('.sub-history article').length>20)
