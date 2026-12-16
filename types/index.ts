@@ -38,6 +38,7 @@ export interface TaskCustomField {
 export type TaskCustomValues = Record<string, string>
 
 export interface Project {
+  assigned_task_count?: number
   project_access?: 'view'|'edit'
   project_right?: import('../lib/projectRights').ProjectRight | null
   can_manage_people?: boolean

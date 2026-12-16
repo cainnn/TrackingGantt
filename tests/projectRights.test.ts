@@ -73,3 +73,21 @@ test('workspace ownership alone grants all active projects in the selected team'
   assert.equal(projectAccessSql(shared,1,'manage').sql,'FALSE')
   assert.equal(projectAccessSql(shared,1,'full','archived').sql,'FALSE')
 })
+
+import { projectGrantKey, workspaceKey, projectRoleLabel } from '../lib/projectVisibility'
+test('live grants distinguish accounts, workspace roles and changes with an unchanged plan', () => {
+  const user={id:'u',teamId:'team',role:'admin',teamRole:'manager'}
+  const owner={...user,teamRole:'owner'}
+  const project={user_id:'other',project_access:'edit' as const}
+  assert.equal(workspaceKey(user),workspaceKey({userId:'u',teamId:'team',role:'admin',teamRole:'manager'}))
+  for(const next of [owner,{...user,id:'other'},{...user,teamId:'other'},{...user,role:'view'}]) {
+    assert.notEqual(workspaceKey(user),workspaceKey(next))
+  }
+  const limited={...project,project_access:'view' as const,project_right:'limited' as const}
+  assert.notEqual(projectGrantKey(limited),projectGrantKey({...limited,project_right:'advanced'}))
+  assert.notEqual(projectGrantKey(project),projectGrantKey({...project,is_project_manager:true}))
+  assert.equal(projectRoleLabel(owner,project),'工作区所有者')
+  assert.equal(projectRoleLabel(user,limited),'受限成员')
+  assert.equal(projectRoleLabel(user,{...project,user_id:'u'}),'项目所有者')
+  assert.equal(projectRoleLabel({...user,role:'view'},limited),'受限成员 · 只读')
+})

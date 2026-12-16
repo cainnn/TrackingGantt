@@ -37,7 +37,10 @@ export function dueAt(end: string | null | undefined, window: ReturnType<typeof 
 }
 
 /** Keep the existing time anchor for work spanning the status date. */
-function progressRatio(task: Task, sd: ReturnType<typeof progressWindow>, mode: ProgressMode, settings?: ProjectSettings | null): number {
+export type ProjectProgressTask = Pick<Task,'id'|'parent_id'|'start_date'|'end_date'|'duration'|'percent_done'|'is_milestone'> &
+  Partial<Pick<Task,'is_deleted'>>
+
+function progressRatio(task: ProjectProgressTask, sd: ReturnType<typeof progressWindow>, mode: ProgressMode, settings?: ProjectSettings | null): number {
   if (mode === 'manual' || !sd || !task.end_date) return (task.percent_done ?? 0) / 100
   // Match PostgreSQL TIMESTAMP arithmetic even when the browser observes DST.
   const end = scheduleMinute(task.end_date)
@@ -66,7 +69,7 @@ export function computeTaskProgress(task: Task, statusDate?: string | Date | nul
 }
 
 /** Weight leaf tasks exactly once even in nested or collapsed groups. */
-function progressWeight(task: Task, settings?: ProjectSettings | null, missing = 0) {
+function progressWeight(task: ProjectProgressTask, settings?: ProjectSettings | null, missing = 0) {
   if (settings?.progressWeight === 'count') return 1
   if (settings && !isFullWeek(settings.calendar)) return taskWorkMinutes(task, settings.calendar)
   return task.duration ?? missing
@@ -141,7 +144,7 @@ export function waitingTaskIds(meta?:Record<string,{waitingFor?:string[]}>|null)
 
 /** Project cards and summaries use the same selected weight. Keep blocked
  * tasks in the denominator even when the viewer cannot see their predecessors. */
-export function computeProjectProgressPercent(tasks: Task[], statusDate?: string | null, mode: ProgressMode = 'auto',
+export function computeProjectProgressPercent(tasks: ProjectProgressTask[], statusDate?: string | null, mode: ProgressMode = 'auto',
   settings?: ProjectSettings | null, waiting?: ReadonlySet<string>): number {
   if (tasks.length === 0) return 0
   const sd = progressWindow(statusDate)

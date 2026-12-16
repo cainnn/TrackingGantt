@@ -4,25 +4,47 @@ import { projectGranularity, invalidScheduleField } from '@/lib/projectPrecision
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
 import { NextRequest, NextResponse } from 'next/server'
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
+import { projectGrantKey, PROJECT_SCOPE_HEADER, workspaceKey, WORKSPACE_HEADER } from '@/lib/projectVisibility'
 import pool from '@/lib/db'
 import { getAuthUser, requireAdministrator } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
-import { computeProjectProgressPercent, progressDate } from '@/lib/projectProgress'
+import { computeProjectProgressPercent, progressDate, type ProjectProgressTask } from '@/lib/projectProgress'
 
 export async function GET(req: NextRequest) {
   const auth = await getAuthUser(req)
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
 
   const access = projectAccessSql(auth.value,1,'scoped')
-  if(req.nextUrl.searchParams.get('fields')==='menu'){
+  const fields = req.nextUrl.searchParams.get('fields')
+  const headers:Record<string,string>={'Cache-Control':'private, no-store', [WORKSPACE_HEADER]:workspaceKey(auth.value)}
+  if(fields==='menu'){
     const menu=await pool.query(`SELECT p.id,p.name,p.health_status FROM projects p WHERE ${access.sql} ORDER BY p.name,p.id`,access.values)
-    return NextResponse.json(success(menu.rows))
+    return NextResponse.json(success(menu.rows),{headers})
   }
   const mode = projectAccessModeSql(auth.value, access.values.length + 1)
+  const checking = fields === 'scope'
   const projectsResult = await pool.query(
-    `SELECT p.*, ${mode.sql} FROM projects p WHERE ${access.sql} ORDER BY p.created_at DESC`, [...access.values, ...mode.values],
+    `SELECT ${checking?'p.id,p.name,p.user_id':'p.*'}, ${mode.sql} FROM projects p WHERE ${access.sql} ORDER BY p.created_at DESC,p.id`,
+    [...access.values, ...mode.values],
   )
+  // One batched query serves both restricted cards and live access checks.
+  // A reassignment changes visibility even when no project grant has changed.
+  const limited = projectsResult.rows.filter(p=>p.project_right==='limited').map(p=>p.id)
+  type Assigned = ProjectProgressTask & {project_id:string}
+  const assigned = new Map<string,Assigned[]>()
+  if (limited.length) {
+    const result=await pool.query<Assigned>(`SELECT t.project_id,t.id,t.parent_id,t.duration,t.percent_done,t.start_date,t.end_date,t.is_milestone
+      FROM tasks t JOIN project_workspace w ON t.project_id=w.project_id WHERE t.project_id=ANY($1::uuid[]) AND NOT t.is_deleted AND
+      (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$2::text)) ORDER BY t.id`,[limited,auth.value.userId])
+    for(const t of result.rows) {
+      if(!assigned.has(t.project_id))assigned.set(t.project_id,[])
+      assigned.get(t.project_id)!.push(t)
+    }
+  }
+  const scope = projectsResult.rows.map(p=>[p.id,p.name,p.user_id,projectGrantKey(p),assigned.get(p.id)?.map(t=>t.id)])
+  headers[PROJECT_SCOPE_HEADER]=createHash('sha256').update(JSON.stringify(scope)).digest('hex')
+  if(checking)return new NextResponse(null,{status:204,headers})
 
   // 为每个项目计算进度和预计完成时间
   const gates = await assignmentGates(pool,projectsResult.rows)
@@ -31,12 +53,12 @@ export async function GET(req: NextRequest) {
       const waiting = gates.get(p.id)
       const hourly = projectGranularity(p.time_granularity) === 'hour'
       if (p.project_right==='limited') {
-        const {rows}=await pool.query(`SELECT t.id,t.parent_id,t.duration,t.percent_done,t.start_date,t.end_date,t.is_milestone
-          FROM tasks t JOIN project_workspace w ON t.project_id=w.project_id WHERE t.project_id=$1 AND NOT t.is_deleted AND
-          (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$2::text))`,[p.id,auth.value.userId])
+        const rows=assigned.get(p.id)??[]
+        const starts=rows.map(t=>t.start_date).filter(Boolean).sort()
         const progress=computeProjectProgressPercent(rows,progressDate(p.status_date,hourly),p.progress_mode,p.project_settings,waiting)
         const ends=rows.map(t=>t.end_date).filter(Boolean).sort()
-        return {...publicProject(p,auth.value),progress,estimated_end_date:ends.at(-1)?.slice(0,10)??null}
+        return {...publicProject(p,auth.value),assigned_task_count:rows.length,start_date:starts[0]??null,progress,
+          estimated_end_date:ends.at(-1)?.slice(0,hourly?16:10)??null}
       }
       // Custom calendars use the same civil-time work calculation as the chart.
       const progressResult = p.project_settings ? await pool.query(
@@ -101,7 +123,7 @@ export async function GET(req: NextRequest) {
     })
   )
 
-  return NextResponse.json(success(projects))
+  return NextResponse.json(success(projects),{headers})
 }
 
 export async function POST(req: NextRequest) {

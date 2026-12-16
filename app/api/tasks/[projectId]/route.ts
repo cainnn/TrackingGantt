@@ -6,6 +6,7 @@ import { InputError } from '@/lib/server/teamApi'
 import { validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { assignedRows, assignedTaskIds } from '@/lib/server/scopedProject'
+import { projectGrantKey, PROJECT_SCOPE_HEADER, workspaceKey, WORKSPACE_HEADER } from '@/lib/projectVisibility'
 import { getAccessibleProject, hasProjectAccess } from '@/lib/projectAccess'
 import { BOARD_STAGES, TASK_PRIORITIES, type TaskMeta } from '@/lib/projectWorkspace'
 import { isUuid } from '@/lib/projectAccessPolicy'
@@ -102,11 +103,12 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!auth.ok) return NextResponse.json(auth, { status: auth.code ?? 401 })
   const { projectId } = await params
 
-  let limited=false
+  let limited=false, grantKey=''
   try {
     const project=(await getAccessibleProject(projectId,auth.value,'scoped')).rows[0]
     if (!project) return NextResponse.json(failure('Project not found',404),{status:404})
     limited=project.project_right==='limited'
+    grantKey=projectGrantKey(project)
   } catch (err) {
     console.error('GET /api/tasks verifyOwnership error:',err)
     return NextResponse.json(failure('数据库连接失败',500),{status:500})
@@ -130,7 +132,8 @@ export async function GET(req: NextRequest, { params }: Params) {
       }
       await client.query('COMMIT')
       if (!saveState) return NextResponse.json(success({tasks:state.tasks,dependencies:state.dependencies}),{headers:{'Cache-Control':'no-store'}})
-      const headers = { 'Cache-Control': 'no-store', ETag: `"${state.revision}"` }
+      const headers = { 'Cache-Control': 'private, no-store', ETag: `"${state.revision}"`,
+        [WORKSPACE_HEADER]:workspaceKey(auth.value), [PROJECT_SCOPE_HEADER]:grantKey }
       // A reverse proxy may weaken an ETag when compressing the response.
       const unchanged = req.headers.get('if-none-match')?.split(',').some(tag => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === headers.ETag)
       if (unchanged) return new NextResponse(null, { status: 304, headers })
