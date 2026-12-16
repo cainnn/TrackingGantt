@@ -310,9 +310,16 @@ async function checkBrowser({member,manager,owner,newcomer,home,alpha,beta,priva
     await titles([])
     await page.waitForSelector('.project-gallery-empty')
     await shot('06-empty')
+    // Remain on the same page without a focus event. Check the actual
+    // foreground polling path for a newly authorized project.
+    const scopePoll=page.waitForResponse(response=>{
+      const endpoint=new URL(response.url())
+      return endpoint.pathname==='/api/projects' && endpoint.searchParams.get('fields')==='scope' &&
+        response.status()===204 && !!response.headers()['x-gantt-project-scope']
+    },{timeout:23000})
     await grant(alpha,newcomer,'advanced')
     await assign(own,[member,newcomer])
-    await focus()
+    await scopePoll
     await titles([alpha])
     await page.click('.project-card h3')
     await page.waitForSelector(cell(hidden))
@@ -330,10 +337,12 @@ async function checkBrowser({member,manager,owner,newcomer,home,alpha,beta,priva
       document.querySelector('[data-gantt-grid]') && !document.querySelector('[data-task-row]'))
     await noLeak('仅填写同名责任人','分配给我的任务')
     await ready()
+    // Removing access in an active chart is detected even if the user
+    // neither navigates nor focuses another tab.
     await remove(alpha,newcomer)
-    await focus()
-    await page.waitForSelector('.project-access-notice')
+    await page.waitForSelector('.project-access-notice',{timeout:23000})
     await titles([])
+    console.log('PASS foreground polling for newly granted dashboard projects and revoked open charts')
     await noLeak(alpha.name,beta.name,privatePlan.name)
     await shot('08-revoked')
     console.log('PASS browser role cards, mobile dates, menu, direct URL, grant, downgrade, reassignment and removal')
