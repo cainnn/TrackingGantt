@@ -247,3 +247,23 @@
 .allocation-picker .invite-links .directory-tools {display:flex;flex-wrap:wrap;gap:8px}
 .allocation-picker .invite-links button:not(.editor-close) {padding:8px 12px;border-radius:6px;background:#e2ecfb;color:#184f9d}
 .allocation-picker .invite-links .editor-close {position:absolute;right:8px;top:8px}
+
+.allocation-search {display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.allocation-search input[type=search] {min-width:0;flex:1;margin:0;background:#f6f9fc;border:1px solid #d7e2ef;border-radius:6px}
+.allocation-search button {flex:none;font-weight:550;color:#155db7;background:#edf5ff;padding:8px 10px;border-radius:6px}
+.allocation-picker .allocation-empty {color:#536a87;padding:10px 0}
+.allocation-picker .picker-add-members {margin:8px 0}
+.allocation-picker .picker-add-members button {display:flex;gap:8px;justify-content:space-between;align-items:center;background:white;padding:8px 10px;min-width:0;border-radius:6px;text-align:left;overflow-wrap:anywhere}
+.picker-add-members button span:last-child {color:#145fbe;flex:none}
+.picker-add-members .allocation-create-match {color:#145fbe}
+.allocation-search button:hover,.picker-add-members button:hover {background:#e2edfc}
+.allocation-picker footer .allocation-done {background:#1764bd;color:white}
+.enroll-badge {display:inline-block;border-radius:4px;font-size:11px;color:#97520b;background:#fff1d7;padding:1px 5px;margin-left:5px;white-space:nowrap}
+.allocation-picker .allocation-person label span {min-width:0}
+.allocation-picker .allocation-person label :is(i,input) {flex:none}
+@media(max-width:420px) {
+  .allocation-search {gap:6px}
+  .allocation-search button {padding:8px 6px}
+  .allocation-picker .enroll-member input {font-size:16px}
+  .allocation-picker footer {flex-wrap:wrap}
+}

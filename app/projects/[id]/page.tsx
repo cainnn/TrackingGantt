@@ -804,8 +804,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {allocation&&!isViewOnly&&<PeopleAllocationPicker key={allocation.task.id} target={allocation} project={projectId}
         members={workspace.members} meta={workspace.data.taskMeta[allocation.task.id]} busy={workspace.saving||workspace.loading} error={workspace.error}
         canAdd={!!currentProject?.can_manage_people} onReload={workspace.reload} onClose={()=>setAllocation(null)}
-        onSave={(people,virtual,resourceRevision,keepLegacyName)=>workspace.save({
-          action:'people',taskId:allocation.task.id,people,virtual,resourceRevision,keepLegacyName})}/>}
+        onSave={(selection,onEnrolled)=>workspace.save({
+          action:'people',taskId:allocation.task.id,...selection},onEnrolled)}/>}
     </WorkspaceShell>
     </ScheduleContext.Provider>
   )

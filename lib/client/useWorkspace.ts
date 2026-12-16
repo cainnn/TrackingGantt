@@ -7,14 +7,15 @@ import { projectScheduleProposal } from '../projectSchedule'
 import { markDirty, setEditDescription, updateTasks } from '@/store/slices/tasksSlice'
 import { beginProgressUpdate, labelDraftStep, finishProgressUpdate, type ProgressUpdate } from '@/store/draftHistory'
 import { authFetch } from './authFetch'
+import type {AssignedEnrollment,EnrollmentResult} from '../projectEnrollment'
 import type {DailyHours,LoadMember} from '../workloadCalendar'
 import { emptyWorkspace, type WorkspaceData, type ProjectHealth, type Resource, type TaskMeta } from '../projectWorkspace'
-export type WorkspacePatch = {action:'people';taskId:string;keepLegacyName?:string;virtual?:{id:string;quantity:number;dailyHours?:DailyHours}[];resourceRevision?:number;people:{userId:string;hours:number;dailyHours?:DailyHours}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta; reportPercent?:number } | { action: 'resources'; resources: Resource[] }
+export type WorkspacePatch = {action:'people';taskId:string;enrollment?:AssignedEnrollment;keepLegacyName?:string;virtual?:{id:string;quantity:number;dailyHours?:DailyHours}[];resourceRevision?:number;people:{userId:string;hours:number;dailyHours?:DailyHours}[]} | { action: 'health'; health: ProjectHealth } | { action: 'task'; taskId: string; patch: TaskMeta; reportPercent?:number } | { action: 'resources'; resources: Resource[] }
 export function useWorkspace(projectId: string, enabled: boolean, liveAssignments = false) {
   const store = useStore<RootState>()
   const [data, setData] = useState<WorkspaceData>(emptyWorkspace)
   const [health, setHealth] = useState<ProjectHealth>('none')
-  const [members, setMembers] = useState<(LoadMember & {role:string;project_right?:import('../projectRights').ProjectRight})[]>([])
+  const [members, setMembers] = useState<(LoadMember & {role:string;pending?:boolean;project_right?:import('../projectRights').ProjectRight})[]>([])
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState('')
   const ref = useRef(data), busy = useRef(false), loaded = useRef(false)
   const [reload, setReload] = useState(0)
@@ -89,7 +90,7 @@ export function useWorkspace(projectId: string, enabled: boolean, liveAssignment
       document.removeEventListener('visibilitychange',sync)
     }
   },[projectId,enabled,liveAssignments,reload])
-  const save = useCallback(async (patch: WorkspacePatch) => {
+  const save = useCallback(async (patch: WorkspacePatch, onEnrolled?:(result:EnrollmentResult)=>void) => {
     if (busy.current || !loaded.current) return false
     busy.current = true; setSaving(true); setError('')
     let reporting = false, progress: ProgressUpdate | undefined
@@ -114,12 +115,16 @@ export function useWorkspace(projectId: string, enabled: boolean, liveAssignment
       const response = await authFetch(`/api/projects/${projectId}/workspace`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...patch, revision: ref.current.revision, ...(changingStage && { progressMode, expectedPercent }) }) })
       const json = await response.json(); if (!response.ok || !json.ok) throw new Error(json.error ?? '保存工作区失败')
-      const { progress: update, ...saved } = json.value
+      // Activation links belong only in the immediate confirmation UI, never in
+      // the project workspace, draft history or shared task data.
+      const { progress: update, enrollment, members: roster, ...saved } = json.value
+      if (roster) setMembers(roster)
+      if (enrollment) onEnrolled?.(enrollment)
       progress = update
       const previous = ref.current
       ref.current = saved; setData(saved); setHealth(saved.health)
       if (patch.action === 'people' || (patch.action === 'task' && Object.hasOwn(patch.patch,'effortHours'))) {
-        updateEstimates(saved, new Set([patch.taskId]), members)
+        updateEstimates(saved, new Set([patch.taskId]), roster??members)
       } else if (patch.action === 'resources') {
         const changed = new Set(patch.resources.filter(r => {
           const old = previous.resources.find(p => p.name === r.name)
