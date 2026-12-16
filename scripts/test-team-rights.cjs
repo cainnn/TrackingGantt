@@ -369,9 +369,24 @@ async function testUI({token,project,limited,advanced,commenter,editor,manager,o
   const checkRole=async (p,role)=>{
     await p.waitForFunction(r=>document.querySelector('.task-participation>div strong')?.textContent===r,{},role)
   }
+  async function checkParticipationGuide(p, expected) {
+    await p.click('.project-guide-entry button')
+    await p.waitForSelector('.project-guide-cards')
+    await p.click('.project-guide-cards button:last-child')
+    for (const pattern of expected) {
+      await p.waitForSelector('.task-participation .project-guide-highlight',{visible:true})
+      const content = await p.$eval('.project-guide [aria-live]',el=>el.innerText)
+      assert.match(content,pattern)
+      assert.doesNotMatch(content,/校正计划工期/)
+      await p.click('.project-guide .guide-primary')
+    }
+    await p.waitForSelector('.project-guide',{hidden:true})
+    assert.equal(await p.$('.project-guide-highlight'),null)
+  }
   const projectRoute=urlProject+'?task='+own
   const member=await open(limited.token,projectRoute)
   await checkRole(member,'受限成员')
+  await checkParticipationGuide(member,[/只会看到分配给本账号/,/Shift \+ Enter/,/保存进度/,/登记个人投入/])
   await member.waitForSelector('[data-task-row="'+own+'"]')
   assert.equal(await member.$$eval('[data-task-row]',rows=>new Set(rows.map(r=>r.dataset.taskRow)).size),1)
   assert.ok(!await member.evaluate(()=>document.body.innerText.includes('未分配的内部任务')))
@@ -414,7 +429,9 @@ async function testUI({token,project,limited,advanced,commenter,editor,manager,o
   await close(member)
   console.log('Mobile and desktop progress, time, comments and file upload verified')
   const comment=await open(commenter.token,projectRoute)
-  await checkRole(comment,'评论者');await openCollaboration(comment)
+  await checkRole(comment,'评论者')
+  await checkParticipationGuide(comment,[/选择「任务评论」/,/评论者无权修改/])
+  await openCollaboration(comment)
   assert.equal(await comment.$(percent),null)
   assert.deepEqual(await comment.$$eval('.collaboration-tabs button',nodes=>nodes.map(n=>n.innerText)),['评论'])
   await comment.waitForFunction(()=>document.querySelector('.conversation ul')?.innerText.includes('现场核对完成'))

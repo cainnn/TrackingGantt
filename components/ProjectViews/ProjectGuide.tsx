@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useBenefit } from '@/lib/client/useBenefit'
+import type { ProjectRight } from '@/lib/projectRights'
 import { createPortal } from 'react-dom'
 import { PROJECT_VIEWS, type ProjectView } from './ProjectViews'
 import './projectGuide.css'
@@ -54,14 +56,39 @@ const videos = {
   critical: { id: '37cRJakDejY', title: 'GanttPRO 官方关键路径视频' },
 }
 
-export default function ProjectGuide({ view }: { view: ProjectView }) {
+type GuideProps = {view:ProjectView; participant?:ProjectRight|null; manual?:boolean}
+
+function participantSteps({view,participant,manual}:GuideProps, logs:boolean):Step[] {
+  const actions = '.task-participation .join-task'
+  if (participant === 'commenter') return [
+    ['查看项目任务', '你可以查看项目中的任务和评论。选择「任务评论」后切换要讨论的任务。', actions],
+    ['发表任务评论', '在评论区输入内容并发送。评论者无权修改任务进度、工期和工时。', actions],
+  ]
+  const steps:Step[] = [
+    ['找到分配给我的任务', '左侧「我的任务」汇总各项目的分配。在当前项目点「分配给我」选择任务。' +
+      (participant==='limited'?'你只会看到分配给本账号的任务。':'在筛选器中勾选「只看分配给我的任务」，也可以查看或评论其他任务。'),
+      '.task-participation > div:first-child'],
+    ['打开任务协作', (view==='gantt'?'双击任务名或任务条，或选中任务名后按 Shift + Enter。':'')+
+      '在「任务协作」中切换任务，点「在甘特图中定位」查看排期。', actions],
+    manual ? ['汇报本人进度', '在本人任务的「完成比例」中填写 0 到 100 的整数，点「保存进度」。普通模式按填报值显示完成比例。', actions]
+      : ['按实际工期校正计划', '在本人已排期的普通任务上点「校正计划工期」，填写实际工期。先点「预览调整」核对日期和进度，再点「确认并保存工期」。状态日期保持不变。里程碑不能校正工期。', actions],
+    ['记录工作', logs?'在本人任务下可以发送评论、上传附件，或在「工时」登记个人投入。登记工时不会改变任务工期。':'在本人任务下可以发送评论、上传附件。',actions],
+  ]
+  return steps
+}
+
+export default function ProjectGuide({view, participant, manual}:GuideProps) {
   const [mode, setMode] = useState<'closed' | 'menu' | 'video' | 'tour'>('closed')
   const [topic, setTopic] = useState<keyof typeof videos>('general')
   const [index, setIndex] = useState(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const panelId = useId()
-  const steps = topic === 'critical' ? criticalSteps : guides[view]
+  const logs = useBenefit('time')
+  const personal = !!participant && view !== 'workload' && view !== 'dashboard'
+  const general = useMemo(()=>personal ? participantSteps({view,participant,manual},logs) : guides[view],
+    [view,participant,manual,logs,personal])
+  const steps = topic === 'critical' ? criticalSteps : general
   const video = videos[topic]
   const open = (nextTopic: keyof typeof videos, nextMode: 'video' | 'tour') => {
     setTopic(nextTopic)
@@ -95,9 +122,9 @@ export default function ProjectGuide({ view }: { view: ProjectView }) {
         <button aria-label="关闭使用指南" onClick={close}>×</button></header>
       {mode === 'menu' && <div className="project-guide-cards">
         {view === 'gantt' && <button onClick={() => open('general', 'video')}><span className="guide-preview guide-play" aria-hidden="true">▶</span><span>视频 <small>2:13</small></span></button>}
-        <button onClick={() => open('general', 'tour')}><span className="guide-preview guide-tour" aria-hidden="true">如何使用</span><span>分步教程 <small>{guides[view].length} 步</small></span></button>
+        <button onClick={() => open('general', 'tour')}><span className="guide-preview guide-tour" aria-hidden="true">{personal ? participant==='commenter'?'任务评论':'我的任务' : '如何使用'}</span><span>分步教程 <small>{general.length} 步</small></span></button>
       </div>}
-      {mode === 'menu' && view === 'gantt' && <div className="critical-guide">
+      {mode === 'menu' && view === 'gantt' && participant !== 'limited' && <div className="critical-guide">
         <strong>关键路径</strong>
         <button onClick={() => open('critical', 'video')} aria-label="观看关键路径视频">视频 1:09</button>
         <button onClick={() => open('critical', 'tour')} aria-label="关键路径分步教程">教程 {criticalSteps.length} 步</button>

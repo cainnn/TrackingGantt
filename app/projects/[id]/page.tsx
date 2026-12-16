@@ -490,8 +490,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       if (await workspace.save({ action: 'health', health })) dispatch(setProjectHealth({ projectId, health }))
     }} />
   const shared = layouts.readOnly || layouts.loading
-  const collaborate = !shared && !viewSnapshot && user.role!=='view' && (isContributor(right)||right==='commenter') &&
-    workspace.ready && !workspace.loading && !workspace.saving ? (id:string)=>participation.current?.open(id) : undefined
+  const participant = !shared && !viewSnapshot && user.role!=='view' &&
+    (isContributor(right)||right==='commenter') ? right : null
+  const collaborate = participant && workspace.ready && !workspace.loading && !workspace.saving
+    ? (id:string)=>participation.current?.open(id) : undefined
   const openPeople = () => { setResourceTab('people'); setWorkspaceView('people') }
   const syncLabel = livePlan.checking ? '检查中' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'
   const projectRole = right?PROJECT_RIGHTS[right].label:currentProject?.user_id === user.id ? '项目所有者' : user.role === 'administrator' ? '超级管理员'
@@ -571,10 +573,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           </svg>
           <span>{fullscreen ? '退出全屏' : '全屏'}</span>
         </button>
-        <ProjectGuide key={workspaceView} view={workspaceView} />
+        <ProjectGuide key={workspaceView+'-'+participant} view={workspaceView} participant={participant} manual={ordinary} />
       </div>
-      {!shared&&!viewSnapshot&&user.role!=='view'&&right&&(isContributor(right)||right==='commenter')&&
-        <TaskParticipation openRef={participation} key={projectId+right} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={right}
+      {participant&&
+        <TaskParticipation openRef={participation} key={projectId+participant} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={participant}
           hourly={isMinute} onLocate={id=>{setExpandAllSignal(n=>n+1);locateTask(id)}}
           onDurationSaved={()=>{workspace.reload();requestAnimationFrame(livePlan.check)}}
           tasks={displayedTasks} selected={selectedIds[0]} workspace={viewWorkspace} progressMode={progressMode}
