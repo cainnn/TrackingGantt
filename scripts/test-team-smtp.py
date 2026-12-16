@@ -11,6 +11,7 @@ import socket
 import socketserver
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -41,6 +42,9 @@ class Mailbox(socketserver.BaseRequestHandler):
                 secure = True
             elif command == "AUTH":
                 assert secure
+                if base64.b64decode(line.split()[2]) == b"\0account\0wrong-fixture":
+                    stream.write(b"535 login failed\r\n")
+                    continue
                 assert base64.b64decode(line.split()[2]) == b"\0account\0fixture-only"
                 authenticated = True
                 self.server.logins += 1
@@ -69,7 +73,60 @@ class Mailbox(socketserver.BaseRequestHandler):
         sock.close()
 
 
+class Inbox(socketserver.BaseRequestHandler):
+    """A deliberately narrow IMAP server: no writable select, no message reads."""
+    def handle(self):
+        sock = self.request
+        sock.settimeout(8)
+        secure = self.server.mode == "implicit"
+        if secure:
+            sock = self.server.context.wrap_socket(sock, server_side=True)
+        stream = sock.makefile("rwb", buffering=0)
+        stream.write(b"* OK test inbox\r\n")
+        logged_in, selected = False, False
+        while line := stream.readline():
+            tag, command, *args = line.rstrip().split()
+            if command == b"CAPABILITY":
+                stream.write(b"* CAPABILITY IMAP4rev1 STARTTLS\r\n")
+            elif command == b"STARTTLS":
+                assert not secure
+                stream.write(tag+b" OK start TLS\r\n")
+                stream.close()
+                sock = self.server.context.wrap_socket(sock, server_side=True)
+                stream = sock.makefile("rwb", buffering=0)
+                secure = True
+                continue
+            elif command == b"LOGIN":
+                assert secure
+                if args[0] == b"invalid-fixture":
+                    stream.write(tag+b" NO login failed\r\n")
+                    continue
+                assert args == [b"account-imap", b'"fixture-only"']
+                logged_in = True
+                self.server.logins += 1
+            elif command == b"EXAMINE":
+                assert logged_in and args == [b"INBOX"]
+                selected = True
+                stream.write(b"* 1 EXISTS\r\n")
+            elif command == b"UID":
+                assert selected and args[:3] == [b"SEARCH", b"HEADER", b"Message-ID"]
+                assert len(args) == 4 and len(self.server.smtp.messages) == 1
+                assert args[3].decode() == '"' + str(self.server.smtp.messages[0]["Message-ID"]) + '"'
+                self.server.queries += 1
+                # Simulate delayed delivery. Checking again must never resubmit SMTP.
+                stream.write(b"* SEARCH\r\n" if self.server.queries == 1 else b"* SEARCH 17\r\n")
+            elif command == b"LOGOUT":
+                stream.write(b"* BYE logout\r\n"+tag+b" OK logout\r\n")
+                break
+            else:
+                raise AssertionError("unexpected IMAP operation")
+            stream.write(tag+b" OK complete\r\n")
+        stream.close()
+        sock.close()
+
+
 def test():
+    admin = "--admin" in sys.argv
     env = os.environ.copy()
     assert re.fullmatch(r"[a-z0-9_]+_test", env["TEAM_TEST_DATABASE"])
     host = env.get("TEAM_TEST_SOCKET", "127.0.0.1")
@@ -82,13 +139,20 @@ def test():
                         "-keyout", key, "-out", crt], check=True, capture_output=True)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(crt, key)
-        servers = {}
+        servers, inboxes = {}, {}
         for mode in ("implicit", "starttls"):
             server = stack.enter_context(socketserver.TCPServer(("127.0.0.1", 0), Mailbox))
             server.mode, server.context, server.messages, server.logins = mode, ctx, [], 0
             threading.Thread(target=server.serve_forever, daemon=True).start()
             stack.callback(server.shutdown)
             servers[mode] = server
+            if admin:
+                inbox = stack.enter_context(socketserver.TCPServer(("127.0.0.1", 0), Inbox))
+                inbox.mode, inbox.context, inbox.smtp = mode, ctx, server
+                inbox.logins = inbox.queries = 0
+                threading.Thread(target=inbox.serve_forever, daemon=True).start()
+                stack.callback(inbox.shutdown)
+                inboxes[mode] = inbox
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -96,6 +160,7 @@ def test():
         env.update(DB_HOST=host, DB_PORT=env["TEAM_TEST_PORT"], DB_NAME=env["TEAM_TEST_DATABASE"],
                    DB_USER=env["TEAM_TEST_USER"], TEAM_TEST_URL=origin,
                    TEAM_TEST_SMTP_PORTS=json.dumps({k: v.server_address[1] for k, v in servers.items()}),
+                   TEAM_TEST_IMAP_PORTS=json.dumps({k: v.server_address[1] for k, v in inboxes.items()}),
                    SSL_CERT_FILE=str(crt), TEAM_MAIL_SENDER="sender@example.invalid",
                    TEAM_TEST_SENDER="sender@example.invalid", NEXT_TELEMETRY_DISABLED="1")
         env.pop("TEAM_PREVIEW_DIR", None)
@@ -115,9 +180,22 @@ def test():
                 time.sleep(.15)
             else:
                 raise RuntimeError("Test app was not ready")
+            if admin:
+                subprocess.run(["node", "scripts/test-mail-admin.cjs"], env=env, check=True, timeout=240)
+                for mode, server in servers.items():
+                    assert len(server.messages) == 1
+                    message = server.messages[0]
+                    assert str(message["From"]) == str(message["To"]) == "sender@example.invalid"
+                    assert not message["Cc"] and not message["Bcc"]
+                    assert "邮箱测试" in str(message["Subject"])
+                    assert "/invite" not in message.get_content() and "fixture-only" not in message.get_content()
+                    assert inboxes[mode].queries == 2 and inboxes[mode].logins >= 4
+                    print(mode, "one self-test only, read-only delayed receipt matched")
+                return
             subprocess.run(["node", "scripts/test-team-rights.cjs", "--browser", "--smtp"], env=env, check=True, timeout=240)
             for mode, server in servers.items():
-                assert server.logins == 3 and len(server.messages) == 2
+                # Save preflight, explicit verification, ordinary invitation and activation.
+                assert server.logins == 4 and len(server.messages) == 2
                 message = server.messages[0]
                 assert str(message["From"]) == "sender@example.invalid"
                 assert re.fullmatch(r"delivery-[a-z0-9]+@example\.invalid", str(message["To"]))
