@@ -1,4 +1,5 @@
 'use client'
+import TaskOwnerLabel from '../TaskOwnerLabel'
 import { useBenefit } from '@/lib/client/useBenefit'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
@@ -3418,7 +3419,7 @@ export default function GanttChart({
                   {visibleColWidths.assigned>0&&<div data-col="assigned" data-task-cell={t.id} style={{width:visibleColWidths.assigned,order:colOrderOf('assigned')}} className="allocation-cell">
                     {!summarySet.has(t.id)&&<button disabled={readOnly||!onAllocate} title={'分配人员 · '+t.name}
                       onClick={e=>{e.stopPropagation();const rect=e.currentTarget.getBoundingClientRect();onAllocate?.({task:t,left:rect.left,bottom:rect.bottom})}}>
-                      {assignedLabel(t)||'未分配'}</button>}</div>}
+                      <TaskOwnerLabel names={assignedLabel(t)}/></button>}</div>}
                   {/* ── 状态（自动计算；与"完成"换位） ───────────────── */}
                   {colStatusW > 0 && (() => {
                     const { status: st, reason: statusReason } = computeTaskStatus(

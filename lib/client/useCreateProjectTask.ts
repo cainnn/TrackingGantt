@@ -4,7 +4,7 @@ import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { addTasks, markDirty, setSelectedIds } from '@/store/slices/tasksSlice'
 import { getNowYmdHm, getTodayYmd } from '../statusDatePolicy'
 import { newRootTask } from '../newRootTask'
-import { reportedPercent, type BoardStage, type TaskPriority } from '../projectWorkspace'
+import { acceptsStage, finishedStage, reportedPercent, type BoardStage, type TaskPriority } from '../projectWorkspace'
 
 export type TaskTarget = { stage?: BoardStage; priority?: TaskPriority; assignee?: string; date?: string; milestone?: boolean }
 export function useCreateProjectTask(projectId: string, statusDate: string | null) {
@@ -28,6 +28,12 @@ export function useCreateProjectTask(projectId: string, statusDate: string | nul
       task.constraint_date = task.start_date
     }
     if (target.milestone) {
+      // A zero-length item at the cutoff is already complete. Keep a new
+      // open milestone on the following slot without changing the cutoff.
+      if (target.stage && !manual && !finishedStage(target.stage) &&
+          !acceptsStage({end_date:task.start_date},target.stage,statusDate)) {
+        task.start_date=task.end_date
+      }
       task.is_milestone = true
       task.end_date = task.start_date
       task.duration = 0

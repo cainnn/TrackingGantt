@@ -1,0 +1,68 @@
+.task-owner-label {
+  display:flex; align-items:center; gap:6px; min-width:0; width:100%; overflow:hidden;
+  font-size:12px; font-weight:400; color:#27292c; vertical-align:middle; text-align:left;
+}
+.task-owner-label > i,.task-owner-label > svg { flex:none; width:18px; height:18px; }
+.task-owner-label > i { display:grid; place-items:center; border-radius:50%; background:#73777b; color:#fff; font-style:normal; font-size:10px; }
+.task-owner-label > i[data-tone="1"] { background:#85898d; }
+.task-owner-label > i[data-tone="2"] { background:#636569; }
+.task-owner-label > i[data-tone="3"] { background:#55585b; }
+.task-owner-label > i::before { content:attr(data-initial); }
+.task-owner-label > svg { fill:none; stroke:#9ea4a8; stroke-width:1.25; }
+.task-owner-label > svg + span { color:#6c7074; }
+.task-owner-label > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.project-task-list { color:#222426; }
+.project-task-list .list-table-scroll { background:#f2f2f2; }
+.project-task-list .grouped-task-table { background:white; font-size:12px; }
+.project-task-list .grouped-task-table :is(td,th) {
+  border-color:#e6e6e6; height:30px; padding-block:2px; font-weight:400;
+}
+.project-task-list .grouped-task-table thead th { background:#fafafa; color:#57595c; font-size:12px; font-weight:600; height:37px; }
+.project-task-list .list-total { background:#f2f2f2; }
+.project-task-list .list-total th { font-weight:650; }
+.project-task-list .list-group { background:white; }
+.project-task-list .list-group th { display:flex; gap:6px; font-weight:500; }
+.project-task-list .grouped-task-table .list-group th:first-child { padding-left:10px; }
+.project-task-list .list-group td:not([data-column=budget]) { border-right-color:transparent; }
+.project-task-list .list-group:not(.list-total + .list-group) > :is(th,td) { border-top:12px solid #f2f2f2; height:42px; }
+.project-task-list .list-task-name { font-weight:400; }
+.project-task-list .list-assigned { width:100%; vertical-align:middle; }
+.project-task-list .list-task-icon { background:white; border-color:#31bfd2; position:relative; margin-left:3px; }
+.project-task-list .list-task-icon::before,.project-task-list .list-task-icon::after {
+  content:''; position:absolute; width:3px; top:2px; height:1px; background:#31bfd2;
+}
+.project-task-list .list-task-icon::before { right:100%; }
+.project-task-list .list-task-icon::after { left:100%; }
+.project-task-list .list-stage:not(.stage-waiting) { border-radius:15px; color:white; padding:1px 9px; font-weight:500; gap:6px; }
+.project-task-list .list-stage[data-stage=open] { background:#84878a; }
+.project-task-list .list-stage[data-stage=in_progress] { background:#fca327; color:#392300; }
+.project-task-list .list-stage[data-stage=done] { background:#178c9e; }
+.project-task-list .list-stage[data-stage=closed] { background:#627993; }
+.project-task-list .list-stage:not(.stage-waiting) span { color:white; font-size:7px; }
+.project-task-list .list-name-sort { display:inline-flex; align-items:center; gap:6px; }
+.list-name-sort span { color:#a9adb0; font-size:15px; }
+[aria-sort]:not([aria-sort=none]) .list-name-sort span,.list-name-sort:hover { color:#125ec2; }
+.project-task-list .list-export { display:flex; align-items:center; gap:4px; }
+.project-task-list .list-footer td:first-child { text-align:left; padding:1px 12px; }
+.list-quick-add,.list-quick-add button,.list-quick-add form { display:flex; align-items:center; gap:6px; }
+.list-quick-add { color:#1064c5; font-size:12px; line-height:1.2; }
+.list-quick-add > span { width:1px; height:13px; background:#3479c8; }
+.list-quick-add button { height:24px; border-radius:3px; }
+.list-quick-add button:hover:enabled { color:#094b98; background:#ebf5ff; }
+.list-quick-add button[data-new] svg { border:1px solid currentColor; border-radius:50%; }
+.list-quick-add form { gap:3px; }
+.list-quick-add input { width:clamp(132px,35vw,390px); outline:none; border:1px solid #519cde; border-radius:4px; padding:3px 6px; color:#202329; }
+.list-quick-add form button { width:24px; justify-content:center; }
+.list-quick-add form button[type=submit] { background:#1965c4; color:white; }
+@media (min-width:1000px){
+  .project-task-list .list-data-col { width:120px; }
+  .project-task-list .list-footer td:first-child { height:31px; }
+  .project-task-list .task-list-toolbar { gap:7px; }
+  .project-task-list .task-list-toolbar > :is(.list-view-options,.list-export,.workspace-filter) { border-left:1px solid #e4e4e4; border-radius:0; padding-inline:9px; }
+}
+@media (pointer:coarse),(max-width:600px) {
+  .list-quick-add button { height:34px; }
+  .list-quick-add form button { width:33px; }
+  .list-quick-add input { height:32px; font-size:14px; }
+  .project-task-list .task-list-toolbar .list-export svg { display:none; }
+}
