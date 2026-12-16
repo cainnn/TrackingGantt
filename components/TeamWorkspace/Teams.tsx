@@ -9,7 +9,7 @@ import type {User} from '@/types'
 import {teamRequest,postTeam} from '@/lib/client/teamRequest'
 const roles={platform:'系统管理',owner:'所有者',manager:'团队管理员',member:'成员',viewer:'只读成员'} as const
 type Role=keyof typeof roles
-interface Directory {current:string;teams:{id:string;name:string;role:Role}[];members:{id:string;username:string;role:Role}[]}
+interface Directory {current:string;teams:{id:string;name:string;role:Role}[];members:{id:string;username:string;pending?:boolean;role:Role}[]}
 export default function Teams({onEnter,onSubscription}:{onEnter:()=>void;onSubscription:()=>void}) {
   const user=useAppSelector(s=>s.auth.user)!
   const dispatch=useAppDispatch()
@@ -42,7 +42,7 @@ export default function Teams({onEnter,onSubscription}:{onEnter:()=>void;onSubsc
     {!sub?.expired&&user.role==='administrator'&&<div className="resource-tools"><select aria-label="邀请角色" value={role} onChange={e=>setRole(e.target.value)}><option value="member">成员</option><option value="viewer">只读成员</option></select><button disabled={busy} onClick={()=>act('invite',{role})}>生成邀请码</button>{invitation&&<label>7 天内有效，可使用一次 <input readOnly value={invitation} onFocus={e=>e.target.select()}/></label>}</div>}
     {manage&&<table className="workspace-table"><thead><tr><th>成员</th><th>角色</th><th>操作</th></tr></thead><tbody>{data?.members.map(m=>{
       const editable=manage&&!sub?.expired&&m.id!==user.id&&m.role!=='owner'
-      return <tr key={m.id}><td>{m.username}</td><td>{editable?<select aria-label={m.username+'的团队角色'} disabled={busy} value={m.role} onChange={e=>act('role',{user:m.id,role:e.target.value})}>{(m.role==='owner'?['owner','manager','member','viewer'] as const:['manager','member','viewer'] as const).map(k=><option value={k} key={k}>{roles[k]}</option>)}</select>:roles[m.role]}</td>
-        <td>{editable&&<button disabled={busy} onClick={()=>confirm('将该成员移出当前团队并撤销项目访问权限？')&&act('remove',{user:m.id})}>移出团队</button>}</td></tr>})}</tbody></table>}
+      return <tr key={m.id}><td>{m.username}{m.pending&&<span className="enroll-badge">待激活</span>}</td><td>{editable?<select aria-label={m.username+'的团队角色'} disabled={busy||m.pending} value={m.role} onChange={e=>act('role',{user:m.id,role:e.target.value})}>{(m.role==='owner'?['owner','manager','member','viewer'] as const:['manager','member','viewer'] as const).map(k=><option value={k} key={k}>{roles[k]}</option>)}</select>:roles[m.role]}</td>
+        <td>{editable&&<button disabled={busy} onClick={()=>confirm(m.pending?'移出该待激活成员并使激活链接失效？该账号的预留席位将被释放。':'将该成员移出当前团队并撤销项目访问权限？')&&act('remove',{user:m.id})}>移出团队</button>}</td></tr>})}</tbody></table>}
   </details></section>
 }
