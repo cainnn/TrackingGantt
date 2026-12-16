@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { body, id, InputError, projectScope, teamApi } from '@/lib/server/teamApi'
 import { assignedTaskIds, visibleTaskSql } from '@/lib/server/scopedProject'
-import { projectAccessSql } from '@/lib/projectAccessPolicy'
+import { canViewAllProjects, projectAccessSql } from '@/lib/projectAccessPolicy'
 
 export function GET(req:NextRequest) {
   return teamApi(req,async(db,user)=>{
@@ -17,7 +17,8 @@ export function GET(req:NextRequest) {
         AND NOT EXISTS(SELECT 1 FROM workspace_comment_reads r WHERE r.entry_id=e.id AND r.user_id=$1)) AS unread`,[user.userId,...access.values])
       const notices=await db.query(`SELECT count(*)::int AS total FROM task_assignment_notices n JOIN projects p ON p.id=n.project_id
         JOIN tasks t ON t.id=n.task_id AND t.project_id=p.id AND NOT t.is_deleted
-        WHERE n.user_id=$1 AND n.read_at IS NULL AND (${access.sql})`,[user.userId,...access.values])
+        WHERE n.user_id=$1 AND n.read_at IS NULL AND (${access.sql})
+          AND ${visibleTaskSql(user,1,'n.task_id')}`,[user.userId,...access.values])
       return {...found.rows[0],assignments:notices.rows[0].total}
     }
     if (params.has('thread')) {
@@ -36,8 +37,10 @@ export function GET(req:NextRequest) {
     const filter=params.get('filter')||'all'
     if (!['all','unread','mentions','mine','created'].includes(filter)) throw new InputError('讨论筛选无效')
     const search=(params.get('q')||'').trim().slice(0,200)
+    const limited=canViewAllProjects(user)?'FALSE':`EXISTS(SELECT 1 FROM project_memberships m
+      WHERE m.project_id=p.id AND m.user_id=$2 AND m.project_right='limited')`
     return (await db.query(`WITH scope AS (
-      SELECT p.id,p.name,EXISTS(SELECT 1 FROM project_memberships m WHERE m.project_id=p.id AND m.user_id=$2 AND m.project_right='limited') AS limited
+      SELECT p.id,p.name,${limited} AS limited
       FROM projects p WHERE (${access.sql}) AND (cardinality($1::uuid[])=0 OR p.id=ANY($1))
     ), messages AS (
       SELECT e.project_id,e.task_id,max(e.created_at) AS latest,count(*)::int AS count,
@@ -74,7 +77,8 @@ export function POST(req:NextRequest) {
       if(!tasks.length||tasks.length>100)throw new InputError('请选择 1 至 100 条分配通知')
       const access=projectAccessSql(user,3,'scoped')
       await db.query(`UPDATE task_assignment_notices n SET read_at=now() FROM projects p
-        WHERE p.id=n.project_id AND n.user_id=$1 AND n.task_id=ANY($2::uuid[]) AND n.read_at IS NULL AND (${access.sql})`,
+        WHERE p.id=n.project_id AND n.user_id=$1 AND n.task_id=ANY($2::uuid[]) AND n.read_at IS NULL AND (${access.sql})
+          AND ${visibleTaskSql(user,1,'n.task_id')}`,
         [user.userId,tasks,...access.values])
       return true
     }
