@@ -218,12 +218,15 @@ async function fixture(minute) {
   await page.setViewport({ width: 1000, height: 800 }); await frame();
   for(const [width,height,layout] of [[1000,800,'compact'],[390,844,'phone'],[320,568,'small']]) {
     await page.setViewport({width,height});
-    await page.waitForFunction(selector=>{
+    await frame();
+    await page.waitForFunction((selector,width,height)=>{
       const el=document.querySelector(selector);
       if(!el)return false;
       const box=el.getBoundingClientRect(), panel=el.closest('.workspace-filter-panel').getBoundingClientRect();
-      return box.top>=Math.max(0,panel.top)&&box.bottom<=Math.min(innerHeight,panel.bottom);
-    },{},dialog);
+      return innerWidth===width && innerHeight===height &&
+        box.left>=Math.max(0,panel.left) && box.right<=Math.min(width,panel.right) &&
+        box.top>=Math.max(0,panel.top) && box.bottom<=Math.min(height,panel.bottom);
+    },{},dialog,width,height);
     const bounds = await page.$eval(dialog,el=>{
       const r=el.getBoundingClientRect();
       const visible=[...el.querySelectorAll('select,input,button[type=submit]')].every(n=>{
