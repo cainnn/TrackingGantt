@@ -19,7 +19,15 @@ import { waitingForPredecessors } from '@/lib/statusScheduling'
 import {dailySplit,saveTaskResources,withResourceNames} from '@/lib/server/taskResourceAssignments'
 import {InputError} from '@/lib/server/teamApi'
 
-import {projectMembers} from '@/lib/server/projectMembers'
+import {projectMembers,managesProjectPeople} from '@/lib/server/projectMembers'
+import {enrollProjectMember} from '@/lib/server/pendingMembers'
+import {validMemberHours,type EnrollmentResult} from '@/lib/projectEnrollment'
+
+type RosterEntry=Awaited<ReturnType<typeof projectMembers>>[number]
+function allocationMember(m:RosterEntry) {
+  return {id:m.id,username:m.username,...(m.calendar&&{calendar:m.calendar}),role:m.super?'administrator':m.access==='view'?'view':'admin',
+    ...(m.pending&&{pending:true}),...(m.project_right&&m.role!=='viewer'&&{project_right:m.project_right})}
+}
 
 type Params = { params: Promise<{ id: string }> }
 export async function GET(req: NextRequest, { params }: Params) {
@@ -30,10 +38,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const project = (await getAccessibleProject(id, auth.value, 'scoped')).rows[0]
     if (!project) return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 })
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
-    const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).filter(m=>project.project_right!=='limited'||m.id===auth.value.userId).map(m=>({
-      id:m.id,username:m.username,...(m.calendar&&{calendar:m.calendar}),role:m.super?'administrator':m.access==='view'?'view':'admin',
-      ...(m.project_right&&m.role!=='viewer'&&{project_right:m.project_right}),
-    }))
+    const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).filter(m=>project.project_right!=='limited'||m.id===auth.value.userId).map(allocationMember)
     const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project,auth.value.userId)
     if (project.project_right==='limited') await annotateAssignmentStatus(pool,[{...project,task_meta:taskMeta}],new Set(Object.keys(taskMeta)))
     if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
@@ -55,6 +60,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (body.action === 'task') { if (!isUuid(body.taskId)) throw new Error('无效任务'); patch = validateTaskMeta(body.patch) }
     if (body.reportPercent!==undefined && (!patch?.stage || !validReportedPercent(body.reportPercent) ||
       reportedPercent(patch.stage,body.reportPercent)!==body.reportPercent)) throw new Error('进度需为 0 到 100 的整数并与所选任务状态一致')
+    if(body.enrollment!==undefined && (body.action!=='people'||!validMemberHours(body.enrollment?.hours))) {
+      throw new Error('新成员的分配工时无效')
+    }
     if(body.action==='people'){
       if(!isUuid(body.taskId)||!Array.isArray(body.people)||body.people.length>500||body.people.some((p:{userId?:string;hours?:number})=>
         !p||!isUuid(p.userId)||typeof p.hours!=='number'||!Number.isFinite(p.hours)||p.hours<0||p.hours>100000||
@@ -66,14 +74,22 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    let enrollment:EnrollmentResult|undefined
+    let members:ReturnType<typeof allocationMember>[]|undefined
+    if(body.enrollment!==undefined) {
+      if(auth.value.shareProjectId||!auth.value.teamId)throw new InputError('需要项目人员管理权限',403)
+      // Keep the same lock order as invitations and seat changes.
+      await client.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[auth.value.teamId])
+    }
     // A manual stage change writes both the board and the plan. Use the same
     // lock order as plan saves and compare the exact percent seen by the editor.
     if (patch?.stage) await lockAndCheckPlan(client, id, req.headers, true)
     const access = projectAccessSql(auth.value, 2, 'scoped')
     const mode=projectAccessModeSql(auth.value,access.values.length+2)
-    const project = (await client.query(`SELECT p.id, p.status_date, p.progress_mode, p.project_settings, p.time_granularity, ${mode.sql}
+    const project = (await client.query(`SELECT p.id, p.user_id, p.status_date, p.progress_mode, p.project_settings, p.time_granularity, ${mode.sql}
       FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR UPDATE OF p`, [id, ...access.values, ...mode.values])).rows[0]
     if (!project) { await client.query('ROLLBACK'); return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 }) }
+    if(body.enrollment!==undefined&&!managesProjectPeople(auth.value,project))throw new InputError('需要项目人员管理权限',403)
     if (project.project_access!=='edit') {
       if (!patch?.stage || Object.keys(patch).length!==1) throw new InputError('此角色不能修改排期、预算或分配',403)
       await checkParticipation(client,auth.value,project,body.taskId,'progress')
@@ -143,7 +159,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if(body.action==='people'){
       const task=await client.query(`SELECT id,start_date,end_date,is_milestone,assignee FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted
         AND NOT EXISTS(SELECT 1 FROM tasks c WHERE c.parent_id=$1 AND NOT c.is_deleted) FOR SHARE`,[body.taskId,id])
-      const allowed=new Map((await projectMembers(client,id)).map(m=>[m.id,m.username]))
+      if(body.enrollment!==undefined) {
+        if(!task.rowCount)throw new InputError('请先保存任务，再为此任务添加成员',409)
+        enrollment=await enrollProjectMember(client,auth.value,project,body.enrollment)
+        if(!body.people.some((person:PersonAllocation)=>person.userId===enrollment!.member.id)){
+          if(body.people.length>=500)throw new InputError('单个任务最多分配 500 名成员')
+          body.people.push({userId:enrollment.member.id,hours:body.enrollment.hours})
+        }
+      }
+      const roster=await projectMembers(client,id)
+      if(enrollment)members=roster.map(allocationMember)
+      const allowed=new Map(roster.map(m=>[m.id,m.username]))
       if(!task.rowCount||body.people.some((p:{userId:string})=>!allowed.has(p.userId))){
         await client.query('ROLLBACK')
         return NextResponse.json(failure('请选择已保存的叶子任务和本项目成员',409),{status:409})
@@ -172,10 +198,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
     if (project.project_right==='limited') await annotateAssignmentStatus(client,[{...project,task_meta:taskMeta}],new Set(Object.keys(taskMeta)))
     await client.query('COMMIT')
-    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: project.project_right==='limited'?[]:updated.resources, health, progress }))
+    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: project.project_right==='limited'?[]:updated.resources, health, progress, ...(enrollment&&{enrollment,members}) }),{headers:{'Cache-Control':'private, no-store'}})
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
     if (error instanceof InputError) return NextResponse.json(failure(error.message, error.status), { status: error.status })
+    if ((error as {constraint?:string}).constraint==='team_seats_limit')return NextResponse.json(failure('团队可用席位不足，未创建账号或修改分配',409),{status:409})
     if (error instanceof PlanSaveConflict) return NextResponse.json(failure(error.message, 409), { status: 409 })
     console.error('Save project workspace failed:', error)
     return NextResponse.json(failure('保存工作区失败，请重试', 500), { status: 500 })

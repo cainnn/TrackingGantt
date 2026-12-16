@@ -26,24 +26,45 @@ export async function POST(req:NextRequest) {
     if(invite.conversion_resource_id&&!includesBenefit(workspace.plan,'conversion'))throw new InputError(benefitMessage('conversion'),403)
     const source=invite.conversion_resource_id?await conversionSource(db,invite.project_id,invite.conversion_resource_id):null
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[invite.email])
-    const accounts=(await db.query('SELECT id,password_hash FROM users WHERE lower(trim(email))=$1',[invite.email])).rows
+    const accounts=(await db.query('SELECT id,username,password_hash,pending_activation FROM users WHERE lower(trim(email))=$1 FOR UPDATE',[invite.email])).rows
     if(accounts.length>1) throw new InputError('此邮箱关联了多个历史账号，请联系管理员确认邮箱',409)
     const existing=accounts[0]
+    const activation=!!invite.activation_user_id
+    if(activation){
+      if(!existing?.pending_activation || existing.id!==invite.activation_user_id || !invite.project_id || source) {
+        throw new InputError('激活链接已失效，请联系项目管理员',410)
+      }
+      // An activation link authenticates the preallocated identity only.
+      // Never restore a revoked membership or a role that has changed.
+      const grant=(await db.query(`SELECT pm.access_mode,pm.project_right
+        FROM project_memberships pm JOIN team_members tm ON tm.user_id=pm.user_id AND tm.team_id=$1
+        WHERE pm.project_id=$2 AND pm.user_id=$3 FOR UPDATE OF pm`,
+        [workspace.id,invite.project_id,existing.id])).rows[0]
+      if(!grant)throw new InputError('项目权限已撤销，请联系项目管理员',410)
+      Object.assign(invite,grant)
+    }else if(existing?.pending_activation){
+      throw new InputError('请先通过原项目的激活链接设置密码，再接受这份邀请',409)
+    }
     if(data.action==='preview'){
       await db.query('COMMIT')
-      return NextResponse.json({ok:true,value:{team:workspace.name,project:invite.project_name,projectId:invite.project_id,email:invite.email,existing:!!existing,projectRight:invite.project_right??invite.access_mode,accountRole:invite.account_role,conversion:source?.name}})
+      return NextResponse.json({ok:true,value:{team:workspace.name,project:invite.project_name,projectId:invite.project_id,email:invite.email,existing:!!existing&&!activation,
+        ...(activation&&{activation:true,username:existing.username}),projectRight:invite.project_right??invite.access_mode,accountRole:invite.account_role,conversion:source?.name}})
     }
     if(data.action!=='accept'||typeof data.password!=='string'||!data.password||data.password.length>256) throw new InputError('请输入密码')
     let userId=existing?.id
-    if(existing){
+    if(activation){
+      const result=await db.query(`UPDATE users SET password_hash=$1,pending_activation=false,pending_created_by=NULL,updated_at=now()
+        WHERE id=$2 AND pending_activation AND lower(trim(email))=$3`,[await bcrypt.hash(data.password,10),userId,invite.email])
+      if(!result.rowCount)throw new InputError('此账号已激活，请直接登录',409)
+    }else if(existing){
       if(!(await bcrypt.compare(data.password,existing.password_hash))) throw new InputError('账号密码不正确',403)
     }else{
       const username=label(data.username,50)
       if(reservedUsername(username)) throw new InputError('该用户名不可用')
       userId=(await db.query("INSERT INTO users(username,email,password_hash,role) VALUES($1,$2,$3,'admin') RETURNING id",[username,invite.email,await bcrypt.hash(data.password,10)])).rows[0].id
     }
-    await db.query('INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[workspace.id,userId,invite.project_id?'member':invite.account_role])
-    if(invite.project_id) await db.query('INSERT INTO project_memberships(project_id,user_id,access_mode,project_right) SELECT id,$2,$3,$5 FROM projects WHERE id=$1 AND team_id=$4 ON CONFLICT DO NOTHING',[invite.project_id,userId,invite.access_mode,workspace.id,invite.project_right])
+    if(!activation)await db.query('INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[workspace.id,userId,invite.project_id?'member':invite.account_role])
+    if(!activation && invite.project_id) await db.query('INSERT INTO project_memberships(project_id,user_id,access_mode,project_right) SELECT id,$2,$3,$5 FROM projects WHERE id=$1 AND team_id=$4 ON CONFLICT DO NOTHING',[invite.project_id,userId,invite.access_mode,workspace.id,invite.project_right])
     await db.query("UPDATE team_email_invites SET status='accepted' WHERE id=$1",[invite.id])
     if(source) await convertResource(db,invite.project_id,source.id,userId)
     const response=await teamSession(db,req,userId,workspace.id)

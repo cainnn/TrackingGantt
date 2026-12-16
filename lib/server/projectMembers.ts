@@ -14,6 +14,8 @@ export function managesProjectPeople(user:JwtPayload, project:ProjectGrant & {us
 interface ProjectMember {
   calendar:import('../workloadCalendar').Availability|null
   project_right:ProjectRight|null
+  pending:boolean
+  activationCreator:string|null
   owner:boolean
   id:string
   username:string
@@ -28,6 +30,7 @@ interface ProjectMember {
 // administrator appears on the roster only with an explicit project membership.
 export async function projectMembers(db:Pick<PoolClient,'query'>,project:string,includeEmail=false) {
   const result=await db.query<ProjectMember>(`SELECT u.id,u.username,CASE WHEN $2 THEN u.email END AS email,
+    u.pending_activation AS pending,CASE WHEN $2 THEN u.pending_created_by END AS "activationCreator",
     CASE WHEN tm.role='owner' THEN NULL ELSE pm.project_right END AS project_right,tm.workload_calendar AS calendar,u.id=p.user_id AS owner,
     coalesce(tm.role,'platform') AS role,u.role='administrator' AS super,
     EXISTS (SELECT 1 FROM project_status_managers sm WHERE sm.project_id=pm.project_id AND sm.user_id=pm.user_id) AS "projectManager",

@@ -9,7 +9,7 @@ export function GET(req:NextRequest) {
     const teams=(await db.query(`SELECT t.id,t.name,COALESCE(m.role,'platform') AS role FROM teams t
       LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=$1
       WHERE $2 OR m.user_id IS NOT NULL ORDER BY t.name,t.id`,[user.userId,user.role==='administrator'])).rows
-    const members=(await db.query(`SELECT u.id,u.username,m.role FROM team_members m JOIN users u ON u.id=m.user_id
+    const members=(await db.query(`SELECT u.id,u.username,m.role,u.pending_activation AS pending FROM team_members m JOIN users u ON u.id=m.user_id
       WHERE m.team_id=$1 AND ($2 OR m.user_id=$3) ORDER BY u.username`,[user.teamId,managesWorkspace(user),user.userId])).rows
     return {teams,members,current:user.teamId}
   })
@@ -40,15 +40,21 @@ export function POST(req:NextRequest) {
     }
     const target=id(data.user)
     if (target===user.userId) throw new InputError('请由其他所有者管理自己的角色')
-    const old=(await db.query('SELECT m.role,u.role AS account_role FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 FOR UPDATE OF m',[user.teamId,target])).rows[0]
+    const old=(await db.query('SELECT m.role,u.role AS account_role,u.pending_activation,u.email FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 FOR UPDATE OF m',[user.teamId,target])).rows[0]
     if (!old || old.account_role==='administrator' || (old.role==='owner' && user.role!=='administrator')) throw new InputError('无法管理该成员',403)
     if (data.action==='role') {
+      if(old.pending_activation)throw new InputError('请在成员激活账号后调整工作区角色',409)
       if (!['member','viewer','manager'].includes(data.role)) throw new InputError('角色无效')
       await db.query('UPDATE team_members SET role=$3 WHERE team_id=$1 AND user_id=$2',[user.teamId,target,data.role])
     } else if(data.action==='remove'){
       await db.query('DELETE FROM project_memberships m USING projects p WHERE p.id=m.project_id AND p.team_id=$1 AND m.user_id=$2',[user.teamId,target])
       await db.query('DELETE FROM team_members WHERE team_id=$1 AND user_id=$2',[user.teamId,target])
-      if (!(await db.query('SELECT 1 FROM team_members WHERE user_id=$1 LIMIT 1',[target])).rowCount) await createTeam(db,target,'个人工作区')
+      if(old.pending_activation){
+        await db.query("UPDATE team_email_invites SET status='revoked' WHERE team_id=$1 AND email=$2 AND status='pending'",[user.teamId,old.email])
+        await db.query(`DELETE FROM users u WHERE u.id=$1 AND u.pending_activation
+          AND NOT EXISTS(SELECT FROM team_members m WHERE m.user_id=u.id)
+          AND NOT EXISTS(SELECT FROM projects p WHERE p.user_id=u.id)`,[target])
+      }else if (!(await db.query('SELECT 1 FROM team_members WHERE user_id=$1 LIMIT 1',[target])).rowCount) await createTeam(db,target,'个人工作区')
     } else throw new InputError('未知操作')
     return true
   },true)

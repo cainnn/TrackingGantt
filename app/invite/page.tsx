@@ -13,7 +13,7 @@ async function requestInvite(action:string,token:string,credentials?:{username:s
   return result.value
 }
 export default function InvitePage(){
-  const [invite,setInvite]=useState<{team:string;project:string|null;projectId:string|null;email:string;existing:boolean;projectRight:string;accountRole:string;conversion?:string}|null>(null)
+  const [invite,setInvite]=useState<{team:string;project:string|null;projectId:string|null;email:string;existing:boolean;activation?:boolean;username?:string;projectRight:string;accountRole:string;conversion?:string}|null>(null)
   const [error,setError]=useState(''),[busy,setBusy]=useState(false)
   const router=useRouter(),dispatch=useAppDispatch()
   const [token,setToken]=useState('')
@@ -28,7 +28,7 @@ export default function InvitePage(){
     requestInvite('preview',token).then(v=>current&&setInvite(v)).catch(e=>current&&setError(e.message))
     return()=>{current=false}
   },[token])
-  return <main className="invite-page"><section className="team-panel"><h1>{invite?'加入 '+invite.team:'团队邀请'}</h1>
+  return <main className="invite-page"><section className="team-panel"><h1>{invite?.activation?'激活账号':invite?'加入 '+invite.team:'团队邀请'}</h1>
     {error&&<p role="alert">{error}</p>}{!invite&&!error&&<p>正在读取邀请…</p>}
     {invite&&<form onSubmit={async e=>{
       e.preventDefault();const values=new FormData(e.currentTarget);setError('');setBusy(true)
@@ -41,7 +41,9 @@ export default function InvitePage(){
       {invite.conversion&&<p>接受后将接手本项目中「{invite.conversion}」的任务和工时。</p>}
       {invite.existing&&<p>如果你已加入该项目，会保留现有权限。</p>}</div>
       :<p>工作区{invite.accountRole==='manager'?'管理员':'成员'}邀请。项目权限由管理员另行分配。</p>}
-    {!invite.existing&&<label>用户名<input name="username" autoComplete="username" required maxLength={50}/></label>}
-    <label>{invite.existing?'账号密码':'设置密码'}<input name="password" type="password" required autoComplete={invite.existing?'current-password':'new-password'}/></label>
-    <button disabled={busy}>{invite.existing?'登录并接受邀请':'注册并接受邀请'}</button></form>}</section></main>
+    {invite.activation&&<div className="invite-scope"><strong>用户名　{invite.username}</strong>
+      <p>你已加入「{invite.team}」。设置密码后即可查看已分配的任务和工时。</p></div>}
+    {!invite.existing&&!invite.activation&&<label>用户名<input name="username" autoComplete="username" required maxLength={50}/></label>}
+    <label>{invite.existing?'账号密码':'设置密码'}<input name="password" type="password" required maxLength={256} autoComplete={invite.existing?'current-password':'new-password'}/></label>
+    <button disabled={busy}>{busy?'正在处理…':invite.activation?'设置密码并激活':invite.existing?'登录并接受邀请':'注册并接受邀请'}</button></form>}</section></main>
 }

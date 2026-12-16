@@ -32,9 +32,16 @@ export async function canHonorInvitation(db:Pick<PoolClient,'query'>,invite:Pend
 }
 
 export async function issueInvite(db:PoolClient,team:string,project:string|null,email:string,role:string,
-  grant:{mode:string;right:ProjectRight|null},inviter:string,resource:string|null=null) {
+  grant:{mode:string;right:ProjectRight|null},inviter:string,resource:string|null=null,activationUser:string|null=null) {
   if(project && !await recipientAllowed(db,team,email,grant.mode,grant.right)) {
     throw new InputError('该邮箱属于工作区只读成员。如需开放全部任务的查看权限，请选择「只读」。',409)
+  }
+  if(activationUser) {
+    if(!project||resource)throw new InputError('激活链接必须关联项目')
+    await db.query("UPDATE team_email_invites SET status='revoked' WHERE activation_user_id=$1 AND status='pending'",[activationUser])
+  } else if(project && (await db.query(`SELECT 1 FROM team_email_invites WHERE team_id=$1 AND project_id=$2
+      AND email=$3 AND activation_user_id IS NOT NULL AND status='pending'`,[team,project,email])).rowCount) {
+    throw new InputError('成员正在等待激活，请在成员列表中更新激活链接',409)
   }
   const token=randomBytes(32).toString('base64url')
   if(resource) {
@@ -48,7 +55,7 @@ export async function issueInvite(db:PoolClient,team:string,project:string|null,
   if(collision.rowCount) throw new InputError('该邮箱有其他待处理的项目邀请，请先接受或撤销原邀请',409)
   await db.query("UPDATE team_email_invites SET status='revoked' WHERE team_id=$1 AND project_id IS NOT DISTINCT FROM $2 AND email=$3 AND status='pending'",[team,project,email])
   const digest=inviteDigest(token)
-  await db.query(`INSERT INTO team_email_invites(team_id,project_id,email,account_role,access_mode,project_right,digest,invited_by,conversion_resource_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[team,project,email,role,grant.mode,project?grant.right:null,digest,inviter,resource])
+  await db.query(`INSERT INTO team_email_invites(team_id,project_id,email,account_role,access_mode,project_right,digest,invited_by,conversion_resource_id,activation_user_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[team,project,email,role,grant.mode,project?grant.right:null,digest,inviter,resource,activationUser])
   return {email,path:'/invite#'+token}
 }

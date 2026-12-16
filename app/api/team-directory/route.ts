@@ -2,6 +2,7 @@ import { allowed, requireBenefit } from '@/lib/server/benefits'
 import type {NextRequest} from 'next/server'
 import {teamApi,projectScope,id,amount,body,label,InputError} from '@/lib/server/teamApi'
 import {issueInvite,emailAddress} from '@/lib/server/teamInvites'
+import {enrollProjectMember,renewActivation} from '@/lib/server/pendingMembers'
 import {RESOURCE_KINDS} from '@/lib/teamWorkspace'
 import {conversionSource,convertResource} from '@/lib/server/convertResource'
 import {validateAvailability} from '@/lib/workloadCalendar'
@@ -20,19 +21,21 @@ export function GET(req:NextRequest) {
     if(params.has('candidates')) {
       if(!project) throw new InputError('请选择项目')
       if(!manage) throw new InputError('需要项目人员管理权限',403)
-      const candidates=await db.query(`SELECT u.id,u.username,tm.role='viewer' AS viewer,tm.role='owner' AS owner FROM team_members tm JOIN users u ON u.id=tm.user_id
+      const candidates=await db.query(`SELECT u.id,u.username,u.pending_activation AS pending,tm.role='viewer' AS viewer,tm.role='owner' AS owner FROM team_members tm JOIN users u ON u.id=tm.user_id
         WHERE tm.team_id=$1 AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=$2 AND pm.user_id=u.id)
         ORDER BY u.username,u.id`,[team,project])
-      return {members:candidates.rows.map(({id,username,viewer,owner})=>({id,username,...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
+      return {members:candidates.rows.map(({id,username,viewer,owner,pending})=>({id,username,...(pending&&{pending:true}),...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
     }
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
-    const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId) : (await db.query(`SELECT u.id,u.username,u.email,m.role,
+    const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId)
+      .map(({activationCreator,...m})=>({...m,...(m.pending&&manage&&{canActivate:manager||activationCreator===user.userId})})) :
+      (await db.query(`SELECT u.id,u.username,u.email,m.role,u.pending_activation AS pending,
       u.role='administrator' AS super,NULL AS access,m.workload_calendar AS calendar,m.workload_revision AS "calendarRevision"
       FROM team_members m JOIN users u ON u.id=m.user_id
       WHERE m.team_id=$1 ORDER BY u.username,u.id`,[team])).rows
     const inviteAccess=projectAccessSql(user,3,'manage')
     const invites=manage?(await db.query(`SELECT i.id,i.email,i.account_role,i.access_mode,i.project_right,i.project_id,p.name AS project_name,
-      i.expires_at,i.sent_at,i.conversion_resource_id,r.name AS conversion_name,
+      i.expires_at,i.sent_at,i.activation_user_id,i.conversion_resource_id,r.name AS conversion_name,
       CASE WHEN i.expires_at<=now() THEN 'expired' ELSE i.status END AS status FROM team_email_invites i LEFT JOIN projects p ON p.id=i.project_id LEFT JOIN team_resources r ON r.id=i.conversion_resource_id AND r.team_id=i.team_id
       WHERE i.team_id=$1 AND i.status='pending' AND ($2::uuid IS NULL OR i.project_id=$2)
         AND (i.project_id IS NULL OR (${inviteAccess.sql})) ORDER BY i.expires_at DESC`,[team,project,...inviteAccess.values])).rows:[]
@@ -57,6 +60,11 @@ export function POST(req:NextRequest) {
     const grant=grantFor(access)
     if(!grant) throw new InputError('无效项目权限')
     const protectedMember=(member:string)=>user.role!=='administrator' && (scope?.user_id===member||member===user.userId)
+    if(data.action==='enroll'||data.action==='activationLink'){
+      if(!scope)throw new InputError('请选择要加入的项目')
+      return data.action==='enroll'?enrollProjectMember(db,user,scope,data.enrollment):
+        renewActivation(db,user,scope,id(data.member))
+    }
     if(data.action==='calendar'){
       requireBenefit(user,'personalCalendar')
       if(!Number.isSafeInteger(data.revision)||data.revision<0)throw new InputError('请先刷新成员日历')
@@ -148,6 +156,10 @@ export function POST(req:NextRequest) {
       if(!invite || (project && project!==invite.project_id)) throw new InputError('邀请不存在或已接受',404)
       if(invite.project_id && !project && !managesProjectPeople(user,await projectScope(db,user,invite.project_id,true))) throw new InputError('需要项目人员管理权限',403)
       if(data.action==='revoke'){await db.query("UPDATE team_email_invites SET status='revoked' WHERE id=$1",[invite.id]);return true}
+      if(invite.activation_user_id){
+        const targetProject=scope??await projectScope(db,user,invite.project_id,true)
+        return renewActivation(db,user,targetProject,invite.activation_user_id)
+      }
       emails=[invite.email];role=invite.project_id?'member':invite.account_role
       mode={mode:invite.access_mode,right:invite.project_right}
       target=invite.project_id;source=invite.conversion_resource_id
