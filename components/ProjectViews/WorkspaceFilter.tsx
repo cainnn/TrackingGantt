@@ -6,7 +6,7 @@ import { assignedNames, BOARD_STAGES } from '@/lib/projectWorkspace'
 import { emptyFilters, workspaceFilterCount, type WorkspaceFilters } from '@/lib/workspaceFilters'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
 import TaskDateFilterControls from '@/components/GanttChart/TaskDateFilterControls'
-export default function WorkspaceFilter({tasks,meta,value,onChange,query,onQuery,dateFilter,onDateFilter,today}: { tasks:Task[];meta:Record<string,import('@/lib/projectWorkspace').TaskMeta>;value:WorkspaceFilters;onChange:(v:WorkspaceFilters)=>void;query:string;onQuery:(s:string)=>void;dateFilter:TaskDateFilter|null;onDateFilter:(d:TaskDateFilter|null)=>void;today:string }) {
+export default function WorkspaceFilter({tasks,meta,overdueCount,value,onChange,query,onQuery,dateFilter,onDateFilter,today}: { tasks:Task[];overdueCount?:number;meta:Record<string,import('@/lib/projectWorkspace').TaskMeta>;value:WorkspaceFilters;onChange:(v:WorkspaceFilters)=>void;query:string;onQuery:(s:string)=>void;dateFilter:TaskDateFilter|null;onDateFilter:(d:TaskDateFilter|null)=>void;today:string }) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<CSSProperties>({})
   const trigger = useRef<HTMLButtonElement>(null)
@@ -85,6 +85,9 @@ export default function WorkspaceFilter({tasks,meta,value,onChange,query,onQuery
     <label>分配给<select value={value.assignee} onChange={e=>onChange({...value,assignee:e.target.value})}><option value="">全部</option><option>未分配</option>{[...new Set(tasks.flatMap(t=>assignedNames(t, meta[t.id])))].map(n=><option key={n}>{n}</option>)}</select></label>
     <label>流程状态<select value={value.stage} onChange={e=>onChange({...value,stage:e.target.value})}><option value="">全部</option>{Object.entries(BOARD_STAGES).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
     <label>按完成比例<select value={value.progress} onChange={e=>onChange({...value,progress:e.target.value as WorkspaceFilters['progress']})}><option value="all">全部</option><option value="notstarted">未开始</option><option value="started">进行中</option><option value="completed">已完成</option></select></label>
+    <label className="overdue-only-filter" title={overdueCount==null?'逾期任务需要 Advanced 或更高版本':'只显示计划完成时间已过、仍未完成的任务'}>
+      <input type="checkbox" disabled={overdueCount==null} checked={!!value.overdueOnly}
+        onChange={e=>onChange({...value,overdueOnly:e.target.checked})}/>只看逾期任务{overdueCount==null?' · Advanced':` (${overdueCount})`}</label>
     <label className="critical-only-filter"><input type="checkbox" checked={!!value.criticalOnly}
       onChange={e => onChange({ ...value, criticalOnly: e.target.checked })} />只看关键任务</label>
     <div className="filter-date"><span>日期范围</span><TaskDateFilterControls inline value={dateFilter} today={today} onChange={onDateFilter} /></div>

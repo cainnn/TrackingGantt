@@ -182,6 +182,7 @@ interface GanttToolbarProps {
   onDateFilterChange: (value: TaskDateFilter | null) => void
   onToggleAI?: () => void
   onAutoAI?: (msg: string) => void
+  overdue?: { enabled: boolean; active: boolean; reference: string; count: number; toggle: () => void }
   showCriticalPath?: boolean
   criticalAnalysis?: ScheduleAnalysis | null
   onToggleCriticalPath?: () => void
@@ -215,7 +216,7 @@ export default function GanttToolbar({
   dateFilter, today, onDateFilterChange,
   onToggleAI,
   onAutoAI,
-  showCriticalPath,
+  overdue, showCriticalPath,
   criticalAnalysis,
   onToggleCriticalPath,
   indicators,
@@ -1284,6 +1285,16 @@ export default function GanttToolbar({
 
   const criticalPathButton = onToggleCriticalPath && <CriticalPathButton
     active={!!showCriticalPath} analysis={criticalAnalysis} onToggle={onToggleCriticalPath} />
+  const overdueButton = overdue && <button type="button" aria-label="逾期任务" className="gantt-overdue-toggle w-8"
+    aria-pressed={overdue.active} disabled={!overdue.enabled}
+    title={overdue.enabled ? `${overdue.active ? '取消高亮' : '高亮'}逾期任务 · ${overdue.count} 项\n${overdue.reference} 之前应完成且仍未完成的任务` : '逾期任务 · Advanced'}
+    onClick={overdue.toggle}>
+    <svg aria-hidden="true" viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+      <path d="M10 16H3a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 3 2.5h11A1.5 1.5 0 0 1 15.5 4v1M5 1v3m7-3v3M2 7h9m-9 4h6m7-3v5m0 2.5v.5"/>
+    </svg>
+    {compact && <span>逾期任务 {overdue.enabled ? overdue.count : '· Advanced'}</span>}
+    {overdue.active && !compact && <span>{overdue.count}</span>}
+  </button>
   const taskCommands = (
     <>
       {!readOnly && (
@@ -1312,13 +1323,14 @@ export default function GanttToolbar({
         ...(!readOnly ? [{ label: '仅删除父任务（保留子任务）', disabled: !selectedParent, danger: true, divider: true, onSelect: handleDeleteParentOnly }] : []),
       ]} />
 
+      {overdueButton}
       {!compact && <>
+        {criticalPathButton}
         <Ic title="排程检查" onClick={() => setScheduleIssuesOpen(true)}>
-          <svg aria-hidden="true" viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
-            <path d="M10 16H3a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 3 2.5h11A1.5 1.5 0 0 1 15.5 4v1M5 1v3m7-3v3M2 7h9m-9 4h6m7-3v5m0 2.5v.5"/>
+          <svg aria-hidden="true" viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 4V2H3v13h4M5.5 5h3M5.5 8H7m6.5 5.5 3 3m-2-6A3.5 3.5 0 1 1 7.5 10.5a3.5 3.5 0 0 1 7 0"/>
           </svg>
         </Ic>
-        {criticalPathButton}
       </>}
       {sep}
       <div role="group" aria-label="任务层级" className="inline-flex items-center gap-1.5">

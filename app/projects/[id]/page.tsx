@@ -27,7 +27,7 @@ import AIChatPanel from '@/components/GanttChart/AIChatPanel'
 import SavedViewsMenu from '@/components/GanttChart/SavedViewsMenu'
 import type { ChartViewState, SavedGanttView } from '@/lib/clientViewState'
 import { DEFAULT_GANTT_VIEW, readQuickView, type GanttViewOptions } from '@/lib/ganttView'
-import { getTodayYmd } from '@/lib/statusDatePolicy'
+import { getNowYmdHm } from '@/lib/statusDatePolicy'
 import { resolveTaskDateFilter, type TaskDateFilter } from '@/lib/taskDateFilter'
 import { useProjectViews } from '@/lib/client/useProjectViews'
 import { useProjectFullscreen } from '@/lib/client/useProjectFullscreen'
@@ -51,7 +51,7 @@ import { PROJECT_RIGHTS,isContributor } from '@/lib/projectRights'
 import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
-import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, workspaceFilterCount } from '@/lib/workspaceFilters'
+import { emptyFilters, matchesWorkspaceFilters, overdueTaskIds, clampTimelineZoom, workspaceFilterCount } from '@/lib/workspaceFilters'
 import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
 import { computeProjectProgressPercent, progressDate } from '@/lib/projectProgress'
@@ -105,7 +105,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const activeSettings = viewSnapshot ? viewSnapshot.projectSettings : currentProject?.project_settings
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const isMinute = isHourlyProject(currentProject?.time_granularity)
-  const [today, setToday] = useState(() => getTodayYmd())
+  const [clock, setClock] = useState(() => getNowYmdHm())
+  const today = clock.slice(0,10)
   // Today is a display anchor, never a replacement for the saved cutoff.
   const ordinary = progressMode === 'manual' && !viewSnapshot
   const chartDate = ordinary ? toDateTimeStr(today) : effectiveStatusDate
@@ -190,7 +191,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [dateFilter, setDateFilter] = useState<TaskDateFilter | null>(null)
   const dateRange = useMemo(() => resolveTaskDateFilter(dateFilter, today), [dateFilter, today])
   useEffect(() => {
-    const refresh = () => setToday(getTodayYmd())
+    const refresh = () => setClock(getNowYmdHm())
     const timer = window.setInterval(refresh, 60_000)
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
@@ -220,6 +221,21 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   useEffect(() => { setTraceMode('direct'); setTraceTarget(''); setTraceOnly(false) }, [viewSnapshot?.versionId])
   const [showAI,            setShowAI]            = useState(false)
   const [showCriticalPath,  setShowCriticalPath]  = useState(false)
+  const [highlightOverdue, setHighlightOverdue] = useState(false)
+  const allowOverdue = useBenefit('overdue')
+  const dueReference = ordinary ? (isMinute ? clock : today) : progressStatusDate
+  const overdue = useMemo(() => allowOverdue
+    ? overdueTaskIds(displayedTasks, viewWorkspace.taskMeta, dueReference, progressMode, activeSettings)
+    : undefined, [allowOverdue, displayedTasks, viewWorkspace.taskMeta, dueReference, progressMode, activeSettings])
+  useEffect(() => {
+    if (filters.overdueOnly && !allowOverdue) setFilters(current => ({ ...current, overdueOnly: false }))
+  }, [filters.overdueOnly, allowOverdue])
+  useEffect(() => { setHighlightOverdue(false) }, [projectId])
+  const overdueButton = {
+    active: allowOverdue && highlightOverdue, count: overdue?.size ?? 0, enabled: allowOverdue,
+    reference: `${ordinary ? '当前时间' : viewSnapshot ? '历史版本' : '状态日期'} ${dueReference?.slice(0,16).replace('T',' ') ?? '未设置'}`,
+    toggle: () => setHighlightOverdue(v => !v),
+  }
   const [pendingAIMessage,  setPendingAIMessage]  = useState<string | null>(null)
   const [visibleCols, setVisibleCols] = useState<OptionalCol[]>(DEFAULT_VISIBLE_COLS)
   // Always use the complete plan. Filtering visible rows must not shorten the
@@ -230,8 +246,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     ? analyzeSchedule(displayedTasks, viewSnapshot?.dependencies ?? dependencies, projectFinish)
     : null, [needsTiming, displayedTasks, viewSnapshot, dependencies, projectFinish])
   const taskPredicate = useCallback((task: Task) =>
-    matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis?.criticalTasks, activeSettings),
-  [activeSettings, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis])
+    matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis?.criticalTasks, activeSettings, overdue),
+  [activeSettings, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis, overdue])
   const columnStorageKey = `gantt-cols-v4-${user?.id}-${projectId}`
   const appearanceKey = `gantt-view-v1-${user?.id}-${projectId}`
   const [appearance, setAppearance] = useState<GanttViewOptions>(DEFAULT_GANTT_VIEW)
@@ -462,7 +478,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       dispatch(setProgressMode({ projectId, progressMode: mode }))
     }} />
 
-  const filterControls = <WorkspaceFilter meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />
+  const filterControls = <WorkspaceFilter overdueCount={overdue?.size} meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />
 
   if (!user) return null
 
@@ -662,6 +678,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...path.taskIds], id: (prev?.id ?? 0) + 1 }))
         }}
         showCriticalPath={showCriticalPath}
+        overdue={overdueButton}
         criticalAnalysis={analysis}
         onToggleCriticalPath={() => { setWorkspaceView('gantt'); setShowCriticalPath(v => !v) }}
         indicators={indicators}
@@ -697,6 +714,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             onCaptureReady={handleCaptureReady}
             exportRowsRef={chartRows}
             showCriticalPath={showCriticalPath}
+            overdue={overdueButton.active ? overdue : undefined}
             planAnalysis={analysis}
             visibleCols={visibleCols}
             onVisibleColsChange={handleVisibleColsChange}

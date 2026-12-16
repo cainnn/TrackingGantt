@@ -252,6 +252,7 @@ interface Props {
   expandAllSignal?: number
   collapseAllSignal?: number
   focusSignal?: number
+  overdue?: ReadonlySet<string>
   showCriticalPath?: boolean
   planAnalysis?: ScheduleAnalysis | null
   visibleCols?: OptionalCol[]
@@ -283,7 +284,7 @@ export default function GanttChart({
   expandAllSignal = 0,
   collapseAllSignal = 0,
   focusSignal = 0,
-  showCriticalPath = false,
+  overdue: highlightedOverdue, showCriticalPath = false,
   planAnalysis,
   visibleCols = DEFAULT_VISIBLE_COLS,
   onVisibleColsChange,
@@ -3342,6 +3343,7 @@ export default function GanttChart({
                     ${traceHighlight?.taskIds.has(t.id) ? t.id === traceHighlight.focusId ? 'bg-violet-100' : 'bg-violet-50' : sel ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
                   style={{ position: 'absolute', top: index * ROW_H, left: 0, right: 0, height: ROW_H, opacity: isDraggingThis ? 0.35 : 1 }}
                   data-task-row={t.id}
+                  data-overdue={highlightedOverdue?.has(t.id) || undefined}
                   data-completed={progressFor(t) >= 100 || undefined}
                   data-group-row={row.hasChildren || undefined}
                   aria-selected={sel}
@@ -4471,7 +4473,7 @@ export default function GanttChart({
                    style={{ cursor:'pointer', opacity: (isDragging?0.7:1) * inactiveDim }}
                    onMouseEnter={e => { setHoveredBar(t.id); setHoverPoint({ x: e.clientX, y: e.clientY }) }}
                    onMouseLeave={()=>setHoveredBar(null)}
-                   data-task-bar={t.id}
+                   data-task-bar={t.id} data-overdue={highlightedOverdue?.has(t.id) || undefined}
                    data-critical={isCritical || undefined}
                    onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
@@ -4498,7 +4500,7 @@ export default function GanttChart({
                 <g key={t.id}
                    onMouseEnter={e => { setHoveredBar(t.id); setHoverPoint({ x: e.clientX, y: e.clientY }) }}
                    onMouseLeave={() => setHoveredBar(null)}
-                   data-task-bar={t.id}
+                   data-task-bar={t.id} data-overdue={highlightedOverdue?.has(t.id) || undefined}
                    data-critical-summary={onPath || undefined}
                    onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
@@ -4534,7 +4536,7 @@ export default function GanttChart({
               <g key={t.id} style={{ opacity: (isDragging?0.65:1) * inactiveDim }}
                  onMouseEnter={e => { setHoveredBar(t.id); setHoverPoint({ x: e.clientX, y: e.clientY }) }}
                  onMouseLeave={()=>setHoveredBar(null)}
-                 data-task-bar={t.id}
+                 data-task-bar={t.id} data-overdue={highlightedOverdue?.has(t.id) || undefined}
                  data-critical={isCritical || undefined}
                  onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setEditModalTaskId(t.id) }}
                  onClick={e => handleBarClick(e, t.id)}
