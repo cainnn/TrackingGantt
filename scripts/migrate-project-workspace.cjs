@@ -8,7 +8,7 @@ const files=[
   'migrate-project-workspace.sql','migrate-workspace-team.sql',
   'migrate-workspace-tenants.sql','migrate-workspace-with-project-templates.sql',
   ...preserve?[]:['migrate-workspace-unique-admin.sql'],
-  'migrate-workspace-views.sql','migrate-team-directory.sql',
+  'migrate-workspace-views.sql','migrate-team-directory.sql','migrate-team-mail-settings.sql',
   'migrate-status-versions.sql','migrate-project-rights.sql','migrate-team-workload.sql','migrate-team-subscriptions.sql',
   'migrate-team-pending.sql',
 ]

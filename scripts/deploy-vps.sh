@@ -344,7 +344,8 @@ find "$APP_DIR" -maxdepth 1 -mindepth 1 \
   ! -name 'aspose' ! -name 'aspose-tasks-cli' \
   -exec rm -rf {} +
 tar -xzf "/tmp/${APP_NAME}-deploy.tar.gz" -C "$APP_DIR" --strip-components=1
-chmod -R a+rX "$APP_DIR" 2>/dev/null || true
+# .env contains the private key used for the workspace's encrypted mail settings.
+find "$APP_DIR" -mindepth 1 -maxdepth 1 ! -name '.env' -exec chmod -R a+rX {} + 2>/dev/null || true
 
 # 停止服务
 echo ">> 停止现有服务..."
@@ -353,8 +354,14 @@ pm2 stop "$APP_NAME" 2>/dev/null || true
 # 环境文件
 if [[ ! -f .env ]]; then
   echo ">> 生成 .env..."
+  # Generate independent private keys only on a fresh installation. Existing
+  # workspaces need their original keys to open credentials and sessions.
+  auth_key=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+  mail_key=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+  install -m 600 /dev/null .env
   cat > .env <<ENVEOF
-JWT_SECRET=gantt-vps-secret
+JWT_SECRET=${auth_key}
+TEAM_MAIL_KEY=${mail_key}
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=gantt_app
@@ -363,7 +370,9 @@ DB_PASSWORD=\${DB_PASSWORD:-changeme}
 NODE_ENV=production
 APP_TIME_ZONE=${APP_TIME_ZONE}
 ENVEOF
+  unset auth_key mail_key
 fi
+chmod 600 .env
 if ! grep -q '^APP_TIME_ZONE=' .env; then
   echo "APP_TIME_ZONE=${APP_TIME_ZONE}" >> .env
 fi

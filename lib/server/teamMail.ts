@@ -19,11 +19,20 @@ export function openPassword(value:string,team:string){
   return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8')
 }
 export function smtpRequest(payload:Record<string,unknown>){
-  return new Promise<void>((resolve,reject)=>{
-    const fail=()=>reject(new InputError('SMTP 操作失败，请检查服务器、端口、TLS 和账号凭据',502))
+  return new Promise<'ok'|'pending'>((resolve,reject)=>{
+    const protocol = payload.imap ? 'IMAP' : 'SMTP'
+    const fail=()=>reject(new InputError(protocol+' 连接失败，请检查服务器、端口和加密方式',502))
     const child=spawn('python3',[path.join(process.cwd(),'scripts/team-smtp.py')],{stdio:['pipe','ignore','ignore'],timeout:20000})
     child.once('error',fail);child.stdin.once('error',fail)
-    child.once('close',code=>code===0?resolve():fail())
+    child.once('close',code=>{
+      if (code===0) return resolve('ok')
+      if (code===10 && payload.imap && payload.testId) return resolve('pending')
+      if (code===2) return reject(new InputError('SMTP 登录失败，请核对完整登录名及密码或授权码',502))
+      if (code===3) return reject(new InputError(protocol+' 证书校验失败，请核对服务器域名和证书',502))
+      if (code===4 || code===null) return reject(new InputError(protocol+' 连接超时，请检查网络或稍后重试',502))
+      if (code===5) return reject(new InputError('IMAP 核验失败，请检查登录名、密码和收件箱访问权限',502))
+      fail()
+    })
     child.stdin.end(JSON.stringify(payload))
   })
 }
