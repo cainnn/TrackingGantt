@@ -63,9 +63,10 @@ interface Props {
   open: boolean
   onClose: () => void
   readOnly?: boolean
+  onShowChart?: (active:boolean) => void
 }
 
-export default function VersionPanel({ projectId, open, onClose, readOnly }: Props) {
+export default function VersionPanel({ projectId, open, onClose, readOnly, onShowChart }: Props) {
   const dispatch = useAppDispatch()
   const { versions } = useAppSelector(s => s.versions)
   const { tasks, dependencies, comparison, diffFilter, selectedIds } = useAppSelector(s => s.tasks)
@@ -145,9 +146,20 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
     const handler = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) onClose()
     }
-    setTimeout(() => document.addEventListener('mousedown', handler), 0)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [open, onClose])
+    const escape = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented || e.key !== 'Escape') return
+      e.preventDefault()
+      if (managementReview) setManagementReview(null)
+      else if (editingId) setEditingId(null)
+      else if (!saving) onClose()
+    }
+    document.addEventListener('mousedown', handler)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open, onClose, managementReview, editingId, saving])
 
   // 创建快照
   const handleCreate = useCallback(async () => {
@@ -231,8 +243,9 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
       }
       const snap = data.value.snapshot
       const versionName = v.name || formatStatusDate(v.status_date) || `快照 #${v.version_number}`
+      dispatch(clearDiffFilter()); dispatch(clearComparison())
       dispatch(setViewSnapshot({
-        statusDate: v.status_date,
+        statusDate: snap.tracking_status_date ?? v.status_date,
         tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
         dependencies: Array.isArray(snap.dependencies) ? snap.dependencies : [],
         lines: snap.lines,
@@ -244,10 +257,11 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
         versionId: v.id,
         versionName,
       }))
+      onClose()
     } catch {
       alert('网络错误')
     }
-  }, [projectId, dispatch])
+  }, [projectId, dispatch, onClose])
 
   // 回退仅加载到本地，确认保存后才入库。
   const handleRollback = useCallback(async (v: ProjectVersion) => {
@@ -292,19 +306,21 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
     // 如果已在对比同一版本，则取消
     if (comparison?.versionName === (v.name || `快照 #${v.version_number}`)) {
       dispatch(clearComparison())
+      onShowChart?.(false)
       return
     }
     try {
       const res = await authFetch(`/api/versions/${projectId}?id=${v.id}`)
       const data = await res.json()
       if (data.ok && data.value?.snapshot?.tasks) {
+        onShowChart?.(true)
         dispatch(setComparison({
           tasks: data.value.snapshot.tasks,
           versionName: v.name || `快照 #${v.version_number}`,
         }))
       }
     } catch { /* ignore */ }
-  }, [projectId, dispatch, comparison])
+  }, [projectId, dispatch, comparison, onShowChart])
 
   // 差异筛选：加载版本快照，计算 diff，筛选甘特图中变更的任务 + 显示基线条
   const handleDiffFilter = useCallback(async (v: ProjectVersion) => {
@@ -418,8 +434,8 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
   return (
     <div
       ref={panelRef}
-      className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-300 rounded-lg shadow-xl"
-      style={{ width: 480, maxHeight: 560 }}
+      className="project-version-tools rounded-lg border border-gray-300 bg-white shadow-xl"
+      role="dialog" aria-label="历史版本"
     >
       {/* Header with tabs */}
       <div className="border-b border-gray-200">
@@ -432,6 +448,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly }: Pro
               <circle cx="6" cy="12" r="1.2" fill="currentColor" stroke="none"/>
             </svg>
             <span className="text-[13px] font-semibold text-gray-800">版本管理</span>
+            <button type="button" aria-label="关闭历史版本" onClick={onClose} disabled={saving} className="px-1.5 text-base">×</button>
           </div>
           {activeTab === 'versions' && (
             <div className="flex items-center gap-3">

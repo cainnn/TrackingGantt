@@ -247,3 +247,8 @@
 @container gantt-tools (max-width:1050px) {
   .gantt-tool-row > button[title="排程检查"] { display:none; }
 }
+.chart-baseline-detail { display:block; width:100%; text-align:left; padding:8px 15px; color:#155fae; border-block:1px solid #eef0f3; }
+.chart-baseline-detail:hover { background:#edf4fc; }
+.project-line-tools { flex:none; padding:12px 18px; background:white; border-bottom:1px solid #ddd; max-height:40vh; overflow:auto; }
+.project-version-tools { position:fixed; top:min(116px,22vh); right:10px; z-index:100; width:min(480px,calc(100vw - 20px)); max-height:calc(78dvh - 14px); overflow:auto; overscroll-behavior:contain; }
+.project-version-tools > div:first-child > div:first-child { flex-wrap:wrap; gap:6px; }

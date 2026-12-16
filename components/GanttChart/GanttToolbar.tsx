@@ -152,6 +152,9 @@ const IcoCollapseAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="
 const IcoExpandAll = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4-4 4 4M4 10l4 4 4-4"/></svg>
 const IcoDelete = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4"/></svg>
 
+const BaselineComparisonPanel = dynamic(() => import('./BaselineComparisonPanel'), { ssr:false })
+const VersionPanel = dynamic(() => import('./VersionPanel'), { ssr:false })
+const ProjectLinesPanel = dynamic(() => import('./ProjectLinesPanel'), { ssr:false })
 const StatusVersionDialog = dynamic(() => import('./StatusVersionDialog'), { ssr: false })
 
 // ── Props ─────────────────────────────────────────────────────────────────
@@ -268,6 +271,12 @@ export default function GanttToolbar({
   const canSaveStatus = statusAllowed && !readOnly && canRecordStatus(user, currentProject)
   const openStatus = () => { dispatch(flushDraftStep()); setStatusOpen(true) }
   const [baselinePanelOpen, setBaselinePanelOpen] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [versionOpen, setVersionOpen] = useState(false)
+  const [linesOpen, setLinesOpen] = useState(false)
+  useEffect(() => {
+    if (secondaryView || viewSnapshot) { setCompareOpen(false); setVersionOpen(false); setLinesOpen(false) }
+  }, [secondaryView, viewSnapshot])
   const [openFieldEditor, setOpenFieldEditor] = useState(false)
   const toolbar = useRef<HTMLDivElement>(null)
   const [toolbarMode, setToolbarMode] = useState<'wide' | 'compact' | 'phone'>('wide')
@@ -1296,6 +1305,10 @@ export default function GanttToolbar({
         comparison ? `对比版本 · ${comparison.versionName}` : fixed ? fixed.sourceVersionName :
         viewSnapshot ? '该历史版本未设基线' : '先设定基线，即可对照任务条'}</small></span>
     </label>}
+    {!viewSnapshot && <button type="button" className="chart-baseline-detail" onClick={() => {
+      close()
+      setCompareOpen(true)
+    }}>任务基线</button>}
     {!viewSnapshot && <PlanBaselinePanel projectId={projectId} versions={versions} readOnly={readOnly} onApplied={() => {
       onShowBaseline?.(true)
       close()
@@ -1442,7 +1455,7 @@ export default function GanttToolbar({
         }}>核对后台更新</button>}
       </div>}
       <div ref={toolbar} data-secondary-toolbar={secondaryView || undefined}
-        data-plan-busy={statusOpen || exportSource || importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
+        data-plan-busy={statusOpen || compareOpen || versionOpen || linesOpen || exportSource || importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
         className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
         {!secondaryView && <div data-toolbar-row="tasks" role="group" aria-label="甘特图工具" className="gantt-tool-row" data-compact={compact || undefined}>
 
@@ -1485,6 +1498,10 @@ export default function GanttToolbar({
             </div>}
             <button type="button" disabled={!hasSelection} onClick={() => onTimelineNavigate?.('selection')}>适配所选</button>
             <button type="button" onClick={() => setScheduleIssuesOpen(true)}>排程检查</button>
+            {canSaveStatus && <button type="button" title="历史版本" disabled={history.saving || history.uncertain}
+              onClick={() => setVersionOpen(true)}>历史版本</button>}
+            {!readOnly && !shared && !viewSnapshot && <button type="button" title="项目线管理" aria-expanded={linesOpen}
+              onClick={() => setLinesOpen(v => !v)}>项目线管理</button>}
             {statusAllowed && <button type="button" data-action="status-versions-menu" disabled={history.saving}
               onClick={openStatus}>状态日期版本</button>}
             {!shared && !restrictedTasks && <>
@@ -1536,6 +1553,19 @@ export default function GanttToolbar({
 
       {/* The toolbar owns the draft and renders its controls beside the project views. */}
       {historyHost && createPortal(statusVersionButton, historyHost)}
+      {!viewSnapshot && !secondaryView && !shared && !restrictedTasks && <>
+        {compareOpen && <BaselineComparisonPanel projectId={projectId} versions={versions} tasks={tasks}
+          isMinute={!!isMinute} readOnly={readOnly} onClose={() => setCompareOpen(false)}
+          onLocate={id => { setCompareOpen(false); dispatch(setSelectedIds([id])); onExpandAll(); onFocusTask(id) }}
+          onShowChart={() => {
+            dispatch(clearDiffFilter()); dispatch(clearComparison())
+            onShowBaseline?.(true); setCompareOpen(false)
+          }}/>}
+        {versionOpen && canSaveStatus && <VersionPanel projectId={projectId} open onClose={() => setVersionOpen(false)}
+          onShowChart={v => onShowBaseline?.(v)} readOnly={history.saving || history.uncertain}/>}
+        {linesOpen && !readOnly && <ProjectLinesPanel projectId={projectId} onClose={() => setLinesOpen(false)}
+          readOnly={history.saving || history.uncertain}/>}
+      </>}
       {progressHost && (!secondaryView || hasChanges || history.uncertain) && createPortal(
         <div data-toolbar-row="progress" role="group" aria-label="进度与保存">
           {!secondaryView && ordinary && <button type="button" className="toolbar-status-link" data-action="jump-today"

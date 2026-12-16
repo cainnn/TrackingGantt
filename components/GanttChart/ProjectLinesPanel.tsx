@@ -67,26 +67,28 @@ export default function ProjectLinesPanel({ projectId, onClose, readOnly = false
   }
 
   return (
-    <div className="bg-white border-b border-gray-200 px-6 py-3">
+    <div className="project-line-tools" role="region" aria-label="项目线管理" onKeyDown={e => {
+      if (!e.nativeEvent.isComposing && e.key === 'Escape') { e.stopPropagation(); onClose() }
+    }}>
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-semibold text-gray-700">项目线管理</h3>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">&times;</button>
+        <button type="button" aria-label="关闭项目线管理" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">&times;</button>
       </div>
 
       <p className="text-xs text-gray-500 mb-2">项目线修改后，点击顶部“保存”并确认。</p>
       <fieldset disabled={readOnly}>
       {/* Add new line */}
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
         <input
           type="text"
-          placeholder="名称"
+          placeholder="名称" aria-label="项目线名称" maxLength={255}
           value={newName}
           onChange={e => setNewName(e.target.value)}
           className="border border-gray-300 rounded px-2 h-7 text-[13px] w-28 focus:outline-none focus:border-blue-400"
         />
         <input
           type="date"
-          value={newDate}
+          value={newDate} aria-label="项目线日期"
           onChange={e => setNewDate(e.target.value)}
           className="border border-gray-300 rounded px-2 h-7 text-[13px] focus:outline-none focus:border-blue-400"
         />
@@ -94,7 +96,7 @@ export default function ProjectLinesPanel({ projectId, onClose, readOnly = false
           {PRESET_COLORS.map(c => (
             <button
               key={c}
-              onClick={() => setNewColor(c)}
+              aria-label={`项目线颜色 ${c}`} aria-pressed={newColor===c} onClick={() => setNewColor(c)}
               className={`w-5 h-5 rounded-full border-2 ${newColor === c ? 'border-gray-800' : 'border-transparent'}`}
               style={{ backgroundColor: c }}
             />
@@ -116,7 +118,7 @@ export default function ProjectLinesPanel({ projectId, onClose, readOnly = false
       ) : (
         <div className="space-y-1 max-h-40 overflow-y-auto">
           {lines.map(line => (
-            <div key={line.id} className="flex items-center gap-2 text-[13px] py-1">
+            <div key={line.id} className="flex flex-wrap items-center gap-2 text-[13px] py-1">
               {editId === line.id ? (
                 <>
                   <input
@@ -147,7 +149,7 @@ export default function ProjectLinesPanel({ projectId, onClose, readOnly = false
               ) : (
                 <>
                   <button
-                    onClick={() => handleToggleVisible(line)}
+                    aria-label={`显示项目线「${line.name}」`} aria-pressed={line.visible} onClick={() => handleToggleVisible(line)}
                     className={`w-4 h-4 rounded border flex items-center justify-center ${
                       line.visible ? 'bg-blue-500 border-blue-500 text-white' : 'border-gray-300 bg-white'
                     }`}
