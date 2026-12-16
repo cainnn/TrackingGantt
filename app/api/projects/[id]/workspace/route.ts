@@ -65,8 +65,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
     if(body.action==='people'){
       if(!isUuid(body.taskId)||!Array.isArray(body.people)||body.people.length>500||body.people.some((p:{userId?:string;hours?:number})=>
-        !p||!isUuid(p.userId)||typeof p.hours!=='number'||!Number.isFinite(p.hours)||p.hours<0||p.hours>100000||
-        Math.abs(p.hours*100-Math.round(p.hours*100))>0.00001))throw new Error('成员或分配工时无效')
+        !p||!isUuid(p.userId)||!validMemberHours(p.hours)))throw new Error('成员或分配工时无效')
       if(new Set(body.people.map((p:{userId:string})=>p.userId)).size!==body.people.length)throw new Error('成员重复')
     }
     if (body.action === 'resources') resources = validateResources(body.resources)

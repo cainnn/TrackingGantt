@@ -35,9 +35,13 @@ export function GET(req:NextRequest) {
       FROM team_members m JOIN users u ON u.id=m.user_id
       WHERE m.team_id=$1 ORDER BY u.username,u.id`,[team])).rows
     const inviteAccess=projectAccessSql(user,3,'manage')
-    const invites=manage?(await db.query(`SELECT i.id,i.email,i.account_role,i.access_mode,i.project_right,i.project_id,p.name AS project_name,
+    const invites=manage?(await db.query(`SELECT i.id,i.email,i.account_role,
+      CASE WHEN i.activation_user_id IS NULL THEN i.access_mode ELSE pm.access_mode END AS access_mode,
+      CASE WHEN i.activation_user_id IS NULL THEN i.project_right ELSE pm.project_right END AS project_right,
+      i.project_id,p.name AS project_name,
       i.expires_at,i.sent_at,i.activation_user_id,i.conversion_resource_id,r.name AS conversion_name,
       CASE WHEN i.expires_at<=now() THEN 'expired' ELSE i.status END AS status FROM team_email_invites i LEFT JOIN projects p ON p.id=i.project_id LEFT JOIN team_resources r ON r.id=i.conversion_resource_id AND r.team_id=i.team_id
+      LEFT JOIN project_memberships pm ON pm.project_id=i.project_id AND pm.user_id=i.activation_user_id
       WHERE i.team_id=$1 AND i.status='pending' AND ($2::uuid IS NULL OR i.project_id=$2)
         AND (i.project_id IS NULL OR (${inviteAccess.sql})) ORDER BY i.expires_at DESC`,[team,project,...inviteAccess.values])).rows:[]
     const seats=project?null:(await db.query('SELECT * FROM team_seats($1)',[team])).rows[0]

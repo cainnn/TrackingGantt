@@ -9,14 +9,16 @@ ALTER TABLE team_email_invites ADD COLUMN IF NOT EXISTS activation_user_id uuid 
 CREATE UNIQUE INDEX IF NOT EXISTS one_pending_activation_link ON team_email_invites(activation_user_id)
   WHERE activation_user_id IS NOT NULL AND status='pending';
 
--- Preserve historical email spellings, but don't let a differently cased
--- registration claim an address being provisioned or awaiting activation.
+-- Preserve historical email spellings and even ambiguous legacy records.
+-- Future registrations must not claim the same mailbox with different casing
+-- before or after activation. This index is deliberately non-unique.
+CREATE INDEX IF NOT EXISTS users_email_lookup ON users (lower(trim(email)));
 CREATE OR REPLACE FUNCTION protect_pending_email() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE normalized text := lower(trim(NEW.email));
 BEGIN
+  IF TG_OP='UPDATE' AND lower(trim(OLD.email))=normalized THEN RETURN NEW; END IF;
   PERFORM pg_advisory_xact_lock(hashtext(normalized));
-  IF EXISTS (SELECT FROM users u WHERE u.id<>NEW.id AND lower(trim(u.email))=normalized
-      AND (NEW.pending_activation OR u.pending_activation)) THEN
+  IF EXISTS (SELECT FROM users u WHERE u.id<>NEW.id AND lower(trim(u.email))=normalized) THEN
     RAISE EXCEPTION 'Email already reserved' USING ERRCODE='23505',CONSTRAINT='pending_email_reserved';
   END IF;
   RETURN NEW;
