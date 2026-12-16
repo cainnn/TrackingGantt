@@ -48,13 +48,13 @@ export default function ProjectViews({ overdue, right,onResourcesChanged, settin
   const disabled = readOnly || busy
   const resources = names.map(name => workspace.resources.find(r => r.name === name) ?? { name, hoursPerDay: 8, ...members.find(m=>m.username===name)?.calendar })
   const pct = (t: Task) => workspaceProgress(t, workspace.taskMeta, statusDate,progressMode,settings)
-  return <div className={'project-multi-view'+(view==='people'?' people-surface':view==='list'?' list-surface':view==='board'?' board-surface':'')}>
-    {view!=='people'&&view!=='list'&&view!=='board'&&<div className="view-filterbar"><span><strong>{filtered.length}</strong> 项任务<span> · {progressMode === 'manual' ? '按实际填报进度' : '状态日期 ' + (statusDate?.slice(0,16).replace('T',' ') || '未设置')}</span></span>{filter}</div>}
+  return <div className={'project-multi-view'+(view==='people'?' people-surface':view==='list'?' list-surface':view==='board'?' board-surface':view==='calendar'?' calendar-surface':'')}>
+    {view!=='people'&&view!=='list'&&view!=='board'&&view!=='calendar'&&<div className="view-filterbar"><span><strong>{filtered.length}</strong> 项任务<span> · {progressMode === 'manual' ? '按实际填报进度' : '状态日期 ' + (statusDate?.slice(0,16).replace('T',' ') || '未设置')}</span></span>{filter}</div>}
     {historical && <div className="view-note">历史视图使用快照任务及状态日期；未记录的看板流程、人员容量和工时不套用当前值。</div>}
     {view === 'board' && <Board overdue={overdue} onLocate={onLocate} filter={filter} settings={settings} progressMode={progressMode} create={create} tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled||shared} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
     {view === 'list' && <TaskList initialFieldsOpen={initialFieldsOpen} progressMode={progressMode} projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}
       shared={shared} filter={filter} onSave={onSave} onTask={(id,custom=false)=>{setCustomTab(custom);setEditing(id)}} onLocate={onLocate} onAllocate={onAllocate} />}
-    {view === 'calendar' && <Calendar calendar={settings?.calendar} todayMarker={progressMode === 'manual' && !historical} create={create} disabled={disabled} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
+    {view === 'calendar' && <Calendar filter={filter} calendar={settings?.calendar} todayMarker={progressMode === 'manual' && !historical} create={create} disabled={disabled||shared} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}
     {view === 'workload' && <WorkloadView projectId={projectId} members={members} allowGlobal={!shared&&!historical}
       onAllocate={onAllocate} allocations={allocations} tasks={filtered} meta={workspace.taskMeta} resources={workspace.resources} statusDate={statusDate} onTask={setEditing} readOnly={disabled||shared} onEstimate={(taskId, effortHours) => void onSave({ action:'task', taskId, patch:{effortHours} })} />}
