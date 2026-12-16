@@ -72,7 +72,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
           <button className="primary-action" onClick={()=>open('enroll')}>＋ 新建成员</button></>}
           <button className={project?'':'primary-action'} onClick={()=>open('invite')}>邀请成员</button></>}
       {manage&&tab==='resources'&&<button onClick={()=>open('resource')}>＋ 创建虚拟资源</button>}</div>
-    {action==='mail'&&manage&&<TeamMailSettings onSaved={()=>setRevision(n=>n+1)}/>}
+    {action==='mail'&&manage&&!project&&user?.role==='administrator'&&<TeamMailSettings key={user.teamId} onSaved={()=>setRevision(n=>n+1)} onClose={()=>open('')}/>}
     {action&&action!=='mail'&&manage&&<div className="team-editor"><button className="editor-close" onClick={()=>open('')} aria-label="关闭编辑">×</button>
       {action==='enroll'&&project&&<EnrollMember initial={search} busy={busy} sending={sending} mailReady={data.mailReady}
         onCancel={()=>open('')} onEnroll={(enrollment,_,sendMail)=>void save({action,enrollment},sendMail)}/>}

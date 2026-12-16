@@ -9,6 +9,9 @@ import {setProjects} from '@/store/slices/projectSlice'
 import {postTeam,teamRequest} from '@/lib/client/teamRequest'
 import type {User} from '@/types'
 import UserProjectAccess from './UserProjectAccess'
+import TeamMailSettings from './TeamWorkspace/TeamMailSettings'
+
+type AdminTab = 'users' | 'projects' | 'mail'
 
 interface UserRow {
   id: string
@@ -44,7 +47,25 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
       dispatch(setCredentials(session))
     } catch(error) { setError((error as Error).message);setSwitching(false) }
   }
-  const [activeTab, setActiveTab] = useState<'users' | 'projects'>('projects')
+  const [activeTab, setActiveTab] = useState<AdminTab>('projects')
+  useEffect(()=>{
+    function readTab(){
+      const tab=new URLSearchParams(window.location.search).get('tab')
+      setActiveTab(tab==='mail'||tab==='users'?tab:'projects')
+      setShowCreate(false)
+    }
+    readTab()
+    window.addEventListener('popstate',readTab)
+    return ()=>window.removeEventListener('popstate',readTab)
+  },[])
+  function changeTab(tab:AdminTab){
+    setShowCreate(false)
+    setActiveTab(tab)
+    const url=new URL(window.location.href)
+    if(tab==='projects')url.searchParams.delete('tab')
+    else url.searchParams.set('tab',tab)
+    if(url.href!==window.location.href)window.history.replaceState(null,'',url)
+  }
   const [newRole, setNewRole] = useState('admin')
   const [users, setUsers] = useState<UserRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -90,7 +111,7 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
         await fetchUsers()
         setNewUsername(''); setNewEmail(''); setNewPassword(''); setNewRole('admin')
         setShowCreate(false)
-        setActiveTab('projects')
+        changeTab('projects')
       } else {
         setError(data.error ?? '创建失败')
       }
@@ -149,10 +170,10 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
       </div>
       <div className="system-console-toolbar">
         <div role="tablist" aria-label="管理内容">
-          {([{id:'projects',label:'项目管理'},{id:'users',label:'人员管理'}] as const).map(t=><button key={t.id} role="tab" aria-selected={activeTab===t.id} onClick={()=>{setActiveTab(t.id);setShowCreate(false)}}>{t.label}</button>)}
+          {([{id:'projects',label:'项目管理'},{id:'users',label:'人员管理'},{id:'mail',label:'邮箱设置'}] as const).map(t=><button key={t.id} role="tab" aria-selected={activeTab===t.id} onClick={()=>changeTab(t.id)}>{t.label}</button>)}
         </div>
         {activeTab==='projects'?<button className="console-action" onClick={onProjects}>管理团队项目 <WorkspaceIcon name="right" size={15} /></button>:
-        <button className="console-action" onClick={()=>setShowCreate(true)}><WorkspaceIcon name="plus" size={16} />新建用户</button>}
+        activeTab==='users'&&<button className="console-action" onClick={()=>setShowCreate(true)}><WorkspaceIcon name="plus" size={16} />新建用户</button>}
       </div>
       {error && (
         <div className="mb-4 bg-red-50 text-red-700 p-3 rounded text-sm">{error}</div>
@@ -208,7 +229,8 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
         </form>
       )}
 
-      {activeTab === 'projects' ? <UserProjectAccess users={users.filter(u=>u.team_role || u.role==='administrator')} /> : (
+      {activeTab === 'mail' ? <TeamMailSettings key={teamId}/> :
+       activeTab === 'projects' ? <UserProjectAccess users={users.filter(u=>u.team_role || u.role==='administrator')} /> : (
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-x-auto">
         <input className="console-search" type="search" aria-label="搜索全站账号" placeholder="按用户名或邮箱搜索" value={search} onChange={e=>setSearch(e.target.value)}/>
         <table className="w-full text-sm">
