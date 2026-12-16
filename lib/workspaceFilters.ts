@@ -1,18 +1,21 @@
 import type { ProgressMode, Task } from '../types'
-import { assignedNames, boardStage, workspaceProgress, type TaskMeta } from './projectWorkspace'
+import { assignedNames, boardStage, finishedStage, workspaceProgress, type TaskMeta } from './projectWorkspace'
+import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
+import type { ProjectSettings } from './projectSettings'
 export interface WorkspaceFilters {
   assignee: string
   stage: string
   type: 'all' | 'task' | 'milestone'
   progress: 'all' | 'notstarted' | 'started' | 'completed'
   criticalOnly?: boolean
+  overdueOnly?: boolean
 }
 export const emptyFilters = (): WorkspaceFilters => ({ assignee: '', stage: '', type: 'all', progress: 'all' })
 export function workspaceFilterCount(value: WorkspaceFilters) {
-  return [value.assignee, value.stage, value.type !== 'all', value.progress !== 'all', value.criticalOnly].filter(Boolean).length
+  return [value.assignee, value.stage, value.type !== 'all', value.progress !== 'all', value.criticalOnly, value.overdueOnly].filter(Boolean).length
 }
-export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', criticalTasks?: ReadonlySet<string>, settings?: import('./projectSettings').ProjectSettings | null): boolean {
-  if (task.is_deleted) return false
+export function matchesWorkspaceFilters(task: Task, filters: WorkspaceFilters, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', criticalTasks?: ReadonlySet<string>, settings?: ProjectSettings | null, overdueTasks?: ReadonlySet<string>): boolean {
+  if (task.is_deleted || (filters.overdueOnly && !overdueTasks?.has(task.id))) return false
   if (filters.criticalOnly && !criticalTasks?.has(task.id)) return false
   if (filters.assignee) {
     const names=assignedNames(task, meta[task.id])
@@ -33,5 +36,25 @@ export function normalizeWorkspaceFilters(value: unknown): WorkspaceFilters | nu
   const v = value as WorkspaceFilters
   if (typeof v.assignee !== 'string' || v.assignee.length > 100 || !['', 'open', 'in_progress', 'done', 'closed'].includes(v.stage) || !['all','task','milestone'].includes(v.type) || !['all','notstarted','started','completed'].includes(v.progress)) return null
   if (v.criticalOnly !== undefined && typeof v.criticalOnly !== 'boolean') return null
-  return { assignee:v.assignee, stage:v.stage, type:v.type, progress:v.progress, ...(v.criticalOnly ? { criticalOnly: true } : {}) }
+  if (v.overdueOnly !== undefined && typeof v.overdueOnly !== 'boolean') return null
+  return { assignee:v.assignee, stage:v.stage, type:v.type, progress:v.progress, ...(v.criticalOnly ? { criticalOnly: true } : {}), ...(v.overdueOnly ? { overdueOnly: true } : {}) }
+}
+
+// The reference is midnight on the chosen day, or the exact minute in hourly
+// projects. A task ending at the reference is due but has not passed it yet.
+// Ordinary projects use the clock. Automatic projects use the visible cutoff.
+export function overdueTaskIds(tasks: Task[], meta: Record<string, TaskMeta>, reference: string | null,
+  mode: ProgressMode, settings?: ProjectSettings | null): Set<string> {
+  const cutoff = scheduleMinute(reference)
+  const result = new Set<string>()
+  if (cutoff == null) return result
+  const parents = new Set(tasks.filter(t => !t.is_deleted).map(t => t.parent_id))
+  for (const t of activeScheduleTasks(tasks)) {
+    if (parents.has(t.id)) continue
+    const end = scheduleMinute(t.end_date)
+    if (end == null || end >= cutoff) continue
+    if (workspaceProgress(t, meta, reference, mode, settings) < 100 ||
+        !finishedStage(boardStage(t, meta, reference, mode, settings))) result.add(t.id)
+  }
+  return result
 }

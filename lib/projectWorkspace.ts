@@ -114,7 +114,7 @@ export function workspaceProgress(task: Task, meta: Record<string, TaskMeta>, st
 
 export function boardStage(task: Task, meta: Record<string, TaskMeta>, statusDate: string | null, mode: ProgressMode = 'auto', settings?: ProjectSettings | null): BoardStage {
   const entry = meta[task.id]
-  if (entry?.frozenPercent != null && entry.stage) return entry.stage
+  if (entry?.frozenPercent != null) return entry.stage ?? reportedStage(entry.frozenPercent)
   if (mode === 'auto' && entry?.waitingFor?.length) return 'open'
   const stage = storedStage(entry, mode) ?? (task.initialStage && Object.hasOwn(BOARD_STAGES, task.initialStage) ? task.initialStage : undefined)
   if (mode === 'manual') return reportedStage(task.percent_done, stage)

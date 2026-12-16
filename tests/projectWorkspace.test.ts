@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acceptsStage, reportedPercent, reportedStage, withStage, storedStage, workspaceProgress, boardStage, calendarTasks, dayNumber, taskDays, workingDays, combinedWorkload, workload, validateResources, validateTaskMeta, isProjectHealth, leafTasks } from '../lib/projectWorkspace'
-import { emptyFilters, matchesWorkspaceFilters, clampTimelineZoom, taskDragStep, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
+import { emptyFilters, overdueTaskIds, workspaceFilterCount, matchesWorkspaceFilters, clampTimelineZoom, taskDragStep, timelineScale, normalizeWorkspaceFilters } from '../lib/workspaceFilters'
 import { validatePortfolio } from '../lib/portfolio'
 import { computeTaskProgress } from '../lib/projectProgress'
 import type { Task } from '../types'
@@ -214,4 +214,30 @@ test('automatic board updates preserve the last explicit manual stage or fall ba
   assert.equal(storedStage(archived,'auto'),'in_progress')
   assert.deepEqual(withStage(archived,'open','manual'),{stage:'open'})
   assert.throws(()=>validateTaskMeta({stage:'open',manualStage:'done'}))
+})
+test('overdue highlights unfinished active leaves, never parents, inactive branches, missing dates or tasks due today', () => {
+  const tasks = [
+    task('parent'), task('open', { parent_id:'parent' }), task('started', { percent_done:76 }),
+    task('done', { percent_done:100 }), task('future', { end_date:'2026-12-01' }),
+    task('today', { end_date:'2026-11-05' }), task('absent', { end_date:null }),
+    task('inactive', { inactive:true }), task('paused', { parent_id:'inactive' }),
+    task('deleted', { is_deleted:true }), task('milestone', { duration:0, is_milestone:true }),
+  ]
+  const ids = overdueTaskIds(tasks, {}, '2026-11-05', 'manual')
+  assert.deepEqual(ids, new Set(['open','started','milestone']))
+  assert.deepEqual(overdueTaskIds(tasks, {}, '2026-11-05', 'auto'), new Set())
+  assert.deepEqual(overdueTaskIds(tasks, {}, null, 'auto'), new Set())
+  const saved = { ...emptyFilters(), overdueOnly:true }
+  assert.deepEqual(normalizeWorkspaceFilters(saved),saved)
+  assert.equal(normalizeWorkspaceFilters({ ...saved, overdueOnly:1 }),null)
+  assert.equal(workspaceFilterCount(saved),1)
+  assert.deepEqual(tasks.filter(t => matchesWorkspaceFilters(t,saved,{},null,'manual',undefined,null,ids)).map(t=>t.id), [...ids])
+  assert.equal(matchesWorkspaceFilters(tasks[1],{ ...saved,criticalOnly:true },{},null,'manual',new Set(),null,ids),false)
+})
+test('overdue by minute respects status reviews and tasks waiting for predecessors', () => {
+  const tasks = ['blocked','progress','stale','done','start'].map(id=>task(id,{end_date:'2026-11-05T08:30:00'}))
+  const meta = { blocked:{waitingFor:['start']}, progress:{frozenPercent:62}, done:{frozenPercent:100} }
+  assert.deepEqual(overdueTaskIds(tasks,meta,'2026-11-05T08:30','auto'),new Set())
+  assert.deepEqual(overdueTaskIds(tasks,meta,'2026-11-05T08:31','auto'),new Set(['blocked','progress']))
+  assert.deepEqual(overdueTaskIds(tasks,meta,'2026-11-05T08:31','manual'),new Set(['blocked','progress','stale','start']))
 })
