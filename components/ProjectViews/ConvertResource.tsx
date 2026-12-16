@@ -64,7 +64,7 @@ export default function ConvertResource({project,source,revision,count,onClose,o
             <option value="">请选择团队成员</option>
             <optgroup label="已在项目中">{directory.members.map(m=><option key={m.id} value={m.id}>{m.username}</option>)}</optgroup>
             {candidates.length>0&&<optgroup label="工作区成员（将加入项目）">
-              {candidates.map(m=><option key={m.id} value={m.id}>{m.username}{m.viewer?'（只读）':''}</option>)}
+              {candidates.map(m=><option key={m.id} value={m.id}>{m.username}{m.workspaceOwner?'（工作区所有者）':m.viewer?'（只读）':''}</option>)}
             </optgroup>}
           </select>
         </label>:<label>受邀人邮箱<input type="email" required value={email} placeholder="请输入对方的邮箱地址" autoComplete="off" onChange={e=>setEmail(e.target.value)}/></label>}

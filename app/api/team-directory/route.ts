@@ -5,7 +5,7 @@ import {issueInvite,emailAddress} from '@/lib/server/teamInvites'
 import {RESOURCE_KINDS} from '@/lib/teamWorkspace'
 import {conversionSource,convertResource} from '@/lib/server/convertResource'
 import {validateAvailability} from '@/lib/workloadCalendar'
-import {projectAccessSql} from '@/lib/projectAccessPolicy'
+import {canViewAllProjects,projectAccessSql} from '@/lib/projectAccessPolicy'
 import {grantFor} from '@/lib/projectRights'
 import {managesWorkspace,managesProjectPeople,projectMembers} from '@/lib/server/projectMembers'
 
@@ -20,10 +20,10 @@ export function GET(req:NextRequest) {
     if(params.has('candidates')) {
       if(!project) throw new InputError('请选择项目')
       if(!manage) throw new InputError('需要项目人员管理权限',403)
-      const candidates=await db.query(`SELECT u.id,u.username,tm.role='viewer' AS viewer FROM team_members tm JOIN users u ON u.id=tm.user_id
+      const candidates=await db.query(`SELECT u.id,u.username,tm.role='viewer' AS viewer,tm.role='owner' AS owner FROM team_members tm JOIN users u ON u.id=tm.user_id
         WHERE tm.team_id=$1 AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=$2 AND pm.user_id=u.id)
         ORDER BY u.username,u.id`,[team,project])
-      return {members:candidates.rows.map(({id,username,viewer})=>({id,username,...(viewer&&{viewer:true})}))}
+      return {members:candidates.rows.map(({id,username,viewer,owner})=>({id,username,...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
     }
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
     const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId) : (await db.query(`SELECT u.id,u.username,u.email,m.role,
@@ -103,12 +103,16 @@ export function POST(req:NextRequest) {
     if(data.action==='grant'){
       if(!project||!Array.isArray(data.members)||!data.members.length||data.members.length>500) throw new InputError('请选择项目和成员')
       const ids=[...new Set<string>(data.members.map(id))]
-      if(ids.some(protectedMember)) throw new InputError('不能变更自己或项目所有者的权限',403)
+      // Owners see all projects, but still need to join the roster explicitly
+      // before anyone can assign tasks to them.
+      if(ids.some(member=>protectedMember(member) && !(member===user.userId && canViewAllProjects(user)))) {
+        throw new InputError('不能变更自己或项目所有者的权限',403)
+      }
       if (data.projectManager !== undefined && typeof data.projectManager !== 'boolean') throw new InputError('项目经理设置无效')
       if (data.projectManager && access !== 'edit') throw new InputError('项目经理需要项目编辑权限')
       const result=await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode,project_right)
         SELECT $2,m.user_id,$4,$5 FROM team_members m JOIN users u ON u.id=m.user_id WHERE m.team_id=$1 AND m.user_id=ANY($3::uuid[])
-          AND u.role<>'administrator' AND (m.role<>'viewer' OR ($4='view' AND $5::text IS NULL))
+          AND (u.role<>'administrator' OR m.role='owner') AND (m.role<>'viewer' OR ($4='view' AND $5::text IS NULL))
         ON CONFLICT(project_id,user_id) DO UPDATE SET access_mode=excluded.access_mode,project_right=excluded.project_right`,[team,project,ids,grant.mode,grant.right])
       if(result.rowCount!==ids.length) throw new InputError('请选择本团队的成员')
       if (data.projectManager) {

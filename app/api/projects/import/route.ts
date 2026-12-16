@@ -6,7 +6,7 @@ import { body, InputError, label, projectScope, teamApi } from '@/lib/server/tea
 import { applyImportedDetails, importDirectory } from '@/lib/server/importWorkspace'
 import { CustomFieldError, normalizeCustomFields, normalizeCustomValues } from '@/lib/taskCustomFields'
 import { invalidScheduleField } from '@/lib/projectPrecision'
-import { isUuid } from '@/lib/projectAccessPolicy'
+import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { MAX_IMPORT_LINKS, MAX_IMPORT_TASKS, validPlanDate, validateImportData, type ImportTask, type ImportDep, type ImportProjectLine } from '@/lib/importPlan'
 
 export function GET(req: NextRequest) {
@@ -108,7 +108,9 @@ export function POST(req: NextRequest) {
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING RETURNING *`,[user.userId,user.teamId,name,dates[0]?.slice(0,10) ?? null,
       dates.at(-1)?.slice(0,10) ?? null,input.statusDate,input.time_granularity,mode,projectId])
     if (!project) {
-      const existing=await db.query('SELECT * FROM projects WHERE id=$1 AND user_id=$2 AND team_id=$3 AND archived_at IS NULL',[projectId,user.userId,user.teamId])
+      const access=projectAccessSql(user,3,'manage')
+      const existing=await db.query(`SELECT p.* FROM projects p WHERE p.id=$1 AND p.user_id=$2 AND (${access.sql})`,
+        [projectId,user.userId,...access.values])
       if (!existing.rowCount) throw new InputError('导入请求冲突，请重新打开向导',409)
       return existing.rows[0]
     }

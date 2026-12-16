@@ -60,8 +60,10 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
       {action==='grant'&&<form className="member-form" onSubmit={e=>{e.preventDefault();void save({action,members:selected,...grantOptions(access)})}}>
         <h3>从工作区选择项目成员</h3>
         <div className="member-choices">{candidates?.map(m=><label key={m.id}>
-          <input type="checkbox" disabled={m.viewer&&access!=='view'} checked={selected.includes(m.id)} onChange={e=>setSelected(e.target.checked?[...selected,m.id]:selected.filter(v=>v!==m.id))}/>{m.username}{m.viewer?'（仅允许只读）':''}
+          <input type="checkbox" disabled={m.viewer&&access!=='view'} checked={selected.includes(m.id)} onChange={e=>setSelected(e.target.checked?[...selected,m.id]:selected.filter(v=>v!==m.id))}/>{m.username}{m.workspaceOwner?'（工作区所有者，加入后可分配任务）':m.viewer?'（仅允许只读）':''}
         </label>)}{!candidates&&<p>正在读取可添加成员…</p>}{candidates?.length===0&&<p>当前工作区的成员均已加入此项目</p>}</div>
+        {candidates?.some(m=>m.workspaceOwner&&selected.includes(m.id))&&
+          <p className="directory-note">工作区所有者始终可查看和编辑本工作区的全部项目。下方权限仅对其他成员生效。</p>}
         <div>项目权限<AccessSelect managerOption describe value={access} onChange={v=>{setAccess(v);if(v!=='view')setSelected(prev=>prev.filter(id=>!candidates?.find(m=>m.id===id)?.viewer))}}/></div>
         <button type="submit" disabled={busy||!selected.length}>加入项目</button>
       </form>}
