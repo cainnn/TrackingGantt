@@ -231,3 +231,19 @@
 @container project-menu (max-width: 430px) {
   .toolbar-status-version { display:none; }
 }
+.chart-baseline-control { position:relative; }
+.gantt-tool-row > .chart-baseline-control > button { width:27px; padding:0; }
+.gantt-tool-row .chart-baseline-control > button[data-active] { color:#155fb7; background:#e6f1ff; }
+.chart-baseline-control > [role=dialog] {
+  position:absolute; left:0; top:calc(100% + 5px); width:328px; max-height:60vh; overflow:auto;
+  z-index:75; outline:none; border:1px solid #e1e5e9; border-radius:6px; box-shadow:0 6px 22px #182d4826;
+  color:#25282a; background:#fff; font-size:13px; overscroll-behavior:contain;
+}
+.chart-baseline-control header { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; font-weight:600; border-bottom:1px solid #e6e7eb; }
+.chart-baseline-control header button { width:24px; height:24px; display:grid; place-items:center; }
+.chart-baseline-visibility { display:flex; gap:9px; align-items:flex-start; padding:13px 15px; cursor:pointer; line-height:18px; }
+.chart-baseline-visibility input { flex:none; width:15px; height:15px; margin-top:1px; }
+.chart-baseline-visibility small { display:block; color:#586575; word-break:break-word; font-size:12px; margin-top:3px; }
+@container gantt-tools (max-width:1050px) {
+  .gantt-tool-row > button[title="排程检查"] { display:none; }
+}

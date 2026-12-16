@@ -104,6 +104,3 @@
 [data-task-bar][data-overdue] :is([data-bar-background],polygon[data-link-body]) { stroke:#c51e34; stroke-width:2; fill:#ffced3; }
 [data-task-bar][data-overdue] [data-bar-progress] { fill:#c51e34; }
 [data-task-bar][data-overdue] [data-chart-label=outside] { fill:#b01827; }
-@container gantt-tools (max-width:960px) {
-  .gantt-tool-row > button[title="排程检查"] { display:none; }
-}

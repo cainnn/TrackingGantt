@@ -4277,7 +4277,7 @@ export default function GanttChart({
             const endDeltaLabel = formatCompareDelta(endDeltaMins, isMinute)
             const durationDeltaLabel = formatCompareDelta(durationDeltaMins, isMinute)
             const dateLabel = (date: string | null) => toDateTimeStr(date)?.slice(0, isMinute ? 16 : 10).replace('T', ' ') ?? '—'
-            const tooltip = `${comparison ? `对比版本：${comparison.versionName}` : `固定基线：${currentProject?.plan_baseline?.sourceVersionName}`}\n${t.name}\n基线开始：${dateLabel(ct.start_date)}；当前开始：${dateLabel(t.start_date)}\n基线完成：${dateLabel(ct.end_date)}；当前完成：${dateLabel(t.end_date)}\n基线工期：${formatBaselineDuration(ct.duration, isMinute)}；当前工期：${formatBaselineDuration(t.duration, isMinute)}\n开始偏差：${formatBaselineDuration(variance.start, isMinute, true)}；完成偏差：${formatBaselineDuration(variance.finish, isMinute, true)}；工期偏差：${formatBaselineDuration(variance.duration, isMinute, true)}`
+            const tooltip = `${comparison ? `对比版本：${comparison.versionName}` : `固定基线：${statusBaseline?.sourceVersionName}`}\n${t.name}\n基线开始：${dateLabel(ct.start_date)}；当前开始：${dateLabel(t.start_date)}\n基线完成：${dateLabel(ct.end_date)}；当前完成：${dateLabel(t.end_date)}\n基线工期：${formatBaselineDuration(ct.duration, isMinute)}；当前工期：${formatBaselineDuration(t.duration, isMinute)}\n开始偏差：${formatBaselineDuration(variance.start, isMinute, true)}；完成偏差：${formatBaselineDuration(variance.finish, isMinute, true)}；工期偏差：${formatBaselineDuration(variance.duration, isMinute, true)}`
 
             if (ct.is_milestone) {
               const r = 5, mx = cx, my = cy + ch / 2

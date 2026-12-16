@@ -221,6 +221,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   useEffect(() => { setTraceMode('direct'); setTraceTarget(''); setTraceOnly(false) }, [viewSnapshot?.versionId])
   const [showAI,            setShowAI]            = useState(false)
   const [showCriticalPath,  setShowCriticalPath]  = useState(false)
+  const [showBaseline, setShowBaseline] = useState(false)
   const [highlightOverdue, setHighlightOverdue] = useState(false)
   const allowOverdue = useBenefit('overdue')
   const dueReference = ordinary ? (isMinute ? clock : today) : progressStatusDate
@@ -230,7 +231,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (filters.overdueOnly && !allowOverdue) setFilters(current => ({ ...current, overdueOnly: false }))
   }, [filters.overdueOnly, allowOverdue])
-  useEffect(() => { setHighlightOverdue(false) }, [projectId])
+  useEffect(() => { setHighlightOverdue(false); setShowBaseline(false) }, [projectId])
   const overdueButton = {
     active: allowOverdue && highlightOverdue, count: overdue?.size ?? 0, enabled: allowOverdue,
     reference: `${ordinary ? '当前时间' : viewSnapshot ? '历史版本' : '状态日期'} ${dueReference?.slice(0,16).replace('T',' ') ?? '未设置'}`,
@@ -678,6 +679,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           setTimelineRequest(prev => ({ kind: 'tasks', taskIds: [...path.taskIds], id: (prev?.id ?? 0) + 1 }))
         }}
         showCriticalPath={showCriticalPath}
+        showBaseline={showBaseline} onShowBaseline={setShowBaseline}
         overdue={overdueButton}
         criticalAnalysis={analysis}
         onToggleCriticalPath={() => { setWorkspaceView('gantt'); setShowCriticalPath(v => !v) }}
@@ -722,7 +724,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             appearance={appearance}
             today={today}
             readOnly={isViewOnly}
-            showComparison={false}
+            showComparison={showBaseline}
             onStatusDatePreviewChange={setPreviewStatusDate}
             discardSignal={discardSignal}
           /> : <div role="status" className="flex h-64 items-center justify-center text-sm text-gray-500">正在加载项目布局…</div>}

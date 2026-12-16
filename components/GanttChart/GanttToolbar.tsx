@@ -28,6 +28,7 @@ import TaskDateFilterControls from './TaskDateFilterControls'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
 import ToolbarActionMenu from './ToolbarActionMenu'
 import ToolbarMoreTools from './ToolbarMoreTools'
+import ChartBaselineButton from './ChartBaselineButton'
 import CriticalPathButton from './CriticalPathButton'
 import type { ScheduleAnalysis } from '@/lib/scheduleAnalysis'
 import './ganttToolbar.css'
@@ -182,6 +183,8 @@ interface GanttToolbarProps {
   onDateFilterChange: (value: TaskDateFilter | null) => void
   onToggleAI?: () => void
   onAutoAI?: (msg: string) => void
+  showBaseline?: boolean
+  onShowBaseline?: (enabled: boolean) => void
   overdue?: { enabled: boolean; active: boolean; reference: string; count: number; toggle: () => void }
   showCriticalPath?: boolean
   criticalAnalysis?: ScheduleAnalysis | null
@@ -216,7 +219,7 @@ export default function GanttToolbar({
   dateFilter, today, onDateFilterChange,
   onToggleAI,
   onAutoAI,
-  overdue, showCriticalPath,
+  showBaseline, onShowBaseline, overdue, showCriticalPath,
   criticalAnalysis,
   onToggleCriticalPath,
   indicators,
@@ -228,7 +231,7 @@ export default function GanttToolbar({
   const scheduleOptions = useScheduleOptions()
   const dispatch = useAppDispatch()
   const reduxStore = useStore<RootState>()
-  const { selectedIds, clipboard, clipboardDeps, tasks, dependencies, dirtyIds, viewSnapshot, diffFilter } = useAppSelector(s => s.tasks)
+  const { selectedIds, clipboard, clipboardDeps, tasks, dependencies, dirtyIds, viewSnapshot, diffFilter, comparison } = useAppSelector(s => s.tasks)
   const currentProject = useAppSelector(s => s.project.currentProject)
   const history = useAppSelector(s => s.draft)
   const draftChanged = useAppSelector(hasDraftChanges)
@@ -1283,6 +1286,21 @@ export default function GanttToolbar({
     </button>
   )
 
+  const fixed = viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline
+  const comparing = !!(comparison || fixed) && (!!showBaseline || !!diffFilter)
+  const baselineContent = (close: () => void) => <>
+    {onShowBaseline && <label className="chart-baseline-visibility" data-keep-open>
+      <input type="checkbox" checked={comparing} disabled={!(comparison || fixed) || !!diffFilter}
+        onChange={e => onShowBaseline(e.target.checked)} />
+      <span>在图上显示基线<small>{diffFilter ? '正在查看版本差异，退出对比后可切换' :
+        comparison ? `对比版本 · ${comparison.versionName}` : fixed ? fixed.sourceVersionName :
+        viewSnapshot ? '该历史版本未设基线' : '先设定基线，即可对照任务条'}</small></span>
+    </label>}
+    {!viewSnapshot && <PlanBaselinePanel projectId={projectId} versions={versions} readOnly={readOnly} onApplied={() => {
+      onShowBaseline?.(true)
+      close()
+    }} />}
+  </>
   const criticalPathButton = onToggleCriticalPath && <CriticalPathButton
     active={!!showCriticalPath} analysis={criticalAnalysis} onToggle={onToggleCriticalPath} />
   const overdueButton = overdue && <button type="button" aria-label="逾期任务" className="gantt-overdue-toggle w-8"
@@ -1326,6 +1344,7 @@ export default function GanttToolbar({
       {overdueButton}
       {!compact && <>
         {criticalPathButton}
+        {!shared && !restrictedTasks && onShowBaseline && <ChartBaselineButton active={comparing} content={baselineContent}/>}
         <Ic title="排程检查" onClick={() => setScheduleIssuesOpen(true)}>
           <svg aria-hidden="true" viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 4V2H3v13h4M5.5 5h3M5.5 8H7m6.5 5.5 3 3m-2-6A3.5 3.5 0 1 1 7.5 10.5a3.5 3.5 0 0 1 7 0"/>
@@ -1468,11 +1487,11 @@ export default function GanttToolbar({
             <button type="button" onClick={() => setScheduleIssuesOpen(true)}>排程检查</button>
             {statusAllowed && <button type="button" data-action="status-versions-menu" disabled={history.saving}
               onClick={openStatus}>状态日期版本</button>}
-            <button type="button" data-keep-open disabled={!!viewSnapshot} aria-expanded={baselinePanelOpen}
-              onClick={() => setBaselinePanelOpen(v => !v)} title="设定或更换项目的固定基线">基线设置</button>
-            {baselinePanelOpen && !viewSnapshot && <div data-keep-open>
-              <PlanBaselinePanel projectId={projectId} versions={versions} readOnly={readOnly} onApplied={() => setBaselinePanelOpen(false)} />
-            </div>}
+            {!shared && !restrictedTasks && <>
+              <button type="button" data-keep-open aria-expanded={baselinePanelOpen}
+                onClick={() => setBaselinePanelOpen(v => !v)} title="设定或更换项目的固定基线">基线设置</button>
+              {baselinePanelOpen && <div data-keep-open>{baselineContent(() => setBaselinePanelOpen(false))}</div>}
+            </>}
             <details className="workspace-analysis-menu">
               <summary>排程与分析 <span aria-hidden="true">⌄</span></summary>
               <div className="workspace-analysis-options">
