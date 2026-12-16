@@ -78,8 +78,14 @@ async function openEditor(id, kind) {
 async function submit(id, name, enter = true) {
   await page.type(input, ' ' + name + ' ')
   assert.equal(await page.$eval(input, e => e.value.trim()), name)
-  if (enter) await page.keyboard.press('Enter')
-  else await page.click(add(id) + ' [type=submit]')
+  if (enter) {
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(sel => {
+      const field = document.querySelector(sel)
+      return field && field === document.activeElement && field.value === ''
+    }, {}, add(id) + ' input')
+    await page.keyboard.press('Escape')
+  } else await page.click(add(id) + ' [type=submit]')
   await gone(input)
   await page.waitForFunction((sel, name) => {
     const task = document.querySelector(sel)?.previousElementSibling

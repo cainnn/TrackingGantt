@@ -2293,16 +2293,16 @@ export default function GanttChart({
     leftRef.current?.focus({ preventScroll: true })
   }, [rowIdx])
 
-  function createGroupChild(name: string) {
-    if (!groupEditor || draftBusy || rowDrag || !editorVisible || !name.trim()) return
+  function createGroupChild(name: string, again: boolean): boolean {
+    if (!groupEditor || draftBusy || rowDrag || !editorVisible || !name.trim()) return false
     const { parentId, milestone } = groupEditor
     const parent = parentId === null ? undefined : taskById.get(parentId)
-    if (parentId !== null && (!parent || parent.is_deleted || parent.is_milestone)) return
+    if (parentId !== null && (!parent || parent.is_deleted || parent.is_milestone)) return false
     dispatch(labelDraftStep(milestone ? '添加里程碑' : '添加任务'))
     const child = addTask(name.trim(), parentId, nextChildOrder(tasks, parentId), {
       start_date: parent?.start_date ?? defaultStart, is_milestone: milestone,
     })
-    if (!child) return
+    if (!child) return false
     // A group containing only milestones can grow when its first task is added.
     const ancestors = new Set<string>()
     let current: Task | undefined = parent
@@ -2315,13 +2315,15 @@ export default function GanttChart({
       dispatch(updateTasks(summaries))
       dispatch(markDirty(summaries.map(task => task.id)))
     }
-    createdChild.current = child.id
+    const keepEditing = again && appearance.advanced && !(sortCol && sortDir)
+    if (!keepEditing) createdChild.current = child.id
     selectionAnchor.current = child.id
     dispatch(setSelectedIds([child.id]))
     setSelectedDep(null)
     setSelectedCell({ taskId: child.id, col: 'name' })
     setCellRangeEnd(null)
-    setGroupEditor(null)
+    if (!keepEditing) setGroupEditor(null)
+    return keepEditing
   }
 
   // ── Context menu: action handlers ────────────────────────────────────────

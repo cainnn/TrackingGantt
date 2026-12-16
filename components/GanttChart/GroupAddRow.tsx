@@ -15,12 +15,13 @@ interface Props {
   disabled: boolean
   editor: GroupEditor | null
   onEdit: (editor: GroupEditor | null) => void
-  onCreate: (name: string) => void
+  onCreate: (name: string, again: boolean) => boolean
 }
 
 export default function GroupAddRow({ parent, level, top, height, adjacent, sequence, disabled, editor, onEdit, onCreate }: Props) {
   const [name, setName] = useState('')
   const row = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
   const kind = editor?.milestone ? '里程碑' : '任务'
   // Nested groups can end together and even share a name.
   const owner = parent && adjacent && sequence ? `${sequence} ${parent.name}` : parent?.name ?? '当前项目'
@@ -41,14 +42,23 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
       e.stopPropagation()
       if (e.nativeEvent.isComposing || e.keyCode === 229) return
       if (editor && e.key === 'Escape') { e.preventDefault(); cancel() }
+      if (editor && e.key === 'Enter' && e.target === input.current) {
+        e.preventDefault()
+        if (disabled || e.repeat) return
+        if (name === '') { cancel(); return }
+        if (name.trim() && onCreate(name.trim(), true)) {
+          setName('')
+          requestAnimationFrame(() => input.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+        }
+      }
     }}>
     {editor ? <form className="group-add-form" onSubmit={e => {
       e.preventDefault()
-      if (!disabled && name.trim()) onCreate(name.trim())
+      if (!disabled && name.trim()) onCreate(name.trim(), false)
     }}>
-      <input autoFocus autoComplete="off" maxLength={255} value={name} onChange={e => setName(e.target.value)}
+      <input ref={input} autoFocus autoComplete="off" maxLength={255} value={name} onChange={e => setName(e.target.value)}
         placeholder={kind + '名称'} aria-label={`在「${owner}」中添加的${kind}名称`}
-        title={`添加到「${owner}」，回车确认，Esc 取消`} />
+        title={`添加到「${owner}」，回车连续添加，留空回车或按 Esc 结束`} />
       <button type="submit" title={`确认添加${kind}`} aria-label={`确认添加${kind}`} disabled={disabled || !name.trim()}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m2.5 8 3.5 3.5 7.5-8" /></svg>
       </button>
