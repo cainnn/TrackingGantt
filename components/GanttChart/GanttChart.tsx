@@ -2833,8 +2833,7 @@ export default function GanttChart({
     cellRangeClickHandled.current = false
     const element = (e.target as HTMLElement).closest<HTMLElement>('[data-task-cell]')
     const col = element?.dataset.col as OptionalCol | 'name' | undefined
-    // Dismissing the range banner here moves the rows between mousedown and
-    // mouseup. Keep the name under the pointer until its click is delivered.
+    // Let the name cell handle row selection and renaming.
     if (col === 'name') return
     if (!element?.dataset.taskCell || !col || !['duration', 'start', 'end', 'cdate', 'ddate'].includes(col) || e.ctrlKey || e.metaKey) {
       setCellRangeEnd(null); return
@@ -3187,11 +3186,11 @@ export default function GanttChart({
         </div>, document.body)}
       {gridError && <div role="alert" className="flex-none bg-red-50 text-red-700 text-xs px-3 py-2">{gridError}<button className="ml-2" onClick={() => setGridError('')}>关闭</button></div>}
       {gridNotice && <div role="status" className="flex-none bg-blue-50 text-blue-700 text-xs px-3 py-2">{gridNotice}<button className="ml-2" onClick={() => setGridNotice('')}>关闭</button></div>}
-      {selectedRect && (selectedRect.bottom > selectedRect.top || selectedRect.right > selectedRect.left) &&
-        <div role="status" className="flex-none bg-blue-50 px-3 py-1 text-xs text-blue-700">已选 {selectedRect.bottom - selectedRect.top + 1} 行 × {selectedRect.right - selectedRect.left + 1} 列，可粘贴或向下填充。</div>}
       {/* On short landscape screens the date header can scroll out of the
           way, leaving at least one row accessible even with workload open. */}
       <div className="gantt-zoom-frame" style={{ minHeight: (HDR_H + MARKER_H + ROW_H) * scale }}>
+      {selectedRect && (selectedRect.bottom > selectedRect.top || selectedRect.right > selectedRect.left) &&
+        <div role="status" className="grid-selection-count">已选 {selectedRect.bottom - selectedRect.top + 1} 行 × {selectedRect.right - selectedRect.left + 1} 列<span>，可粘贴或向下填充。</span></div>}
       <div className="gantt-zoom-content" style={{
         width: `${100 / scale}%`, height: `${100 / scale}%`,
         transform: scale === 1 ? undefined : `scale(${scale})`,

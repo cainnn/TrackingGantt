@@ -57,6 +57,10 @@
   background:#e9f2ff; color:var(--workspace-accent);
 }
 .gantt-tool-row .workspace-filter b { font-size:11px; }
+.gantt-tool-row .workspace-filter button { position:relative }
+@container gantt-tools (max-width: 600px) {
+  .gantt-tool-row > .workspace-filter b { position:absolute; top:0; right:0; }
+}
 .gantt-tool-row [aria-label="任务层级"] { gap:4px; }
 .gantt-tool-row > .gantt-critical-toggle { position:relative; }
 .gantt-tool-row > .gantt-critical-toggle[aria-pressed=true],
@@ -119,26 +123,28 @@
 .gantt-tool-row .timeline-scale { flex:none; font-size:12px; width:2em; color:#5c656c; }
 .gantt-tool-row > div > [role=menu] { max-height:calc(100dvh - 150px); overflow-y:auto; }
 
-@container gantt-tools (max-width: 1210px) {
+@container gantt-tools (max-width: 1320px) {
   .gantt-tool-row { padding-inline:7px; gap:0; }
   .timeline-slider { width:80px; }
   .toolbar-divider { margin-inline:3px; }
 }
 @container gantt-tools (max-width: 1120px) {
   .gantt-tool-row > [aria-label="任务层级"] button span { display:none; }
+}
+@container gantt-tools (max-width: 1195px) {
   .gantt-tool-row > div > button[aria-label="级联排序"] .toolbar-menu-label { display:none; }
 }
-@container gantt-tools (max-width: 960px) {
+@container gantt-tools (max-width: 1020px) {
   .gantt-tool-row > .chart-field-button span,.gantt-tool-row > .chart-export-button span,.gantt-tool-row > .workspace-filter > button > span { display:none; }
   .gantt-tool-row > .workspace-filter b { position:absolute; top:0; right:0; }
   .timeline-slider { width:62px; --knob:10px; --mark:5px; }
 }
-@container gantt-tools (max-width: 830px) {
+@container gantt-tools (max-width: 875px) {
   .gantt-tool-row { padding-inline:4px; gap:0; }
   .gantt-tool-row > .toolbar-divider { margin-inline:1px; }
   .gantt-tool-row > button,.gantt-tool-row > div > button { padding-inline:4px; }
 }
-@container gantt-tools (min-width: 570px) {
+@container gantt-tools (min-width: 600px) {
   .gantt-tool-row[data-compact] .chart-more-tools span,.gantt-tool-row[data-compact] > .workspace-filter > button > span { display:inline; }
   .gantt-tool-row[data-compact] .workspace-filter b { position:static; }
   .gantt-tool-row[data-compact] .timeline-slider { width:min(15cqi,88px); }

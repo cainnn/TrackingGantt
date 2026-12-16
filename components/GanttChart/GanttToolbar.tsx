@@ -284,7 +284,7 @@ export default function GanttToolbar({
   useLayoutEffect(() => {
     const bar = toolbar.current
     if (!bar || secondaryView) return
-    const measure = () => setToolbarMode(bar.clientWidth < 450 ? 'phone' : bar.clientWidth < 710 ? 'compact' : 'wide')
+    const measure = () => setToolbarMode(bar.clientWidth < 450 ? 'phone' : bar.clientWidth < 752 ? 'compact' : 'wide')
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(bar)

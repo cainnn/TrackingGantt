@@ -90,3 +90,14 @@
   .gv-menu { border:1px solid CanvasText; }
   .gv-menu [aria-checked=true] { outline:1px solid Highlight; outline-offset:-3px; }
 }
+
+/* Ranges must not change the y-coordinate of the cells under a held pointer. */
+.grid-selection-count {
+  position:absolute; bottom:15px; right:16px; z-index:15; pointer-events:none;
+  background:#eaf4ff; color:#155da8; border:1px solid #c5ddf6; border-radius:4px;
+  padding:3px 9px; font-size:12px; line-height:18px;
+}
+@media (max-width:850px), (max-height:535px) {
+  .grid-selection-count span { display:none }
+  .grid-selection-count { top:1px; bottom:auto; font-size:11px; line-height:15px; padding-block:1px }
+}

@@ -35,7 +35,9 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
   const [filter, setFilter] = useState<keyof typeof filters>('all')
   const [offset, setOffset] = useState(0)
   const [reload, setReload] = useState(0)
-  const [hits, setHits] = useState<Hit[] | null>(null)
+  const key = JSON.stringify([notices, filter, query, offset, reload])
+  const [reply, setReply] = useState<{key:string; rows:Hit[]} | null>(null)
+  const hits = reply?.key === key ? reply.rows : null
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -56,20 +58,20 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
     const { signal } = controller
     const params = new URLSearchParams({ mode: notices ? 'notices' : filter, q: query.trim(), offset: String(offset) })
     setError('')
-    setHits(null)
+    setReply(null)
     const timer = setTimeout(async () => {
       try {
         const rows = await teamRequest<Hit[]>('/api/workspace/finder?' + params, { signal })
         if (signal.aborted) return
         if (!rows.length && offset > 0) { setOffset(offset - pageSize); return }
-        setHits(rows)
+        setReply({key, rows})
         results.current?.scrollTo(0, 0)
       } catch (e) {
         if (!signal.aborted) setError(e instanceof Error ? e.message : '无法读取结果')
       }
     }, query ? 180 : 0)
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [notices, filter, query, offset, reload])
+  }, [notices, filter, query, offset, key])
 
   const read = async (item: Hit) => {
     setBusy(true)
@@ -113,8 +115,9 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
       const index = links.indexOf(e.target as HTMLAnchorElement)
       if (index < 0 && e.target !== search.current) return
       e.preventDefault()
-      if (e.key === 'ArrowUp' && index === 0 && search.current) search.current.focus()
-      else links[(index + (e.key === 'ArrowDown' ? 1 : index < 0 ? 0 : -1) + links.length) % links.length].focus()
+      if (e.key === 'ArrowDown') links[(index + 1) % links.length].focus()
+      else if (index === 0 && search.current) search.current.focus()
+      else links[index > 0 ? index - 1 : links.length - 1].focus()
     }}>
     <div className="finder-content">
       <header>
