@@ -1256,17 +1256,22 @@ export default function GanttToolbar({
   // ── Keyboard shortcuts ────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || readOnly) return
+      const save = !e.altKey && !e.shiftKey && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'
+      if (save) e.preventDefault()
       if ((document.activeElement as HTMLElement)?.closest('input, textarea, select, [contenteditable=true], [role=dialog]')) return
-      if (readOnly) return
+      if (save) {
+        if (!e.repeat && hasChanges && !history.saving && !document.querySelector('[role=dialog],[data-plan-busy=true],[aria-modal=true]')) requestSave()
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); dispatch(e.shiftKey ? redoDraft() : undoDraft()); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); dispatch(redoDraft()); return }
       if (!secondaryView && (e.ctrlKey || e.metaKey) && e.key === 'c' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handleCopy()
       if (!secondaryView && (e.ctrlKey || e.metaKey) && e.key === 'v' && !(document.activeElement as HTMLElement)?.closest('[data-gantt-grid]')) handlePaste()
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault() }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [dispatch, handleCopy, handlePaste, readOnly, secondaryView])
+  }, [dispatch, handleCopy, handlePaste, readOnly, secondaryView, hasChanges, history.saving, requestSave])
 
   const sep = <span className="toolbar-divider" aria-hidden="true" />
   const statusVersionButton = statusAllowed && (
@@ -1518,10 +1523,10 @@ export default function GanttToolbar({
           </>}
           {!readOnly && (
             <div className="toolbar-save-actions">
-              <button type="button" data-action="save-plan"
+              <button type="button" data-action="save-plan" aria-keyshortcuts="Control+S Meta+S"
                 aria-label={statusDateSaving ? '保存中' : '保存'}
                 disabled={statusDateSaving || history.saving || !hasChanges}
-                title={hasChanges ? '查看变更并保存版本' : '没有变更，无需保存'}
+                title={hasChanges ? '查看变更并保存版本 (Ctrl / ⌘ + S)' : '没有变更，无需保存'}
                 onClick={() => requestSave()}>
                 <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M3 8l3 3 7-7" strokeLinecap="round" strokeLinejoin="round"/>

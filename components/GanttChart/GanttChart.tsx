@@ -11,7 +11,7 @@ import { clampTimelineZoom, timelinePeriods, timelineScale } from '@/lib/timelin
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { DURATION_STEPS } from '@/lib/projectSettings'
-import { calendarDay, durationValue } from '@/lib/workCalendar'
+import { calendarDay, durationValue, parseWorkDuration } from '@/lib/workCalendar'
 import { moveToWork } from '@/lib/effort'
 import { planScheduleCollapse } from '@/lib/scheduleCollapse'
 import DependencyLagDialog from './DependencyLagDialog'
@@ -2448,15 +2448,19 @@ export default function GanttChart({
 
   const handleCtxIndent = useCallback((taskId: string) => {
     setCtxMenu(null)
-    const task = tasks.find(t => t.id === taskId)
-    if (!task) return
+    if (readOnly || viewSnapshot || draftBusy) return
+    const task = taskById.get(taskId)
+    if (!task || task.is_deleted) return
     const anchor = tasks
-      .filter(t => t.parent_id === task.parent_id && t.order_index < task.order_index)
+      .filter(t => !t.is_deleted && t.parent_id === task.parent_id && t.order_index < task.order_index)
       .sort((a, b) => b.order_index - a.order_index)[0]
-    if (!anchor) return
-
-    // anchor 变父级：取消 anchor 的所有依赖
+    if (!anchor) { setGridNotice('同级的第一项无法继续缩进。'); return }
+    if (anchor.is_milestone) { setGridNotice('前一项是里程碑，不能包含子任务。'); return }
     const depsToRemove = deps.filter(d => d.from_task_id === anchor.id || d.to_task_id === anchor.id)
+    if (depsToRemove.length && !confirm(`缩进后「${anchor.name}」将成为摘要任务，需移除它的 ${depsToRemove.length} 条依赖关系。继续缩进吗？`)) return
+    dispatch(labelDraftStep({ label: '缩进为子任务', directTaskIds: [taskId] }))
+    setExpanded(prev => ({ ...prev, [anchor.id]: true }))
+    setGridNotice('')
     for (const dep of depsToRemove) dispatch(removeDependency(dep.id))
     const existingChildren = tasks.filter(t => t.parent_id === anchor.id)
     const newOrder = existingChildren.length > 0 ? Math.max(...existingChildren.map(t => t.order_index)) + 1 : 0
@@ -2466,13 +2470,16 @@ export default function GanttChart({
     const remainDeps = deps.filter(d => !depsToRemove.some(x => x.id === d.id))
     const nextTasks = tasks.map(t => t.id === taskId ? movedTask : t)
     recascade(remainDeps, nextTasks)
-  }, [dispatch, tasks, deps, recascade])
+  }, [dispatch, tasks, taskById, deps, recascade, draftBusy, readOnly, viewSnapshot])
 
   const handleCtxOutdent = useCallback((taskId: string) => {
     setCtxMenu(null)
     const task = tasks.find(t => t.id === taskId)
-    if (!task || !task.parent_id) return
-    const parent = tasks.find(t => t.id === task.parent_id)!
+    if (readOnly || viewSnapshot || draftBusy || !task || task.is_deleted) return
+    const parent = task.parent_id ? taskById.get(task.parent_id) : null
+    if (!parent || parent.is_deleted) { setGridNotice('顶层任务无需再提升。'); return }
+    dispatch(labelDraftStep({ label: '提升一级', directTaskIds: [taskId] }))
+    setGridNotice('')
 
     // 升级时删除被升级任务与旧父任务之间的依赖关系
     const depsToRemove = deps.filter(d =>
@@ -2494,7 +2501,7 @@ export default function GanttChart({
       return u ?? t
     })
     recascade(remainDeps, nextTasks)
-  }, [dispatch, tasks, deps, recascade])
+  }, [dispatch, tasks, taskById, deps, recascade, draftBusy, readOnly, viewSnapshot])
 
   const handleCtxRemoveAllDeps = useCallback((taskId: string) => {
     setCtxMenu(null)
@@ -2913,7 +2920,39 @@ export default function GanttChart({
       requestAnimationFrame(() => leftRef.current?.focus({ preventScroll: true }))
       return
     }
-    if ((e.key === 'Enter' || e.key === 'F2') && !editing) { e.preventDefault(); e.stopPropagation(); beginCellEditing(selectedCell); return }
+    if (!editing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const task = taskById.get(selectedCell.taskId)
+      if (!task || !gridRowIds.includes(task.id)) return
+      if (e.shiftKey && e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation()
+        if (readOnly || viewSnapshot) setDetailTask(task)
+        else if (!draftBusy && !e.repeat) handleCtxEdit(task.id)
+        return
+      }
+      if (!e.shiftKey && (e.key === 'Enter' || e.key === 'F2' || e.key === ' ')) {
+        e.preventDefault(); e.stopPropagation()
+        if (!draftBusy && !viewSnapshot) beginCellEditing(selectedCell)
+        return
+      }
+      // Only a single focused name handles hierarchy commands. Other cells and
+      // existing ranges retain spreadsheet-style Shift + arrow selection.
+      if (e.shiftKey && selectedCell.col === 'name' && !cellRangeEnd && selectedIds.length <= 1) {
+        if (summarySet.has(task.id) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          e.preventDefault(); e.stopPropagation()
+          setExpanded(prev => ({ ...prev, [task.id]: e.key === 'ArrowDown' }))
+          return
+        }
+        if (!readOnly && !viewSnapshot && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault(); e.stopPropagation()
+          if (draftBusy || e.repeat) return
+          if (workspaceFiltered || chartFiltered || (sortCol && sortDir)) {
+            setGridNotice('调整层级前，请先清除筛选和列排序。')
+          } else if (e.key === 'ArrowRight') handleCtxIndent(task.id)
+          else handleCtxOutdent(task.id)
+          return
+        }
+      }
+    }
     const tab = e.key === 'Tab'
     const enter = e.key === 'Enter'
     const arrow = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
@@ -3500,7 +3539,20 @@ export default function GanttChart({
                                onChange={e => setCellEdit(p => p ? { ...p, value: e.target.value } : null)}
                                onBlur={() => commitCellEdit()}
                                onKeyDown={e => {
-                                 if (e.key === 'Enter') commitCellEdit()
+                                 if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                                 if (!e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                                   e.preventDefault()
+                                   const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1
+                                   const next = Number((Number(cellEdit.value) + (e.key === 'ArrowUp' ? step : -step)).toFixed(6))
+                                   if (next <= 0 || !Number.isFinite(next)) return
+                                   if (activeSettings ? parseWorkDuration(String(next), activeSettings, isMinute) == null : !Number.isInteger(next)) {
+                                     setGridNotice(isMinute ? '工期需折合为整小时。' : '工期需折合为完整工作日。')
+                                     return
+                                   }
+                                   setGridNotice('')
+                                   setCellEdit({ ...cellEdit, value: String(next) })
+                                 }
+                                 if (e.key === 'Enter') void commitCellEdit()
                                  if (e.key === 'Escape') setCellEdit(null)
                                }}
                                onClick={e => e.stopPropagation()} />
