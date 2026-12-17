@@ -128,7 +128,8 @@ async function run() {
   const before=await stats()
   browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
   const forbidden=await pageAs(manager.token)
-  await forbidden.waitForFunction(()=>location.search.includes('view=mine'))
+  await forbidden.waitForFunction(()=>location.pathname==='/dashboard'&&!location.search&&
+    document.querySelector('.dashboard-title h1')?.textContent==='所有项目')
   assert.equal(await forbidden.$('.mail-editor,[title="超级管理中心"]'),null)
   await forbidden.browserContext().close()
   console.log('Administrator-only controls, including workspace manager denial, verified.')

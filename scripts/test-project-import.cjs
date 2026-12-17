@@ -105,7 +105,7 @@ async function startBrowser() {
   await page.goto(base+'/login',{waitUntil:'networkidle2'})
   await page.waitForSelector('input[type=text]')
   await page.type('input[type=text]',login);await page.type('input[type=password]',password)
-  await button('登录');await page.waitForFunction(()=>document.querySelector('h1')?.textContent==='超级管理中心');await page.click('button.workspace-create')
+  await button('登录');await page.waitForFunction(()=>document.querySelector('h1')?.textContent==='所有项目');await page.click('button.workspace-create')
   await button('从文件导入')
   await page.waitForSelector(wizard)
 }

@@ -1,6 +1,7 @@
 // Integration regression against a running local app. Only uniquely named test data is removed.
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const path = require('node:path');
 const base = process.env.ACCESS_TEST_URL || 'http://127.0.0.1:3000';
 const password = `Access-${randomUUID()}`;
 const suffix = Date.now().toString(36);
@@ -9,6 +10,7 @@ const projects = [];
 let root;
 let checks = 0;
 let browser;
+let screenshots;
 
 async function api(token, path, method = 'GET', body, status = 200) {
   const response = await fetch(`${base}/api${path}`, {
@@ -49,8 +51,10 @@ async function denied(token, project, task) {
     `/versions/${project}/diff`, `/versions/${project}/weekly-diff`]) {
     await api(token, path, 'GET', undefined, 404);
   }
+  // Deletion requires a platform administrator. Ordinary writes conceal inaccessible projects.
+  await api(token, `/projects/${project}`, 'DELETE', {}, 403);
   for (const [path, method, body] of [
-    [`/projects/${project}`, 'PUT', { name: 'blocked' }], [`/projects/${project}`, 'DELETE', {}],
+    [`/projects/${project}`, 'PUT', { name: 'blocked' }],
     [`/tasks/${project}`, 'POST', { name: 'blocked' }], [`/tasks/${project}`, 'PUT', { id: task, name: 'blocked' }],
     [`/tasks/${project}`, 'DELETE', { id: task }], [`/dependencies/${project}`, 'POST', {}],
     [`/dependencies/${project}`, 'PUT', {}], [`/dependencies/${project}`, 'DELETE', {}],
@@ -60,11 +64,13 @@ async function denied(token, project, task) {
     [`/tasks/direct-fix/${project}`, 'POST', {}], [`/tasks/fix-project/${project}`, 'POST', {}],
     [`/tasks/reset-date/${project}`, 'POST', {}], [`/tasks/enable-auto-schedule/${project}`, 'POST', {}],
     ['/share-links', 'POST', { projectId: project }],
-  ]) await api(token, path, method, body, path===`/projects/${project}` ? 403 : 404);
+  ]) await api(token, path, method, body, 404);
 }
 
 async function runUi(member, project) {
   const puppeteer = require('puppeteer');
+  screenshots = require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'gantt-project-access-'));
+  console.log('Browser screenshots', screenshots);
   browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage();
   const errors = [];
@@ -74,7 +80,9 @@ async function runUi(member, project) {
   await page.type('input[type="text"]', process.env.ACCESS_TEST_ROOT || 'admin');
   await page.type('input[type="password"]', process.env.ACCESS_TEST_PASSWORD || 'admin123');
   await page.click('button[type="submit"]');
-  await page.waitForFunction(() => location.pathname === '/dashboard');
+  await page.waitForSelector('.directory-control [title="所有项目"][aria-current="page"]');
+  assert.equal(page.url(), new URL('/dashboard', base).href);
+  await page.click('[title="超级管理中心"]');
   await page.waitForFunction(() => location.search.includes('view=users'));
   await page.waitForSelector('#association-user-search');
   await page.type('#association-user-search', member.username);
@@ -90,8 +98,6 @@ async function runUi(member, project) {
     await new Promise(resolve => setTimeout(resolve, 600));
     await page.waitForFunction(selector => document.querySelector(selector)?.draggable === true, {}, source);
     const from = await page.$(source);
-    const to = await page.$(target);
-    const box = await to.boundingBox();
     const sourceBox = await from.boundingBox();
     console.log(`DRAG ${source} -> ${target}`);
     const sourcePoint = { x: sourceBox.x + 18, y: sourceBox.y + 18 };
@@ -102,7 +108,9 @@ async function runUi(member, project) {
         await page.mouse.move(sourcePoint.x, sourcePoint.y);
         await page.mouse.down();
         await page.mouse.move(sourcePoint.x + 40, sourcePoint.y + 8, { steps: 8 });
-        await new Promise(resolve => setTimeout(resolve, 100));
+        // Starting a drag clears the last result banner and moves the columns.
+        await page.waitForSelector('.access-panel [role=status]:empty');
+        const box = await (await page.waitForSelector(target, { visible: true })).boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + 32, { steps: 20 });
         await new Promise(resolve => setTimeout(resolve, 150));
         await page.mouse.move(box.x + box.width / 2 + 1, box.y + 32);
@@ -117,14 +125,14 @@ async function runUi(member, project) {
   await drag(`[data-project-id="${project.id}"]`, `[data-user-id="${member.id}"]`, true);
   await drag(`[data-project-id="${project.id}"]`, '[data-association-column="unlinked"]', false);
   await drag(`[data-user-id="${member.id}"]`, `[data-project-id="${project.id}"]`, true);
-  await page.screenshot({ path: '/private/tmp/gantt-project-access-desktop.png', fullPage: true });
+  await page.screenshot({ path: path.join(screenshots, 'desktop.png'), fullPage: true });
   await page.click(`button[aria-label="移除项目 ${project.name}"]`);
   await page.waitForFunction(() => document.body.innerText.includes('已移除'));
   await page.click(`button[aria-label="关联项目 ${project.name}"]`);
   await page.waitForFunction(() => document.body.innerText.includes('已将'));
   // Responsive layout must not cause horizontal overflow.
   await page.setViewport({ width: 390, height: 844 });
-  await page.screenshot({ path: '/private/tmp/gantt-project-access-mobile.png', fullPage: true });
+  await page.screenshot({ path: path.join(screenshots, 'mobile.png'), fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
   console.log('PASS browser: project→user, user→project, removal drop, buttons, mobile layout');
@@ -244,7 +252,7 @@ main().catch(async error => {
   if (browser) {
     const pages = await browser.pages();
     const page = pages[pages.length - 1];
-    await page.screenshot({path:'/private/tmp/gantt-project-access-failure.png',fullPage:true});
+    await page.screenshot({path:path.join(screenshots,'failure.png'),fullPage:true});
     console.log('Drag events:', await page.evaluate(() => window.__accessDrags));
   }
 }).finally(async () => {

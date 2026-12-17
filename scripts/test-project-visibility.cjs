@@ -197,7 +197,7 @@ async function run() {
   console.log('PASS workspace owner, platform, same user in two teams, pending invitations, assigned-only access and revocation')
 
   if (process.argv.includes('--browser')) {
-    await checkBrowser({member,manager,owner,newcomer,home,alpha,beta,privatePlan,outside,grant,remove,assign,own,hidden})
+    await checkBrowser({member,manager,owner,platform,newcomer,home,alpha,beta,privatePlan,outside,grant,remove,assign,own,hidden})
   }
 
   await request(owner,'/teams',{action:'role',user:manager.user.id,role:'viewer'})
@@ -225,7 +225,7 @@ run().catch(error=>{console.error(error);process.exitCode=1}).finally(async()=>{
   }
 })
 
-async function checkBrowser({member,manager,owner,newcomer,home,alpha,beta,privatePlan,outside,grant,remove,assign,own,hidden}) {
+async function checkBrowser({member,manager,owner,platform,newcomer,home,alpha,beta,privatePlan,outside,grant,remove,assign,own,hidden}) {
   const browser=await require('puppeteer').launch({headless:true,args:['--no-sandbox']})
   const errors=[]
   const out=process.env.PROJECT_VISIBILITY_PREVIEW_DIR
@@ -238,7 +238,7 @@ async function checkBrowser({member,manager,owner,newcomer,home,alpha,beta,priva
     page.setDefaultTimeout(18000)
     page.on('pageerror',e=>errors.push(e.message.slice(0,100)))
     await page.setViewport({width:1366,height:850})
-    await page.setCookie({name:'token',value:actor.token,url:url.origin})
+    if(actor)await page.setCookie({name:'token',value:actor.token,url:url.origin})
     await page.goto(new URL(path,url).href,{waitUntil:'domcontentloaded'})
   }
   const focus=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')))
@@ -250,6 +250,21 @@ async function checkBrowser({member,manager,owner,newcomer,home,alpha,beta,priva
       document.querySelectorAll('.project-card h3').length===count,{},projects.length)
     assert.deepEqual(await page.$$eval('.project-card h3',items=>items.map(el=>el.innerText).sort()),projects.map(p=>p.name).sort())
   }
+  async function allProjects(projects) {
+    await page.waitForSelector('.directory-control [title="所有项目"][aria-current="page"]')
+    await titles(projects)
+    assert.equal(page.url(),new URL('/dashboard',url).href)
+    assert.equal(await page.$eval('.dashboard-title h1',el=>el.textContent),'所有项目')
+    assert.equal(await page.$eval('.project-health-tabs button:first-child',el=>el.getAttribute('aria-pressed')),'true')
+  }
+  async function signIn(login,secret,projects) {
+    await page.waitForSelector('.auth-form [name=username]')
+    assert.equal(new URL(page.url()).pathname,'/login')
+    await page.type('[name=username]',login)
+    await page.type('[name=password]',secret)
+    await page.click('.auth-form [type=submit]')
+    await allProjects(projects)
+  }
   const cell=id=>'[data-task-cell="'+id+'"][data-col="name"]'
   async function noLeak(...names) {
     const body=await page.evaluate(()=>document.body.textContent)
@@ -257,8 +272,47 @@ async function checkBrowser({member,manager,owner,newcomer,home,alpha,beta,priva
   }
   const ready=async()=>page.waitForFunction(()=>!!document.querySelector('.project-sync')&&!document.querySelector('.project-sync').disabled)
   try {
-    await open(owner)
-    await titles([alpha,beta,privatePlan])
+    await open(null,'/')
+    await signIn(platform.user.username,process.env.WORKSPACE_TEST_PASSWORD,[privatePlan])
+    await page.click('[title="超级管理中心"]')
+    await page.waitForSelector('.system-console')
+    await page.click('[title="退出登录"]')
+    await signIn(member.user.email,password,[alpha,beta])
+    await noLeak(privatePlan.name,outside.name)
+    await page.click('[title="我的任务"]')
+    await page.waitForFunction(()=>document.querySelector('.dashboard-title h1')?.textContent==='我的任务')
+    await page.goto(new URL('/',url).href)
+    await allProjects([alpha,beta])
+    await open({token:'invalid-session'},'/')
+    await page.waitForSelector('.auth-form')
+    assert.equal(new URL(page.url()).pathname,'/login')
+    await noLeak(alpha.name,beta.name,privatePlan.name)
+    console.log('PASS anonymous entry, administrator and member login, explicit navigation, session restore and invalid session')
+    // This member already belongs to another workspace. Joining a workspace
+    // alone must not grant access to its projects or show the previous list.
+    await open(null,'/invite#'+await invite(home,'项目成员'))
+    await page.waitForSelector('.invite-page [name=password]')
+    await page.type('.invite-page [name=password]',password)
+    await page.click('.invite-page form button')
+    await allProjects([])
+    await noLeak(alpha.name,beta.name,outside.name)
+    await request(home,'/teams',{action:'role',user:member.user.id,role:'viewer'})
+    await request(home,'/team-directory',{action:'grant',members:[member.user.id],project:outside.id,access:'view'})
+    await open(null,'/')
+    await page.setViewport({width:390,height:844})
+    await signIn(member.user.email,password,[outside])
+    assert.equal(await page.$eval('.dashboard-account strong',el=>el.textContent),'只读成员')
+    await shot('00-viewer-phone')
+    await open(null,'/invite#'+await invite(owner,'项目成员',{project:alpha.id,access:'limited'}))
+    await page.waitForSelector('.invite-page [name=password]')
+    await page.type('.invite-page [name=password]',password)
+    await page.click('.invite-page form button')
+    await page.waitForSelector(cell(own))
+    assert.equal(new URL(page.url()).pathname,'/projects/'+alpha.id)
+    await noLeak(outside.name,'仅填写同名责任人')
+    console.log('PASS workspace invitation, read-only phone login and direct project invitation')
+    await open(owner,'/')
+    await allProjects([alpha,beta,privatePlan])
     assert.match(await page.$eval('.project-scope-note',el=>el.innerText),/全部活动项目/)
     await shot('01-owner')
     await open(manager)
@@ -272,9 +326,7 @@ async function checkBrowser({member,manager,owner,newcomer,home,alpha,beta,priva
     await page.waitForSelector('.team-picker button:enabled')
     await page.$eval('.team-management details',el=>{el.open=true})
     await page.$eval('.team-picker',(el,name)=>[...el.querySelectorAll('button')].find(b=>b.innerText.includes(name)).click(),home.user.teamName)
-    await page.waitForFunction(()=>location.search.includes('view=mine'))
-    await page.click('.directory-control button[title="所有项目"]')
-    await titles([outside])
+    await allProjects([outside])
     await noLeak(alpha.name,beta.name,privatePlan.name)
     await open(member)
     await titles([alpha,beta])
