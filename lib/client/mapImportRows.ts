@@ -7,7 +7,7 @@ import type { TaskMeta, BoardStage, TaskPriority } from '../projectWorkspace'
 import { restoreTaskAttributes } from '../taskAttributeTransfer'
 import { CTYPE_REVERSE } from './excelImport'
 import type { FileRow, ImportBook } from './importWorkbook'
-import { parseInterval, readImportDate, readTime, splitAssignments, type ImportColumn, type StandardKey } from './importColumns'
+import { included, parseInterval, readImportDate, readTime, splitAssignments, type ImportColumn, type StandardKey } from './importColumns'
 
 export interface CellIssue { row: number; col: number; message: string }
 export interface MappedPlan extends ParseResult {
@@ -49,7 +49,7 @@ export function mapImportRows(rows: FileRow[], columns: ImportColumn[], options:
   const get = (row: FileRow, key: StandardKey) => row.cells[col(key)]?.trim() ?? ''
   if (rows.length === 0 || rows.length > MAX_IMPORT_TASKS) error(0,-1,'请导入 1 到 10000 条任务')
   columns.forEach((c, i) => {
-    if (c.key === 'skip') return
+    if (c.key === 'skip' || c.excluded) return
     if (c.field) { fields.push(c.field); fieldIndexes.push(i) }
     if (c.key === 'custom') return
     if (idx.has(c.key)) error(0,i,'同一字段只能映射一列')
@@ -108,7 +108,7 @@ export function mapImportRows(rows: FileRow[], columns: ImportColumn[], options:
     else problem('wbs','任务层级过深')
     if (parent) parents.add(parent)
     const summary = options.ganttExport && /^(项目|任务组|project|summary task|group|subproject)$/i.test(
-      row.cells[columns.findIndex(c => /^(类型|type)$/i.test(c.title))]?.trim() ?? '')
+      row.cells[columns.findIndex(c => included(c) && /^(类型|type)$/i.test(c.title))]?.trim() ?? '')
     for (const key of Object.keys(labels) as StandardKey[]) {
       if (!idx.has(key) || value(key) || (summary && (key === 'stage' || key === 'priority'))) continue
       problem(key, labels[key] + '不能为空，可用列设置填充空值')
@@ -229,7 +229,7 @@ export function mapImportRows(rows: FileRow[], columns: ImportColumn[], options:
   if (!validation.length && !issues.length && !idx.has('start') && !idx.has('end')) {
     scheduleUndatedRows(result)
     validation = validateImportData(tasks, dependencies)
-    warnings.push('未映射起止日期，已按状态日期、工期和前置依赖生成排期。')
+    warnings.push('未选择起止日期。新任务按状态日期、工期和前置依赖排期，合并匹配的任务沿用原开始日期。')
   }
   for (const issue of validation) {
     const key = issue.type === 'invalid_code' ? (idx.has('code') ? 'code' : 'wbs')

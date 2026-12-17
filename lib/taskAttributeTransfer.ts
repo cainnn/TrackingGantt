@@ -10,6 +10,10 @@ export interface TaskFieldBinding {
 }
 type WithAttributes = { custom_fields?: TaskCustomField[] | null; custom_values?: TaskCustomValues }
 
+export function attributeColumnKey(field: TaskCustomField) {
+  return JSON.stringify([field.name, field.type, field.unit ?? '', field.options ?? [], !!field.archived])
+}
+
 /** Files use columns, while the application owns definitions on each task.
  * Equivalent columns share a slot; bindings retain each task's original IDs,
  * names and even empty attributes. Values always come from editable file cells. */
@@ -23,7 +27,7 @@ export function prepareTaskAttributeTransfer<T extends WithAttributes>(tasks: T[
     const binding: TaskFieldBinding = { fields: own, columns: {}, names: {} }
     const wireValues: TaskCustomValues = {}
     for (const field of own) {
-      const key = JSON.stringify([field.name, field.type, field.unit ?? '', field.options ?? [], !!field.archived])
+      const key = attributeColumnKey(field)
       let wire = byDefinition.get(key)
       if (!wire) {
         let name = field.name, suffix = 2

@@ -1,7 +1,7 @@
 import { isCalendarDate } from '../taskDateFilter'
 import type { TaskCustomField } from '../../types'
 import { uuid } from '../uuid'
-import { excelCustomColumns } from './excelCustomFields'
+import { excelCustomColumns, suggestExcelAttribute } from './excelCustomFields'
 import { excelSerial } from './excelImport'
 import type { ImportBook, FileRow } from './importWorkbook'
 
@@ -19,6 +19,8 @@ export type DateFormat = 'auto' | 'ymd' | 'dmy' | 'mdy'
 export type ImportColumn = {
   title: string
   key: ColumnKey
+  // Keep the matched field, units and value translations when temporarily unchecked.
+  excluded?: boolean
   dateFormat: DateFormat
   unit: 'day' | 'hour' | 'minute'
   field?: TaskCustomField
@@ -71,7 +73,35 @@ export function setImportKey(column: ImportColumn, key: ColumnKey, field?: TaskC
     const unit = key === 'log' ? (/分钟|min/i.test(column.title) ? '分钟' : '小时') : column.title.match(/(?:[，,(（]\s*)(USD|CNY|元|¥|\$)/i)?.[1]
     field = { name: FIELD_LABELS[key as StandardKey], type, id: uuid(), unit }
   }
-  return { ...column, key, field, choices: undefined }
+  return { ...column, key, field, choices: undefined, excluded: false }
+}
+
+export function included(column: ImportColumn) {
+  return column.key !== 'skip' && !column.excluded
+}
+
+export function columnLabel(column: ImportColumn) {
+  if (column.key === 'skip') return '不导入'
+  if (column.key === 'custom') return column.field?.name ?? '自定义字段'
+  return FIELD_LABELS[column.key]
+}
+
+export function changeImportColumn(columns: ImportColumn[], index: number, next: ImportColumn) {
+  const updated = columns.slice()
+  updated[index] = next
+  // A time or lag column cannot be imported without its corresponding date or link.
+  const requiredBy = { start:'startTime', end:'endTime', predecessors:'lag' } as const
+  for (const [base, extra] of Object.entries(requiredBy)) {
+    if (columns[index].key === base && included(columns[index]) &&
+        !updated.some(c => c.key === base && included(c))) {
+      return updated.map(c => c.key === extra ? { ...c, excluded: true } : c)
+    }
+    if (next.key === extra && included(next) && !updated.some(c => c.key === base && included(c))) {
+      const match = updated.findIndex(c => c.key === base)
+      if (match !== -1) updated[match] = { ...updated[match], excluded: false }
+    }
+  }
+  return updated
 }
 
 export function dateColumn(c: ImportColumn) {
@@ -80,15 +110,19 @@ export function dateColumn(c: ImportColumn) {
 
 export function inferColumns(headers: string[], rows: FileRow[], book: ImportBook, existing: TaskCustomField[] = []) {
   const native = headers.includes('任务编码') && headers.includes('任务名称')
-  // In a wizard a duplicate header can be reassigned or skipped individually.
-  const nativeFields = native ? excelCustomColumns([...new Set(headers)], book.metadataColumns, existing) : []
+  // Code and name headers alone do not make every unfamiliar column an attribute.
+  // Keep declared export fields and explicit 属性： columns. Let users opt into other columns.
+  const declared = new Set(book.metadataColumns.map(row => row.列名))
+  const explicit = headers.filter(title => declared.has(title) || /^属性[:：]/.test(title))
+  const nativeFields = native ? excelCustomColumns([...new Set(explicit)], book.metadataColumns, existing) : []
   const withoutHeaders = headers.every(t => /^列 [A-Z]+$/.test(t))
   return headers.map((title, i) => {
     let key = withoutHeaders && !i ? 'name' : matchKey(title) as ColumnKey
     if (/^(类型|type)$/i.test(title) && headers.some(h => /^MSP (ID|UID)$/i.test(h))) key = 'milestone'
+    const {label,possibleName} = suggestExcelAttribute(title)
     const field = nativeFields.find(c => c.header === title)?.field ??
-      existing.find(f => !f.archived && (f.name === title || '属性：' + f.name === title))
-    if (field && (key === 'skip' || book.metadataColumns.some(c => c.列名 === title))) key = 'custom'
+      existing.find(f => !f.archived && (f.name === label || f.name === possibleName))
+    if (field && (key === 'skip' || declared.has(title))) key = 'custom'
     // The original worksheet exports a derived planning status, not a Board column.
     if (native && key === 'stage' && headers.includes('项目边界')) key = 'skip'
     const examples = rows.slice(0, 100).map(r => r.cells[i]?.trim()).filter(Boolean)

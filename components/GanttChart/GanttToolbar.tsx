@@ -569,21 +569,14 @@ export default function GanttToolbar({
     return () => { cancelled = true }
   }, [projectId, dispatch,restrictedTasks])
 
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const mppFileInputRef = useRef<HTMLInputElement>(null)
-  const [importRequest, setImportRequest] = useState<{file?:File} | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
   const selectableFields = useMemo(() => {
-    if (!importRequest) return []
+    if (!importOpen) return []
     const values = new Map<string,TaskCustomField>()
     for (const t of tasks) for (const f of taskCustomFields(t,currentProject?.custom_fields)) values.set(f.id,f)
     for (const f of currentProject?.custom_fields ?? []) values.set(f.id,f)
     return [...values.values()]
-  },[importRequest,tasks,currentProject?.custom_fields])
-  const openFile = (e:React.ChangeEvent<HTMLInputElement>) => {
-    const file=e.target.files?.[0]
-    e.target.value=''
-    if (file) setImportRequest({file})
-  }
+  },[importOpen,tasks,currentProject?.custom_fields])
   function applyParsedImport(parsed:ParseResult, mode:'merge'|'replace', source:string, mapped?:string[]) {
     if (!currentProject || currentProject.id!==projectId || readOnly || shared || viewSnapshot) throw new Error('当前会话不能导入项目')
     const next=buildImportDraft(currentProject,tasks,dependencies,parsed,mode,mapped)
@@ -1455,7 +1448,7 @@ export default function GanttToolbar({
         }}>核对后台更新</button>}
       </div>}
       <div ref={toolbar} data-secondary-toolbar={secondaryView || undefined}
-        data-plan-busy={statusOpen || compareOpen || versionOpen || linesOpen || exportSource || importRequest || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
+        data-plan-busy={statusOpen || compareOpen || versionOpen || linesOpen || exportSource || importOpen || statusDateSaving || reviewOpen || editModalOpen || openFieldEditor || bulkEditOpen || !!saveConflict ? 'true' : undefined}
         className="gantt-workspace-toolbar relative z-20 border-b border-gray-200 bg-white">
         {!secondaryView && <div data-toolbar-row="tasks" role="group" aria-label="甘特图工具" className="gantt-tool-row" data-compact={compact || undefined}>
 
@@ -1523,13 +1516,8 @@ export default function GanttToolbar({
                   onClick={onToggleImpact} title="按顺序查看任务和依赖修改及固定基线偏差">变更跟踪</button>}
               </div>
             </details>
-            {!readOnly && !shared && <>
-              <ToolbarActionMenu label="导入" actions={[
-                { label: '从文件导入…', onSelect: () => setImportRequest({}) },
-                { label: '导入 Excel', onSelect: () => fileInputRef.current?.click() },
-                { label: '导入 MS Project (.mpp)', onSelect: () => mppFileInputRef.current?.click() },
-              ]} />
-            </>}
+            {!readOnly && !shared && !viewSnapshot && <button type="button" aria-label="导入"
+              title="从 Excel、CSV 或 MS Project 文件选择字段导入" onClick={()=>setImportOpen(true)}>导入</button>}
             {history.uncertain && <span className="text-xs text-amber-700">上次保存结果待核对，请重试保存或放弃全部更改</span>}
           </ToolbarMoreTools>
           {sep}
@@ -1543,13 +1531,9 @@ export default function GanttToolbar({
             indicators={indicators} onIndicatorsChange={onIndicatorsChange}
             renderLayouts={viewControls} canSaveLayout={!shared} />
         </div>}
-        {!readOnly && !shared && <>
-          <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={openFile} />
-          <input ref={mppFileInputRef} type="file" accept=".mpp" className="hidden" onChange={openFile} />
-          {importRequest && currentProject && <ImportWizard current={currentProject} initialFile={importRequest.file}
-            existingFields={selectableFields} taskCodes={tasks.filter(t=>!t.is_deleted).map(t=>t.task_code)}
-            onClose={()=>setImportRequest(null)} onApply={applyParsedImport}/>}
-        </>}
+        {!readOnly && !shared && !viewSnapshot && importOpen && currentProject && <ImportWizard current={currentProject}
+          existingFields={selectableFields} existingTasks={tasks}
+          onClose={()=>setImportOpen(false)} onApply={applyParsedImport}/>}
       </div>
 
       {/* The toolbar owns the draft and renders its controls beside the project views. */}

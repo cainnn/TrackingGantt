@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { dateColumn, type ImportColumn } from '@/lib/client/importColumns'
+import { suggestExcelAttribute } from '@/lib/client/excelCustomFields'
 import { type FileRow } from '@/lib/client/importWorkbook'
 import { CUSTOM_FIELD_TYPES, normalizeCustomFields } from '@/lib/taskCustomFields'
 import { uuid } from '@/lib/uuid'
@@ -30,9 +31,10 @@ export default function ColumnOptions({rows,column,index,newField,defaultDate,cl
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{const d=ref.current!;d.showModal();return ()=>d.close()},[])
   const [error,setError]=useState('')
-  const [name,setName]=useState(column.title)
-  const [type,setType]=useState<TaskCustomFieldType>('text')
-  const [unit,setUnit]=useState('')
+  const suggestion=suggestExcelAttribute(column.title).field
+  const [name,setName]=useState(suggestion.name)
+  const [type,setType]=useState<TaskCustomFieldType>(suggestion.type)
+  const [unit,setUnit]=useState(suggestion.unit ?? '')
   const distinct=[...new Set(rows.map(r=>r.cells[index].trim()).filter(Boolean))]
   const [options,setOptions]=useState(()=>distinct.slice(0,100).join('\n'))
   const [edited,setEdited]=useState(column)
@@ -45,7 +47,7 @@ export default function ColumnOptions({rows,column,index,newField,defaultDate,cl
       if (newField) {
         const field=normalizeCustomFields([{id:uuid(),name:name.trim(),type,unit:unit.trim(),
           options:type==='select' ? options.split(/\r?\n/).map(s=>s.trim()).filter(Boolean) : undefined}])[0]
-        save({...column,key:'custom',field,choices:undefined},rows)
+        save({...column,key:'custom',field,choices:undefined,excluded:false},rows)
         return
       }
       if (fill && !value.trim()) throw new Error('请填写默认值')
@@ -62,7 +64,7 @@ export default function ColumnOptions({rows,column,index,newField,defaultDate,cl
       save(edited,data)
     } catch(e) { setError((e as Error).message) }
   }
-  return <dialog className="pi-column-dialog" ref={ref} onCancel={e=>{e.preventDefault();close()}} aria-label={newField?'添加自定义字段':'列设置'}>
+  return <dialog className="pi-column-dialog" ref={ref} onCancel={e=>{e.preventDefault();e.stopPropagation();close()}} aria-label={newField?'添加自定义字段':'列设置'}>
     <form onSubmit={e=>{e.preventDefault();submit()}}>
       <div className="pi-modal-title"><h3>{newField?'添加自定义字段':'列设置'}</h3><button type="button" className="pi-icon" aria-label="关闭列设置" onClick={close}><Icon name="close"/></button></div>
       <p className="pi-muted">文件列 · {column.title}</p>

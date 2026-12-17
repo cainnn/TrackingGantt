@@ -15,6 +15,16 @@ const TASK_COLUMNS = new Set([
 ])
 export interface ExcelCustomColumn { header: string; field: TaskCustomField }
 
+export function suggestExcelAttribute(header: string) {
+  const label = header.replace(/^属性[:：]\s*/, '').trim()
+  const match = label.match(/^(.*?)[（(]([^（）()]+)[）)]$/)
+  const possibleName = (match?.[1] ?? label).trim()
+  const unit = match?.[2]?.trim()
+  const type: TaskCustomField['type'] = /(?:金额|费用|成本|预算)$/.test(possibleName) ? 'money' : /日期$/.test(label) ? 'date' : 'text'
+  const name = type === 'money' ? possibleName : label
+  return { label, possibleName, field: { name, type, ...(unit && type === 'money' ? { unit } : {}) } }
+}
+
 export function excelCustomColumns(headers: string[], metadata: Array<{ '列名': string; '配置': string }>, existing: TaskCustomField[] = []): ExcelCustomColumn[] {
   if (new Set(headers.filter(Boolean)).size !== headers.filter(Boolean).length) throw new Error('Excel 列名重复，请为每列使用不同名称')
   const definitions = metadata.length ? metadata.map(row => normalizeCustomFields([JSON.parse(row['配置'])])[0]) : []
@@ -23,19 +33,9 @@ export function excelCustomColumns(headers: string[], metadata: Array<{ '列名'
   if (columns.some(c => !headers.includes(c.header))) throw new Error('Excel 缺少属性列，请保留导出文件中的属性列后重试')
   for (const header of headers) {
     if (!header.trim() || TASK_COLUMNS.has(header) || columns.some(c => c.header === header)) continue
-    const label = header.replace(/^属性[:：]\s*/, '').trim()
-    const match = label.match(/^(.*?)[（(]([^（）()]+)[）)]$/)
-    const possibleName = (match?.[1] ?? label).trim()
-    const unit = match?.[2]?.trim()
+    const {label,possibleName,field} = suggestExcelAttribute(header)
     const old = existing.find(f => !f.archived && (f.name === label || f.name === possibleName))
-    let field: TaskCustomField
-    if (old) field = old
-    else {
-      const type = /(?:金额|费用|成本|预算)$/.test(possibleName) ? 'money' : /日期$/.test(label) ? 'date' : 'text'
-      const name = type === 'money' ? possibleName : label
-      field = { id: uuid(), name, type, ...(unit && type === 'money' ? { unit } : {}) }
-    }
-    columns.push({ header, field })
+    columns.push({ header, field:old ?? { id:uuid(), ...field } })
   }
   for (const column of columns) normalizeCustomFields([column.field])
   if (new Set(columns.map(c => c.field.id)).size !== columns.length) throw new Error('Excel 属性 ID 重复，请重新导出')

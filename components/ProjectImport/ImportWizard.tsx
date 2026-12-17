@@ -4,15 +4,18 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { importScheduleIssues } from '@/lib/importSchedule'
 import { authFetch } from '@/lib/client/authFetch'
+import { resolveImportRow } from '@/lib/client/importDraft'
 import { uuid } from '@/lib/uuid'
 import { checkImportFile, chooseHeader, openImportBook, type CsvDelimiter, type ImportBook, type ImportSheet } from '@/lib/client/importWorkbook'
-import { inferColumns } from '@/lib/client/importColumns'
+import { columnLabel, included, inferColumns } from '@/lib/client/importColumns'
 import { mapImportRows } from '@/lib/client/mapImportRows'
+import { mppFields, mppMappedKeys, selectMppFields, type MppField } from '@/lib/client/mppFields'
 import { hasSubdayTiming, MAX_IMPORT_TASKS, validPlanDate, validateImportData, type ImportDirectory, type ParseResult } from '@/lib/importPlan'
 import { alignedToHours, configurePlan, defaultResourceMap, offHourCount, resourceRows, type ResourceMap } from '@/lib/client/importOptions'
 import type { ImportResult } from '@/lib/asposeTasksRunner'
-import type { Project, TaskCustomField } from '@/types'
+import type { Project, Task, TaskCustomField } from '@/types'
 import ColumnMapping, { type Mapping } from './ColumnMapping'
+import { FieldButton, MppFieldPicker } from './FieldPicker'
 import { Icon, MilestoneTable, PlanSummary, ResourceTable, SheetPreview } from './ImportControls'
 import './import.css'
 
@@ -22,15 +25,14 @@ const copy = [
   ['导入项目','选择文件，或将文件拖放到这里。'],
   ['设置项目','核对项目名称，选择要导入的工作表。'],
   ['选择表头行','点击包含列名的行。此行上方的内容、空行和空列将被忽略。'],
-  ['将文件列匹配到任务字段','只需指定任务名称。可修改表格中的值，点击列设置调整日期格式、工期单位或填充空值。'],
+  ['选择并匹配字段','只有任务名称必填。勾选要导入的列，在下拉框中选择对应字段。点击齿轮可调整日期格式、工期单位或填充空值。'],
   ['匹配资源','将文件中的名称匹配到已有成员或虚拟资源，也可以跳过。虚拟资源不占用成员席位。'],
   ['设置里程碑','已识别的零工期任务会预选。摘要任务和有正工期的任务不能设为里程碑。'],
 ]
 interface Props {
-  initialFile?:File
   current?:Project
   existingFields?:TaskCustomField[]
-  taskCodes?:string[]
+  existingTasks?:Task[]
   onClose:()=>void
   onCreated?:(project:Project)=>void
   onApply?:(plan:ParseResult, mode:'merge'|'replace', source:string, mapped?:string[])=>void
@@ -47,7 +49,7 @@ async function json<T>(path:string,init?:RequestInit):Promise<T> {
   return data.value
 }
 
-export default function ImportWizard({initialFile,current,existingFields=[],taskCodes=[],onClose,onCreated,onApply}:Props) {
+export default function ImportWizard({current,existingFields=[],existingTasks,onClose,onCreated,onApply}:Props) {
   const modal=useRef<HTMLDialogElement>(null), fileInput=useRef<HTMLInputElement>(null), body=useRef<HTMLDivElement>(null)
   const request=useRef<AbortController|null>(null)
   const [requestId]=useState(uuid)
@@ -61,6 +63,8 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
   const [book,setBook]=useState<ImportBook>(), [sheet,setSheet]=useState<ImportSheet>(), [header,setHeader]=useState<number|null>(1)
   const [mapping,setMapping]=useState<Mapping>()
   const [mpp,setMpp]=useState<ParseResult>(), [align,setAlign]=useState(false)
+  const [mppSelection,setMppSelection]=useState<MppField[]>()
+  const [picking,setPicking]=useState(false), [includeLines,setIncludeLines]=useState(true)
   const [mode,setMode]=useState<'merge'|'replace'>('merge'), [replaceOk,setReplaceOk]=useState(false)
   const [directory,setDirectory]=useState<ImportDirectory>()
   const [overrides,setOverrides]=useState<ResourceMap>(new Map()), [selected,setSelected]=useState<Set<string>>()
@@ -70,23 +74,48 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
   const mapped=useMemo(()=>mapping && mapImportRows(mapping.rows,mapping.columns,{
     date:validPlanDate(date)?date:localDate(),hourly,book,delimiter:mapping.delimiter,ganttExport:sheet?.ganttExport,
   }),[mapping,date,hourly,book,sheet])
-  const partial=useMemo(()=>mpp?offHourCount(mpp):0,[mpp])
-  const plan=mpp && partial && align ? alignedToHours(mpp) : mpp ?? mapped
-  const hasAssignments=mpp ? mpp.tasks.some(t=>t.assignee) : !!mapping?.columns.some(c=>c.key==='assignee')
+  const mppOptions=useMemo(()=>mpp ? mppFields(mpp) : [],[mpp])
+  const selectedMpp=mppSelection ?? mppOptions
+  const mppPlan=useMemo(()=>mpp && selectMppFields(mpp,selectedMpp,validPlanDate(date)?date:localDate(),hourly),
+    [mpp,selectedMpp,date,hourly])
+  const invalidMpp=useMemo(()=>mppPlan && validateImportData(mppPlan.tasks,mppPlan.dependencies)[0],[mppPlan])
+  const partial=useMemo(()=>mppPlan && !invalidMpp ? offHourCount(mppPlan) : 0,[mppPlan,invalidMpp])
+  const plan=useMemo(()=>mppPlan && partial && align ? alignedToHours(mppPlan) : mppPlan ?? mapped,[mppPlan,mapped,partial,align])
+  const columns=useMemo(()=>mapping?.columns.filter(included) ?? [],[mapping])
+  const keys=useMemo(()=>mpp ? mppMappedKeys(selectedMpp) : columns.map(c=>c.key),[columns,mpp,selectedMpp])
+  const fieldNames=mpp ? selectedMpp.map(f=>f.title) : columns.map(columnLabel)
+  const hasAssignments=keys.includes('assignee')
   const matches=useMemo(()=>{
     if (!directory || !plan) return new Map<string,string>()
     const result=defaultResourceMap(plan.tasks,directory,true)
     for (const [key,value] of overrides) if (result.has(key)) result.set(key,value)
     return result
   },[overrides,directory,plan])
-  const milestones=selected ?? new Set(plan?.tasks.filter(t=>t.is_milestone).map(t=>t.task_code))
+  const milestones=useMemo(()=>selected ?? new Set(plan?.tasks.filter(t=>t.is_milestone).map(t=>t.task_code)),[selected,plan])
   const final=step===5 || !!mpp
-  const scheduleIssues=useMemo(()=>final && plan ? importScheduleIssues(plan) : [],[final,plan])
+  const missingCodes=!keys.includes('code') && !keys.includes('wbs')
+  const existing=useMemo(()=>new Map(existingTasks?.filter(t=>!t.is_deleted).map(t=>[t.task_code,t])),[existingTasks])
+  const merge=!!current && mode==='merge' && !missingCodes
+  const configured=useMemo(()=>final && plan && directory ? configurePlan(plan,directory,matches,milestones,hasAssignments) : undefined,
+    [final,plan,directory,matches,milestones,hasAssignments])
+  const preview=useMemo(()=>{
+    if (!configured || !merge) return configured
+    return {...configured,tasks:configured.tasks.map(t=>resolveImportRow(t,existing.get(t.task_code),keys))}
+  },[configured,merge,existing,keys])
+  const previewMilestones=new Set(preview?.tasks.filter(t=>t.is_milestone).map(t=>t.task_code))
+  const eligible=useMemo(()=>{
+    const options=new Set(mapped?.eligible)
+    if (merge && preview) {
+      const hasSchedule=keys.some(k=>['start','end','duration','milestone'].includes(k))
+      for (const t of preview.tasks) if (existing.has(t.task_code) && (!hasSchedule || (t.duration ?? 0)>0))
+        options.delete(t.task_code)
+    }
+    return options
+  },[existing,keys,mapped,merge,preview])
+  const scheduleIssues=useMemo(()=>preview && !invalidMpp ? importScheduleIssues(preview) : [],[preview,invalidMpp])
   const conflicting=new Set(scheduleIssues.map(x=>x.taskId))
   const useHours=current ? current.time_granularity==='hour' : hourly || time!=='00' || !!plan && hasSubdayTiming(plan)
   const kind=mpp?'MPP':book?.separator?'CSV':'Excel'
-  const missingCodes=!!mapping && !mapping.columns.some(c=>c.key==='code' || c.key==='wbs')
-  const existing=new Set(taskCodes)
   const overlapping=missingCodes ? 0 : plan?.tasks.filter(t=>existing.has(t.task_code)).length ?? 0
 
   function go(to:Step) {
@@ -113,7 +142,9 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
           const parsed:ParseResult={tasks:result.tasks,dependencies:result.dependencies,statusDate:result.status_date,
             projectLines:result.project_lines,customFields:result.custom_fields}
           if (!parsed.tasks.length || parsed.tasks.length>MAX_IMPORT_TASKS) throw new Error('MPP 需要包含 1 至 10000 个任务')
-          const [invalid]=validateImportData(parsed.tasks,parsed.dependencies)
+          // Codes identify the graph and the original rows. Optional data is
+          // validated after field selection so the user can omit a broken field.
+          const invalid=validateImportData(parsed.tasks,parsed.dependencies).find(e=>e.type==='invalid_code' || e.type==='invalid_name')
           if (invalid) throw new Error(invalid.message)
           return {plan:parsed,hour:result.time_granularity==='hour' || hasSubdayTiming(parsed)}
         })() : (async()=>{
@@ -124,7 +155,7 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
       ])
       if (signal.aborted) return
       const fileStatus='plan' in data ? data.plan.statusDate : data.book.statusDate
-      setDirectory(loaded);setFile(f);setCsv(sep);setAlign(false)
+      setDirectory(loaded);setFile(f);setCsv(sep);setAlign(false);setIncludeLines(true);setMppSelection(undefined)
       setMpp('plan' in data?data.plan:undefined)
       setBook('book' in data?data.book:undefined)
       if ('sheet' in data) changeSheet(data.sheet)
@@ -144,10 +175,7 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
     const previous=document.body.style.overflow
     document.body.style.overflow='hidden'
     d.showModal()
-    const timer=initialFile && window.setTimeout(()=>void load(initialFile),0)
-    return ()=>{request.current?.abort();if(timer) clearTimeout(timer);d.close();document.body.style.overflow=previous}
-    // The initial file is consumed once on mount. All later choices go through the picker.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return ()=>{request.current?.abort();d.close();document.body.style.overflow=previous}
   },[])
   function drop(e:DragEvent) {
     e.preventDefault();setDrag(false)
@@ -179,15 +207,15 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
         if (step===4) go(5)
         return
       }
-      if (!plan || !directory || mapped?.issues.length || partial && !align || current && mode==='replace' && !replaceOk) return
-      const ready=configurePlan(plan,directory,matches,milestones,hasAssignments)
+      if (!configured || !preview || !directory || invalidMpp || mapped?.issues.length || partial && !align || current && mode==='replace' && !replaceOk) return
+      const ready={...configured,statusDate:status}
       if (conflicting.size) {
         if (!keepDates) throw new Error('请确认如何处理排期冲突')
-        for (const t of ready.tasks) if (conflicting.has(t.task_code)) t.auto_schedule=false
+        ready.tasks=configured.tasks.map((t,i)=>({...t,auto_schedule:!conflicting.has(t.task_code) && preview.tasks[i].auto_schedule}))
       }
-      ready.statusDate=status
+      if (!includeLines || !ready.projectLines?.length) delete ready.projectLines
       if (current && onApply) {
-        onApply(ready,mode,kind,mapping?.columns.map(c=>c.key))
+        onApply(ready,mode,kind,conflicting.size ? [...keys,'auto'] : keys)
       } else {
         setSubmitting(true)
         const project=await json<Project>('/api/projects/import',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -197,11 +225,10 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
       onClose()
     } catch(e) {setError(errorText(e));setSubmitting(false)}
   }
-  const disabled=!!(submitting || busy || conflicting.size && !keepDates || step===3 && mapped?.issues.length || partial && !align ||
+  const disabled=!!(submitting || busy || invalidMpp || conflicting.size && !keepDates || step===3 && mapped?.issues.length || partial && !align ||
     final && current && mode==='replace' && !replaceOk)
-  const info=mpp ? ['导入 MS Project','已读取任务、层级、依赖和资源。确认后即可导入。'] :
+  const info=mpp ? ['导入 MS Project','选择需要的字段，核对资源和排期后再导入。'] :
     step===1 && current ? ['选择工作表','选择导入到当前项目的工作表。更改将在保存后写入。'] : copy[step]
-  const configured=plan && directory && step===5 ? configurePlan(plan,directory,matches,milestones,hasAssignments) : undefined
 
   return createPortal(<dialog className="pi-modal" ref={modal} aria-label={current?'导入到当前项目':'导入新项目'}
     onCancel={e=>{e.preventDefault();if(!submitting)onClose()}}
@@ -300,11 +327,28 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
           {step===3 && mapped && mapping && <ColumnMapping mapping={mapping} fields={existingFields} plan={mapped} date={date}
             onChange={m=>{setError('');setMapping(m);setSelected(undefined)}}/>}
           {step===4 && directory && plan && <ResourceTable plan={plan} directory={directory} matches={matches} onChange={setOverrides}/>}
-          {final && plan && directory && <>
-            <PlanSummary plan={plan} milestones={milestones}/>
+          {final && plan && preview && configured && directory && <>
+            <div className="pi-review">
+              {mpp ? <FieldButton count={selectedMpp.length} total={mppOptions.length} open={()=>setPicking(true)}/> :
+                <button type="button" className="pi-secondary pi-pick" onClick={()=>go(3)}><Icon name="fields"/>更改字段</button>}
+              <details>
+                <summary>已选 {fieldNames.length} 项，跳过 {(mpp ? mppOptions.length : mapping?.columns.length ?? 0)-fieldNames.length} 项</summary>
+                <p>{fieldNames.join('、')}</p>
+              </details>
+              {!!plan.projectLines?.length && <label className="pi-check"><input type="checkbox" checked={includeLines}
+                onChange={e=>{setIncludeLines(e.target.checked);setReplaceOk(false)}}/>
+                导入 {plan.projectLines.length} 条项目线{current && '（替换已有项目线）'}
+              </label>}
+            </div>
+            {picking && mpp && <MppFieldPicker fields={mppOptions} selected={selectedMpp} close={()=>setPicking(false)}
+              save={items=>{
+                setPicking(false);setMppSelection(items);setError('');setKeepDates(false);setReplaceOk(false);setAlign(false)
+              }}/>}
+            {invalidMpp && <p role="alert" className="pi-error">{invalidMpp.message}。可跳过相关字段或更换文件。</p>}
+            <PlanSummary plan={configured} milestones={previewMilestones}/>
             <p className="pi-status">{useHours?'小时':'天'}级项目　·　{progress==='manual'
-              ? '普通模式，使用文件中的完成比例。切回状态日期模式时使用 ' + status.replace('T',' ')
-              : '按状态日期 ' + status.replace('T',' ') + ' 自动计算进度，保留文件中的完成比例供普通模式使用'}</p>
+              ? '普通模式，' + (keys.includes('percent')?'使用文件中的完成比例':'未选完成比例') + '。状态日期为 ' + status.replace('T',' ')
+              : '按状态日期 ' + status.replace('T',' ') + ' 自动计算进度' + (keys.includes('percent')?'，保留文件中的完成比例供普通模式使用':'')}</p>
             {conflicting.size>0 && <div className="pi-conflicts">
               <details><summary>有 {conflicting.size} 个任务的日期与前置依赖或限制冲突，查看详情</summary>
                 {scheduleIssues.map(issue=><p key={issue.id}>{issue.message}。{issue.detail}</p>)}
@@ -316,16 +360,22 @@ export default function ImportWizard({initialFile,current,existingFields=[],task
             </details>}
             {current && <div className="pi-existing">
               <div className="pi-tools"><strong>导入到「{current.name}」</strong>
-                <label><input type="radio" name="import-mode" value="merge" checked={mode==='merge'} onChange={()=>{setMode('merge');setReplaceOk(false)}}/>合并</label>
-                <label><input type="radio" name="import-mode" value="replace" checked={mode==='replace'} onChange={()=>setMode('replace')}/>替换</label>
+                <label><input type="radio" name="import-mode" value="merge" checked={mode==='merge'} onChange={()=>{setMode('merge');setReplaceOk(false);setKeepDates(false)}}/>合并</label>
+                <label><input type="radio" name="import-mode" value="replace" checked={mode==='replace'} onChange={()=>{setMode('replace');setKeepDates(false)}}/>替换</label>
               </div>
-              {mode==='merge' ? <p>按任务编码更新 {overlapping} 个，新增 {plan.tasks.length-overlapping} 个，保留其他任务。{missingCodes?'文件未映射编号，将分配新编码。':''}</p> :
-                <label className="pi-check"><input type="checkbox" checked={replaceOk} onChange={e=>setReplaceOk(e.target.checked)}/>我确认替换现有 {taskCodes.length} 个任务及其依赖，包括尚未保存的更改。</label>}
+              {mode==='merge' ? <p>{missingCodes ? `未选任务编码或 WBS，将全部新增 ${plan.tasks.length} 个任务并分配新编码。` :
+                `按任务编码更新 ${overlapping} 个，新增 ${plan.tasks.length-overlapping} 个。保留其他任务和未选字段的原值。`}</p> :
+                <label className="pi-check"><input type="checkbox" checked={replaceOk} onChange={e=>setReplaceOk(e.target.checked)}/>我确认替换现有 {existing.size} 个任务及其依赖，包括尚未保存的更改。</label>}
               {mode==='merge' && hasAssignments && overlapping>0 && <p>分配为空或资源全部跳过时保留原分配，其余行使用匹配后的分配。</p>}
               <p>先应用到本地草稿，可撤销。点击甘特图的「保存」并确认后才会写入项目。</p>
             </div>}
+            {mpp && !keys.includes('start') && <p className="pi-tip">未选择任务排期，新任务将按状态日期和已选依赖生成排期。</p>}
+            {mpp && !invalidMpp && <details className="pi-match-summary pi-mpp-preview"><summary>任务预览 · {preview.tasks.length} 项</summary>
+              <MilestoneTable plan={preview} eligible={eligible} value={previewMilestones}/>
+            </details>}
             {!!mapped?.warnings.length && mapped.warnings.map(w=><div className="pi-tip" key={w}>{w}</div>)}
-            {step===5 && mapped && configured && <MilestoneTable plan={configured} eligible={mapped.eligible} value={milestones} change={setSelected}/>}
+            {step===5 && mapped && <MilestoneTable plan={preview} eligible={eligible} value={previewMilestones}
+              change={v=>setSelected(new Set([...v].filter(code=>eligible.has(code))))}/>}
           </>}
         </div>
       </div>

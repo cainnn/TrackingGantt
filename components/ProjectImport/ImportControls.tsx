@@ -12,6 +12,8 @@ const paths = {
   file:'M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 5h8',
   gear:'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM10 2h4l.6 2.6 2 .9 2.3-1.3 2.7 3-1.5 2.4.5 1.8L23 12l-.6 3.9-2.4.3-1.3 1.8.4 2.4-3.5 1.5-1.7-1.9h-3.8l-1.7 1.9-3.5-1.5.4-2.4L4 16.2l-2.4-.3L1 12l2.4-.6.5-1.8-1.5-2.4 2.7-3 2.3 1.3 2-.9Z',
   refresh:'M21 10a9 9 0 1 0-2 8M21 4v6h-6', check:'M4 12l5 5L20 6',
+  fields:'M3 3h18v18H3zM3 9h18M9 9v12M15 9v12',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
 }
 export function Icon({name,size=16}:{name:keyof typeof paths;size?:number}) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
@@ -94,25 +96,26 @@ export function PlanSummary({plan,milestones}:{plan:ParseResult;milestones:Set<s
   </div>
 }
 
-export function MilestoneTable({plan,eligible,value,change}:{plan:ParseResult;eligible:Set<string>;value:Set<string>;change:(v:Set<string>)=>void}) {
+export function MilestoneTable({plan,eligible,value,change}:{plan:ParseResult;eligible:Set<string>;value:Set<string>;change?:(v:Set<string>)=>void}) {
   const [page,setPage]=useState(0), [only,setOnly]=useState(false)
   const rows=only ? plan.tasks.filter(t=>eligible.has(t.task_code)) : plan.tasks
   const dates=(v?:string|null)=>v?.replace('T',' ').replace(/ 00:00:00$/,'').replace(/(\d\d:\d\d):00$/,'$1') || '—'
   return <>
-    <div className="pi-tools">
+    {change && <div className="pi-tools">
       <label><input type="checkbox" checked={only} onChange={e=>{setPage(0);setOnly(e.target.checked)}}/>只看可选任务（{eligible.size}）</label>
       <span className="pi-muted">已选择 {value.size} 个里程碑</span>
-    </div>
+    </div>}
     <div className="pi-scroll pi-milestones" key={page}>
-      <table><thead><tr><th><input type="checkbox" aria-label="全选可设为里程碑的任务" disabled={!eligible.size}
+      <table><thead><tr><th>{change ? <input type="checkbox" aria-label="全选可设为里程碑的任务" disabled={!eligible.size}
         checked={eligible.size>0 && [...eligible].every(code=>value.has(code))}
-        onChange={e=>change(e.target.checked ? new Set(eligible) : new Set())}/></th>
+        onChange={e=>change(e.target.checked ? new Set(eligible) : new Set())}/> : '里程碑'}</th>
         <th>任务名称</th><th>分配</th><th>开始日期</th><th>完成日期</th><th>工期</th><th>完成比例</th></tr></thead>
         <tbody>{rows.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).map(t=>{
           const code=t.task_code
-          return <tr key={code}><th title={eligible.has(code)?'设为里程碑':'摘要任务或已有正工期的任务不可选'}>
-            <input type="checkbox" aria-label={'里程碑 '+t.name} disabled={!eligible.has(code)} checked={value.has(code)}
+          return <tr key={code}><th title={eligible.has(code)?'设为里程碑':'保留当前排期和任务类型'}>
+            {change ? <input type="checkbox" aria-label={'里程碑 '+t.name} disabled={!eligible.has(code)} checked={value.has(code)}
               onChange={e=>{const next=new Set(value); if (e.target.checked) next.add(code); else next.delete(code); change(next)}}/>
+              : value.has(code) ? '是' : '—'}
           </th><td title={t.name}>{t.name}</td><td title={t.assignee ?? ''}>{t.assignee || '未分配'}</td><td>{dates(t.start_date)}</td>
             <td>{dates(t.end_date)}</td><td>{(t.duration ?? 0)%1440 ? (t.duration ?? 0)/60+' 小时' : (t.duration ?? 0)/1440+' 天'}</td>
             <td>{t.percent_done!=null ? t.percent_done+'%' : '—'}</td></tr>

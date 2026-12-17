@@ -1,7 +1,41 @@
 import type { Dependency, Project, Task } from '../../types'
 import { uuid } from '../uuid'
 import { mergeTaskAttributes } from '../taskCustomFields'
-import { shiftWallTime, validateImportData, type ParseResult } from '../importPlan'
+import { shiftWallTime, validateImportData, type ImportTask, type ParseResult } from '../importPlan'
+
+/** The confirmation table and the draft must agree on a partial schedule update.
+ * In particular, fallback dates generated for new rows must not replace a matched task's dates. */
+export function resolveImportRow(t:ImportTask, old:Task|undefined, mapped?:string[]):ImportTask {
+  if (!old || !mapped) return t
+  const has=(...keys:string[])=>keys.some(k=>mapped.includes(k))
+  let {start_date,end_date,duration,is_milestone}=t
+  const both=has('start') && has('end')
+  if (!has('milestone','duration') && !is_milestone)
+    is_milestone=old.is_milestone && (!both || duration===0)
+  if (is_milestone) duration=0
+  else if (!both && !has('duration')) duration=old.duration ?? duration
+  if (!has('start','end','duration') && !t.is_milestone) {
+    start_date=old.start_date
+    end_date=old.end_date
+    duration=old.duration
+  } else if (!both) {
+    if (has('end') && end_date) start_date=shiftWallTime(end_date,-(duration ?? 0))
+    else {
+      if (!has('start') && old.start_date) start_date=old.start_date
+      if (start_date) end_date=shiftWallTime(start_date,duration ?? 0)
+    }
+  }
+  return {
+    ...t,start_date,end_date,duration,is_milestone,
+    assignee:t.assignee || old.assignee,
+    percent_done:t.percent_done ?? old.percent_done,
+    auto_schedule:has('auto') ? t.auto_schedule : old.auto_schedule ?? true,
+    constraint_type:has('constraint') ? t.constraint_type : old.constraint_type,
+    constraint_date:has('constraintDate') ? t.constraint_date : old.constraint_date,
+    deadline:has('deadline') ? t.deadline : old.deadline,
+    inactive:has('inactive') ? t.inactive : old.inactive,
+  }
+}
 
 /** Construct the entire next plan before dispatching any draft changes. */
 export function buildImportDraft(project:Project, tasks:Task[], dependencies:Dependency[], plan:ParseResult,
@@ -24,29 +58,9 @@ export function buildImportDraft(project:Project, tasks:Task[], dependencies:Dep
   for (const t of plan.tasks) ids.set(t.task_code,(keyed && byCode.get(t.task_code)?.id) || uuid())
   const stamp=new Date().toISOString()
   let order=keep.reduce((n,t)=>Math.max(n,t.order_index),-1)
-  const incoming=plan.tasks.map((t):Task=>{
-    const old=keyed ? byCode.get(t.task_code) : undefined
-    let {start_date,end_date,duration}=t
-    let is_milestone=t.is_milestone
-    if (old && mapped) {
-      // A partial update should never move a scheduled task to the wizard's fallback date.
-      const both=has('start') && has('end')
-      if (!has('milestone','duration') && !t.is_milestone)
-        is_milestone=old.is_milestone && (!both || duration===0)
-      if (is_milestone) duration=0
-      else if (!both && !has('duration')) duration=old.duration ?? duration
-      if (!has('start','end','duration') && !t.is_milestone) {
-        start_date=old.start_date
-        end_date=old.end_date
-        duration=old.duration
-      } else if (!both) {
-        if (has('end') && end_date) start_date=shiftWallTime(end_date,-(duration ?? 0))
-        else {
-          if (!has('start') && old.start_date) start_date=old.start_date
-          if (start_date) end_date=shiftWallTime(start_date,duration ?? 0)
-        }
-      }
-    }
+  const incoming=plan.tasks.map((source):Task=>{
+    const old=keyed ? byCode.get(source.task_code) : undefined
+    const t=resolveImportRow(source,old,mapped)
     const parent=t.parent_task_code ? ids.get(t.parent_task_code)! : null
     const attrs=mergeTaskAttributes(t,old,project.custom_fields ?? [])
     const previous=old?.imported
@@ -59,16 +73,16 @@ export function buildImportDraft(project:Project, tasks:Task[], dependencies:Dep
       id:ids.get(t.task_code)!,project_id:project.id,task_code:keyed || mode==='replace' ? t.task_code : newCode(),
       name:t.name,parent_id:has('wbs','parent','level') ? parent : old?.parent_id ?? null,
       assignee:details?.assignments || t.assignee ? t.assignee : old?.assignee ?? null,
-      start_date,end_date,duration:duration ?? 0,duration_unit:'minute',
+      start_date:t.start_date,end_date:t.end_date,duration:t.duration ?? 0,duration_unit:'minute',
       percent_done:t.percent_done ?? old?.percent_done ?? 0,
-      is_milestone,
-      auto_schedule:has('auto') || !old ? t.auto_schedule : old.auto_schedule,
+      is_milestone:t.is_milestone,
+      auto_schedule:t.auto_schedule,
       note:has('note') ? t.note : old?.note ?? null, ...attrs, order_index:old?.order_index ?? ++order,
-      constraint_type:has('constraint') ? t.constraint_type ?? 'asap' : old?.constraint_type ?? 'asap',
-      constraint_date:has('constraintDate') ? t.constraint_date : old?.constraint_date,
-      deadline:has('deadline') ? t.deadline : old?.deadline,
+      constraint_type:t.constraint_type ?? 'asap',
+      constraint_date:t.constraint_date,
+      deadline:t.deadline,
       status:t.status ?? old?.status ?? null,rollup:has('rollup') ? t.rollup ?? false : old?.rollup ?? false,
-      inactive:has('inactive') ? t.inactive ?? false : old?.inactive ?? false,
+      inactive:t.inactive ?? false,
       project_boundary:has('boundary') ? t.project_boundary ?? 'ask' : old?.project_boundary ?? 'ask',
       baseline_end_date:has('baseline') ? t.baseline_end_date : old?.baseline_end_date,
       original_start_date:old?.original_start_date ?? null,original_end_date:old?.original_end_date ?? null,

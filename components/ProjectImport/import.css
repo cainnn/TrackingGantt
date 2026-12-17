@@ -110,6 +110,8 @@
 .pi-existing .pi-check { color:#ad3124 }
 .pi-match-summary[open] summary { margin-bottom:17px }
 .pi-match-summary .pi-resources { height:285px }
+.pi-mpp-preview .pi-milestones { min-height:0; max-height:330px }
+.pi-mpp-preview .pi-milestones tr>*:first-child { min-width:72px }
 
 .pi-scroll { flex:1 1 auto; min-height:230px; overflow:auto; background:#fff; border:1px solid var(--pi-border); border-radius:7px; position:relative; isolation:isolate; scrollbar-width:thin; scroll-padding-top:125px; scroll-padding-left:82px }
 .pi-scroll table { border-spacing:0; border-collapse:separate; font-size:13px; width:100%; text-align:left }
@@ -139,9 +141,11 @@
 .pi-mapping td { padding:0; width:200px; max-width:200px; background:white }
 .pi-mapping td.pi-skip { color:#808a92; padding-inline:11px; background:#fafbfc }
 .pi-heading { display:flex; justify-content:space-between; align-items:center; padding:5px 4px 4px 10px }
+.pi-heading label { display:flex; align-items:center; gap:8px; min-width:0; cursor:pointer }
 .pi-heading strong { overflow:hidden; text-overflow:ellipsis; font-size:14px; font-weight:500 }
 .pi-field { padding:0 9px 9px; background:white }
 .pi-field>div { display:flex; align-items:center; justify-content:space-between; color:#77848d; font-size:11px; height:22px }
+.pi-field>div span { overflow:hidden; text-overflow:ellipsis }
 .pi-field select { width:100%; height:33px; font-size:13px; font-weight:400 }
 .pi-mapping td :is(input,textarea),.pi-mapping td .pi-choice { display:block; width:100%; height:36px; border:none!important; background:transparent!important; padding:5px 11px; border-radius:0!important; overflow:hidden; text-overflow:ellipsis; text-align:left }
 .pi-mapping td textarea { resize:vertical; line-height:24px; white-space:pre; min-height:36px }
@@ -167,6 +171,63 @@
 .pi-choices { display:flex; flex-direction:column; gap:10px; max-height:260px; overflow:auto }
 .pi-choices label { display:grid; grid-template-columns:1fr 16px 1fr; gap:10px; align-items:center }
 .pi-choices label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+
+.pi-modal .pi-pick { height:36px; padding:0 12px; font-weight:500; font-size:14px; border-color:#86add7 }
+.pi-pick span { font-size:12px; letter-spacing:.02em; background:#eaf3ff; border-radius:4px; padding:1px 6px }
+.pi-review { display:flex; align-items:baseline; gap:10px 18px; flex-wrap:wrap; margin:0 0 15px; font-size:13px }
+.pi-review summary { cursor:pointer; color:#425969 }
+.pi-review details { min-width:0; max-width:680px }
+.pi-review p { color:var(--pi-muted); overflow-wrap:anywhere; margin-top:7px }
+.pi-picker { width:min(780px,95vw); max-width:none; max-height:min(850px,92dvh); margin:auto; padding:0;
+  border:none; border-radius:10px; background:white; color:var(--pi-text); box-shadow:0 12px 55px #192b4033; overflow:hidden }
+.pi-picker::backdrop { background:#172a403d }
+.pi-picker[open] { display:flex; flex-direction:column }
+.pi-picker>.pi-modal-title { padding:17px 22px 0 }
+.pi-picker>.pi-muted { margin:5px 22px 0 }
+.pi-picker-tools { display:flex; align-items:center; gap:12px 18px; padding:17px 22px; flex-wrap:wrap }
+.pi-picker-tools label { display:flex; align-items:center; position:relative; flex:1 1 220px; max-width:360px; margin-right:auto }
+.pi-picker-tools label svg { position:absolute; left:11px; color:var(--pi-muted); pointer-events:none }
+.pi-modal .pi-picker-tools input[type=search] { width:100%; padding-left:34px }
+.pi-modal .pi-picker-tools button { font-size:13px; color:var(--pi-blue); padding:4px 0 }
+.pi-picker-tools button:hover { text-decoration:underline }
+.pi-picker-list { overflow-y:auto; min-height:64px; overscroll-behavior:contain; scrollbar-width:thin }
+.pi-picker-head,.pi-picker-row { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) minmax(0,1fr);
+  padding:8px 22px; align-items:center; gap:16px; border-bottom:1px solid #e9edf0 }
+.pi-picker-head { color:#516370; font-size:13px; font-weight:500; background:#f3f6f9; border-top:1px solid var(--pi-border) }
+.pi-picker-row { min-height:51px }
+.pi-picker-row:last-child { border-bottom:0 }
+.pi-picker-row:hover,.pi-picker-row:focus-within { background:#f4f9ff }
+.pi-picker-row label { display:flex; align-items:center; gap:9px; cursor:pointer; min-width:0 }
+.pi-picker-row small { font-size:11px; font-variant-numeric:tabular-nums; min-width:1.4em; color:var(--pi-muted); text-align:right }
+.pi-picker-row em { color:var(--pi-blue); background:#edf5ff; font-size:11px; font-style:normal; border-radius:3px; padding:1px 5px; flex:none }
+.pi-picker-row span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.pi-picker-row .pi-example,.pi-picker-row .pi-description { color:var(--pi-muted); font-size:13px }
+.pi-picker-row[data-selected=false] { color:var(--pi-muted); background:#f9fafb }
+.pi-modal .pi-picker-row select { width:100%; height:34px; padding-block:3px; font-size:13px }
+.pi-picker .pi-actions { padding:15px 22px; border-top:1px solid var(--pi-border) }
+.pi-picker .pi-actions span { color:var(--pi-muted); margin-right:auto; font-size:13px }
+.pi-picker .pi-actions b { color:var(--pi-blue) }
+@media(max-width:600px) {
+  .pi-picker { max-height:94dvh }
+  .pi-picker>.pi-modal-title { padding:12px 14px 0 }
+  .pi-picker>.pi-muted { margin:4px 14px 0; font-size:12px }
+  .pi-picker-tools { padding:11px 14px 8px; gap:5px 20px }
+  .pi-picker-tools label { flex-basis:100%; max-width:none }
+  .pi-picker-head { display:none }
+  .pi-picker-list { border-top:1px solid var(--pi-border) }
+  .pi-picker-row { padding:10px 14px; grid-template-columns:minmax(0,1fr) minmax(124px,42%); gap:4px 10px }
+  .pi-picker-row label { gap:6px; font-size:13px }
+  .pi-picker-row small { display:none }
+  .pi-picker-row .pi-example { grid-column:1; padding-left:22px; font-size:12px }
+  .pi-picker-row :is(select,.pi-description) { grid-column:2; grid-row:1/3 }
+  .pi-picker-row .pi-description { white-space:normal; font-size:12px }
+  .pi-picker .pi-actions { padding:11px 14px; gap:8px }
+  .pi-picker .pi-actions button { min-width:0; padding:0 14px; font-size:14px }
+}
+@media(max-height:500px) {
+  .pi-picker>.pi-muted,.pi-picker-head { display:none }
+  .pi-picker .pi-actions,.pi-picker-tools,.pi-picker>.pi-modal-title { padding-block:6px }
+}
 @media(max-width:1024px) {
   .pi-content { width:94%; padding-block:24px }
   .pi-nav { gap:10px; padding-inline:12px }
