@@ -683,7 +683,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onCollapseAll={() => setCollapseAllSignal(n => n + 1)}
         onFocusTask={focusTask}
         onTimelineNavigate={kind => { setWorkspaceView('gantt'); setTimelineRequest(prev => ({ kind, id: (prev?.id ?? 0) + 1 })) }}
-        viewControls={saveRequest => <SavedViewsMenu projectId={projectId} layouts={layouts} saveRequest={saveRequest} capture={() => {
+        viewControls={startNaming => <SavedViewsMenu projectId={projectId} layouts={layouts} startNaming={startNaming} capture={() => {
           const chart = chartCapture.current?.()
           return chart ? { search: searchQuery, dateFilter, workspaceFilters: filters, columnLayoutVersion: 1, columns: visibleCols, indicators, appearance, colW, critical: showCriticalPath, chart } : null
         }} apply={applyLayout} />}

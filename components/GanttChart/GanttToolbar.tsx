@@ -22,7 +22,6 @@ import {
 } from '@/store/slices/tasksSlice'
 import { setStatusDate } from '@/store/slices/projectSlice'
 import { customFieldsEqual, CUSTOM_FIELD_TYPES, taskCustomFields } from '@/lib/taskCustomFields'
-import GanttDisplaySettings from './GanttDisplaySettings'
 import GanttViewMenu from './GanttViewMenu'
 import type { GanttViewOptions } from '@/lib/ganttView'
 import TaskDateFilterControls from './TaskDateFilterControls'
@@ -180,7 +179,7 @@ interface GanttToolbarProps {
   onCollapseAll: () => void
   onFocusTask: (id?: string) => void
   onTimelineNavigate?: (kind: 'all' | 'selection' | 'status') => void
-  viewControls?: (saveRequest: number) => React.ReactNode
+  viewControls?: (startNaming: boolean) => React.ReactNode
   remotePlan?: SaveBaseline | null
   dateFilter: TaskDateFilter | null
   today: string
@@ -1484,9 +1483,6 @@ export default function GanttToolbar({
 
           {sep}
           {compact && <>{timelineZoom}{sep}</>}
-          <GanttDisplaySettings
-            indicators={indicators} onIndicatorsChange={onIndicatorsChange}
-            viewControls={viewControls} />
           <ToolbarMoreTools>
             {compact && <div className="compact-task-commands">
               {taskCommands}
@@ -1543,7 +1539,9 @@ export default function GanttToolbar({
             <GanttLinks key={projectId} projectId={projectId} readOnly={!!readOnly} historical={!!viewSnapshot} dirty={hasChanges} />
             {sep}
           </>}
-          <GanttViewMenu value={appearance} onChange={onAppearanceChange} canAdd={!readOnly && !viewSnapshot} />
+          <GanttViewMenu value={appearance} onChange={onAppearanceChange} canAdd={!readOnly && !viewSnapshot}
+            indicators={indicators} onIndicatorsChange={onIndicatorsChange}
+            renderLayouts={viewControls} canSaveLayout={!shared} />
         </div>}
         {!readOnly && !shared && <>
           <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={openFile} />

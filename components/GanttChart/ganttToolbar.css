@@ -155,7 +155,6 @@
   .gantt-tool-row .timeline-zoom { flex-shrink:1; min-width:0; gap:1px; margin-inline-end:3px; }
   .gantt-tool-row .timeline-zoom button { flex-shrink:0; }
   .gantt-tool-row .timeline-slider { width:clamp(52px,calc(100cqi - 314px),98px); }
-  .gantt-tool-row > div > button[aria-label="显示设置"] { gap:2px; }
 }
 @container gantt-tools (max-width: 389px) {
   .gantt-tool-row { padding-inline:2px; }
@@ -170,7 +169,7 @@
 }
 @container gantt-tools (max-width: 345px) {
   .gantt-tool-row > button.w-8,.gantt-tool-row > .gantt-critical-toggle,
-  .gantt-tool-row > .workspace-filter > button,.gantt-tool-row > div > button[aria-label="显示设置"],
+  .gantt-tool-row > .workspace-filter > button,
   .gantt-tool-row .chart-more-tools { width:22px; padding-inline:0; }
   .gantt-tool-row .timeline-zoom button { width:16px; }
   .gantt-tool-row > button.gantt-view-trigger { padding-inline:2px; }

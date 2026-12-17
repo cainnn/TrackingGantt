@@ -1,11 +1,12 @@
 'use client'
 
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GRID_SKINS, NAME_PLACEMENTS, VIEW_MODES, type GanttViewOptions } from '@/lib/ganttView'
 import WorkspaceIcon from '../WorkspaceIcon'
+import { INDICATOR_META, type IndicatorsConfig } from './GanttChart'
 
-const sections = { taskName: '任务名称', completed: '已完成的任务', skin: '皮肤', mode: '视图模式' }
+const sections = { taskName: '任务名称', completed: '已完成的任务', skin: '皮肤', mode: '视图模式', markers: '甘特图标记' }
 type Section = keyof typeof sections
 const placements = { right: '右侧', inside: '内部', hidden: '不显示' }
 const modes = { auto: '自动', compact: '紧凑', touch: '触控' }
@@ -38,17 +39,25 @@ function menuItems(panel: HTMLElement | null) {
   return Array.from(panel?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
 }
 
-type Props = { value: GanttViewOptions; onChange: (next: GanttViewOptions) => void; canAdd: boolean }
+type Props = {
+  value: GanttViewOptions
+  onChange: (next: GanttViewOptions) => void
+  canAdd: boolean
+  indicators?: IndicatorsConfig
+  onIndicatorsChange?: (next: IndicatorsConfig) => void
+  renderLayouts?: (startNaming: boolean) => ReactNode
+  canSaveLayout: boolean
+}
 
-export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
+export default function GanttViewMenu({ value, onChange, canAdd, indicators, onIndicatorsChange, renderLayouts, canSaveLayout }: Props) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const main = useRef<HTMLDivElement>(null)
   const sub = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<'menu' | 'layouts' | 'saveAs' | null>(null)
   const [section, setSection] = useState<Section | null>(null)
   const [narrow, setNarrow] = useState(false)
-  const focusRequest = useRef<'first' | 'last' | 'sub' | Section | null>(null)
+  const focusRequest = useRef<'first' | 'last' | 'sub' | 'layouts' | Section | null>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
 
   function cancelHover() {
@@ -66,7 +75,7 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
   function close(focus = true) {
     cancelHover()
     setSection(null)
-    setOpen(false)
+    setOpen(null)
     focusRequest.current = null
     if (focus) trigger.current?.focus({ preventScroll: true })
   }
@@ -74,6 +83,12 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
     cancelHover()
     focusRequest.current = section
     setSection(null)
+  }
+  function showLayouts(startNaming: boolean) {
+    cancelHover()
+    focusRequest.current = null
+    setSection(null)
+    setOpen(startNaming ? 'saveAs' : 'layouts')
   }
   function showSection(key: Section) {
     cancelHover()
@@ -92,7 +107,7 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
       if (!rect || !menu) return
       const { innerWidth: width, innerHeight: height } = window
       const left = Math.max(8, Math.min(rect.right - menu.offsetWidth, width - menu.offsetWidth - 8))
-      const top = Math.max(8, Math.min(rect.bottom + 4, height - 168))
+      const top = Math.max(8, Math.min(rect.bottom + 4, height - (open === 'menu' ? 168 : 320)))
       const stacked = left < 180
       setNarrow(stacked)
       Object.assign(menu.style, { left: left + 'px', top: top + 'px', maxHeight: height - top - 8 + 'px' })
@@ -109,6 +124,7 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
       if (![trigger, main, sub].some(ref => ref.current?.contains(node))) close(false)
     }
     place()
+    if (open === 'saveAs') main.current?.querySelector('input:focus')?.scrollIntoView({ block: 'nearest' })
     if (focusRequest.current) {
       const request = focusRequest.current
       focusRequest.current = null
@@ -117,6 +133,8 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
         const target = choices.find(item => item.getAttribute('aria-checked') === 'true')
           ?? choices.find(item => !item.hasAttribute('data-back'))
         target?.focus()
+      } else if (request === 'layouts') {
+        main.current?.querySelector<HTMLButtonElement>('[data-view-layouts]')?.focus()
       } else if (request === 'first' || request === 'last') {
         menuItems(main.current).at(request === 'first' ? 0 : -1)?.focus()
       } else main.current?.querySelector<HTMLButtonElement>(`[data-section="${request}"]`)?.focus()
@@ -139,13 +157,14 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
     cancelHover()
     const { key } = event
     event.stopPropagation()
-    if (key === 'Tab') { close(); return }
     if (key === 'Escape') {
       event.preventDefault()
       if (section) back()
       else close()
       return
     }
+    if (open !== 'menu') return
+    if (key === 'Tab') { close(); return }
     const target = event.target as HTMLElement
     const inSub = sub.current?.contains(target)
     const horizontal = inSub && section === 'skin'
@@ -196,23 +215,23 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
   }
 
   return <>
-    <button className="gantt-view-trigger" type="button" ref={trigger} aria-haspopup="menu" aria-expanded={open}
+    <button className="gantt-view-trigger" type="button" ref={trigger} aria-haspopup="menu" aria-expanded={!!open}
       aria-controls={open ? id : undefined} onKeyDown={e => {
         if (open) { keys(e); return }
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
         e.preventDefault()
         focusRequest.current = e.key === 'ArrowUp' ? 'last' : 'first'
-        setOpen(true)
+        setOpen('menu')
       }} onClick={e => {
         if (open) close()
         else {
           e.currentTarget.focus({ preventScroll: true })
           focusRequest.current = e.detail === 0 ? 'first' : null
-          setOpen(true)
+          setOpen('menu')
         }
       }}>视图<WorkspaceIcon name="down" size={14} /></button>
     {open && createPortal(<div onKeyDown={keys} data-plan-busy="true">
-      <div ref={main} className="gv-menu" role="menu" aria-label="甘特图视图" id={id} inert={narrow && !!section}>
+      {open === 'menu' ? <div ref={main} className="gv-menu" role="menu" aria-label="甘特图视图" id={id} inert={narrow && !!section}>
         {branch('taskName')}
         {branch('completed')}
         <div role="separator" />
@@ -224,7 +243,23 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
         <div role="separator" />
         {branch('skin')}
         {branch('mode')}
-      </div>
+        {((indicators && onIndicatorsChange) || renderLayouts) && <div role="separator" />}
+        {indicators && onIndicatorsChange && branch('markers')}
+        {renderLayouts && <button type="button" role="menuitem" aria-haspopup="dialog" tabIndex={-1} data-view-layouts
+          onPointerEnter={e => { if (e.pointerType === 'mouse') hover(null) }} onClick={() => showLayouts(false)}>
+          <WorkspaceIcon name="template" size={16} />常用布局
+        </button>}
+      </div> : <div ref={main} className="gv-layout" role="dialog" aria-label="常用布局" id={id}>
+        <header>
+          <button type="button" aria-label="返回视图" autoFocus={open === 'layouts'} onClick={() => {
+            focusRequest.current = 'layouts'
+            setOpen('menu')
+          }}><WorkspaceIcon name="down" size={16} /></button>
+          <h2>常用布局</h2>
+          <button type="button" aria-label="关闭常用布局" onClick={() => close()}><WorkspaceIcon name="close" size={18} /></button>
+        </header>
+        <div className="gv-layout-body">{renderLayouts?.(open === 'saveAs')}</div>
+      </div>}
       {section && <div ref={sub} role="menu" aria-label={sections[section]} id={id + '-sub'}
         className="gv-menu gv-sub" onPointerEnter={cancelHover} data-stack={narrow || undefined}>
         {narrow && <button type="button" role="menuitem" data-back tabIndex={-1} onClick={back}>‹　返回视图</button>}
@@ -232,6 +267,18 @@ export default function GanttViewMenu({ value, onChange, canAdd }: Props) {
         {section === 'completed' && <>{check('strikeCompleted')}{check('fadeCompleted')}</>}
         {section === 'skin' && <div role="group" className="gv-skins">{GRID_SKINS.map(key => choice('skin', key, skins[key]))}</div>}
         {section === 'mode' && VIEW_MODES.map(key => choice('mode', key, modes[key]))}
+        {section === 'markers' && indicators && onIndicatorsChange && <>
+          {INDICATOR_META.map(({ key, label }) => <button type="button" role="menuitemcheckbox" key={key}
+            aria-checked={!!indicators[key]} tabIndex={-1} onClick={() => onIndicatorsChange({ ...indicators, [key]: !indicators[key] })}>
+            <Tick checked={!!indicators[key]} />{label}
+          </button>)}
+          {renderLayouts && canSaveLayout && <>
+            <div role="separator" />
+            <button type="button" role="menuitem" aria-haspopup="dialog" tabIndex={-1} data-save-layout onClick={() => showLayouts(true)}>
+              <WorkspaceIcon name="template" size={16} />保存为常用布局
+            </button>
+          </>}
+        </>}
       </div>}
     </div>, document.body)}
   </>

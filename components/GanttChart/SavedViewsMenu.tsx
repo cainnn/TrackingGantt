@@ -1,28 +1,33 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SavedGanttView } from '@/lib/clientViewState'
 import type { useProjectViews } from '@/lib/client/useProjectViews'
 import { uuid } from '@/lib/uuid'
 
-export default function SavedViewsMenu({ projectId, capture, apply, layouts, saveRequest = 0 }: {
+export default function SavedViewsMenu({ projectId, capture, apply, layouts, startNaming = false }: {
   projectId: string
   capture: () => Omit<SavedGanttView, 'id' | 'name'> | null
   apply: (view: SavedGanttView) => void
   layouts: ReturnType<typeof useProjectViews>
-  saveRequest?: number
+  startNaming?: boolean
 }) {
   const { preferences, loading, saving, readOnly, persist } = layouts
   const views = preferences?.views ?? []
   const [selected, setSelected] = useState(() => views.some(v => v.id === preferences?.currentView?.id) ? preferences!.currentView!.id : '')
   const [error, setError] = useState('')
-  const [naming, setNaming] = useState(false)
+  const [naming, setNaming] = useState(startNaming && !readOnly)
   const [name, setName] = useState('')
-  useEffect(() => { if (saveRequest > 0) setNaming(true) }, [saveRequest])
   const currentViewId = preferences?.currentView?.id
   useEffect(() => {
     setSelected(currentViewId && views.some(v => v.id === currentViewId) ? currentViewId : '')
   }, [currentViewId])
   const disabled = loading || saving || readOnly || !preferences
+  const controls = useRef<HTMLDivElement>(null)
+  // Disabling a focused save button or removing the name form can leave
+  // focus on the page. Keep Escape and Tab inside the open layout panel.
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) controls.current?.focus({ preventScroll: true })
+  }, [disabled, naming])
   const activate = async (view: SavedGanttView) => {
     if (disabled) return
     setError(''); setSelected(view.id)
@@ -47,7 +52,7 @@ export default function SavedViewsMenu({ projectId, capture, apply, layouts, sav
       setSelected(kind === 'current' ? '' : view.id); setNaming(false); setName('')
     }
   }
-  return <div className="space-y-3 text-sm">
+  return <div ref={controls} tabIndex={-1} className="space-y-3 text-sm">
     <p className="text-xs leading-5 text-gray-500">布局按账号和项目保存，包含视图选项、筛选、显示列、列宽、排序、折叠状态和时间轴位置。下次打开此项目会自动恢复。</p>
     <button type="button" disabled={disabled} className="h-9 w-full rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40" onClick={() => void save('current')}>{saving ? '保存中…' : '保存当前布局'}</button>
     {loading && <p role="status" className="text-xs text-gray-500">正在加载布局…</p>}
@@ -73,7 +78,7 @@ export default function SavedViewsMenu({ projectId, capture, apply, layouts, sav
     </> : <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-gray-400">还没有保存过常用布局</p>}
     {!naming && <button type="button" disabled={disabled} className="h-9 w-full rounded border border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100 disabled:opacity-40" onClick={() => setNaming(true)}>另存为常用布局</button>}
     {naming && <form className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3" onSubmit={e => { e.preventDefault(); void save('new') }} onKeyDown={e => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setNaming(false) }
+      if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); setNaming(false) }
     }}>
       <label className="block text-xs text-gray-600" htmlFor={`layout-name-${projectId}`}>布局名称</label>
       <input id={`layout-name-${projectId}`} autoFocus aria-label="布局名称" placeholder="例如：周例会、采购跟踪" maxLength={60} value={name} onChange={e => setName(e.target.value)} className="w-full rounded border border-gray-300 bg-white p-2" />
