@@ -95,7 +95,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     setSending(false)
     setReceipt({...result,delivery});setEnrolling(null);setSearch('');setExpanded(false);setExtra(null);setMessage('')
   }
-  const match=(m:{username:string})=>m.username.toLowerCase().includes(query)
+  const match=(m:{username:string;displayName?:string|null})=>[m.username,m.displayName].some(v=>v?.toLowerCase().includes(query))
   const filtered=members.filter(match)
   const available=extra?.filter(m=>!members.some(old=>old.id===m.id)&&match(m))
   const candidate=enrolling&&enrolling!=='new'?enrolling:undefined
@@ -143,7 +143,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
         const days=span && settings ? workdayCount(allocationCalendar(settings,member),span.start,span.end+1) : span?(workingDays(span.start,span.end,member.workdays)||span.end-span.start+1):0
         const hours=automatic ? round(capacityInSpan(target.task,settings,member)) : person?.hours ?? 0
         return <Fragment key={m.id}><div className="allocation-person"><label><input type="checkbox" checked={!!person} onChange={e=>e.target.checked?setHours(m.id,automatic?Math.min(100000,hours):legacyName&&!selected.length?meta?.effortHours??0:0):setSelected(prev=>prev.filter(p=>p.userId!==m.id))}/>
-          <i>{m.username.slice(0,1).toUpperCase()}</i><span>{m.username}{m.pending&&<small className="enroll-badge">待激活</small>}</span></label>
+          <i>{(m.displayName||m.username).slice(0,1).toUpperCase()}</i><span title={m.username}>{m.displayName&&m.displayName+' · '}{m.username}{m.pending&&<small className="enroll-badge">待激活</small>}</span></label>
           <label><input aria-label={m.username+'每天工时'} disabled={!person||!days||automatic||!!person.dailyHours||settings?.workloadMode==='estimate'} type="number" min="0" max="24" step=".01" value={person?.dailyHours&&!automatic?'':days&&person?round(hours/days):0} placeholder={person?.dailyHours?'按天':undefined}
             onChange={e=>setHours(m.id,Number(e.target.value)*days)}/> 小时/天</label>
           <label><input aria-label={m.username+'总工时'} disabled={!person||automatic||!!person.dailyHours} type="number" min="0" max={settings||!days?100000:Math.min(100000,days*24)} step=".01" value={person?hours:0}
@@ -157,7 +157,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
         <strong>工作区成员</strong>
         {!available&&!message&&<span role="status">正在搜索工作区…</span>}
         {available?.map(m=><button type="button" key={m.id} disabled={busy} onClick={()=>setEnrolling(m)}>
-          <span>{m.username}{m.pending&&<small className="enroll-badge">待激活</small>}{m.viewer?'（只读）':''}</span>
+          <span>{m.displayName&&m.displayName+' · '}{m.username}{m.pending&&<small className="enroll-badge">待激活</small>}{m.viewer?'（只读）':''}</span>
           <span>加入并分配</span>
         </button>)}
         {available?.length===0&&(query&&!filtered.length?

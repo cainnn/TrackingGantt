@@ -525,7 +525,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           setExpandAllSignal(n=>n+1)
           locateTask(id)
           return true
-        }}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.username} onLeave={e => {
+        }}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.displayName||user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
     }}>
       <header className="project-workspace-header">

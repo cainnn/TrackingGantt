@@ -7,7 +7,7 @@ import {postTeam} from '@/lib/client/teamRequest'
 export type DirectoryMember={
   calendar?:import('@/lib/workloadCalendar').Availability|null; calendarRevision?:number
   id:string; username:string; email:string|null; role:string; access:'view'|'edit'|null
-  pending?:boolean; canActivate?:boolean
+  pending?:boolean; canActivate?:boolean; displayName?:string|null
   project_right?:ProjectRight|null; owner?:boolean; super:boolean; projectManager?:boolean
 }
 export type InviteLink=CreatedInvitation
@@ -58,8 +58,8 @@ export async function sendActivation(result:EnrollmentResult):Promise<Delivery|u
   }
 }
 
-export function InviteLinks({links,mailReady,onSent,onClose,activation=false,initialDelivery}:{
-  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void;activation?:boolean;initialDelivery?:Delivery
+export function InviteLinks({links,mailReady,onSent,onClose,activation=false,initialDelivery,handoff=false}:{
+  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void;activation?:boolean;initialDelivery?:Delivery;handoff?:boolean
 }) {
   const [sent,setSent]=useState<string[]>(initialDelivery?.sent?[links[0].email]:[])
   const [copied,setCopied]=useState(''),[error,setError]=useState(initialDelivery?.error??''),[sending,setSending]=useState('')
@@ -75,7 +75,7 @@ export function InviteLinks({links,mailReady,onSent,onClose,activation=false,ini
   const local=/^(?:127\.|0\.0\.0\.0$|\[::1\]$|(?:.*\.)?localhost$)/.test(hostname)
   return <section className="team-editor invite-links" aria-live="polite">
     <h3>{activation?'激活链接已生成':'邀请链接已生成'}</h3>
-    <p>{mailReady?'可用团队邮箱发送，也可以单独复制链接。':'尚未配置 SMTP，请复制链接发给对应的受邀人。'}{activation?'请仅交给本人，7 天内有效。可在项目「人员」页重新生成。':'链接 7 天内有效，关闭后需重新生成。'}</p>
+    <p>{mailReady?'可用团队邮箱发送，也可以单独复制链接。':'尚未配置 SMTP，请复制链接发给对应的受邀人。'}{handoff?'请只交给接收人，关闭后可在「账号迁移」中重新生成。':activation?'请仅交给本人，7 天内有效。可在项目「人员」页重新生成。':'链接 7 天内有效，关闭后需重新生成。'}</p>
     {local&&<p className="invite-local-warning"><strong>此链接仅限本机打开。</strong> 邀请其他设备上的成员前，请使用对方能访问的网站地址。</p>}
     {links.map(link=>{
       const url=new URL(link.path,origin).href

@@ -10,18 +10,10 @@ import {postTeam,teamRequest} from '@/lib/client/teamRequest'
 import type {User} from '@/types'
 import UserProjectAccess from './UserProjectAccess'
 import TeamMailSettings from './TeamWorkspace/TeamMailSettings'
+import AccountMigration from './AccountMigration'
+import type {AccountRow as UserRow} from '@/lib/accountMigration'
 
 type AdminTab = 'users' | 'projects' | 'mail'
-
-interface UserRow {
-  id: string
-  username: string
-  email: string
-  role: string
-  pending?: boolean
-  team_role?: string | null
-  created_at: string
-}
 
 const ROLE_LABELS: Record<string, string> = {
   administrator: '超级管理员',
@@ -68,6 +60,7 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
   }
   const [newRole, setNewRole] = useState('admin')
   const [users, setUsers] = useState<UserRow[]>([])
+  const [migration,setMigration]=useState<UserRow|null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -230,9 +223,10 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
       )}
 
       {activeTab === 'mail' ? <TeamMailSettings key={teamId}/> :
-       activeTab === 'projects' ? <UserProjectAccess users={users.filter(u=>u.team_role || u.role==='administrator')} /> : (
+       activeTab === 'projects' ? <UserProjectAccess users={users.filter(u=>!u.disabled&&(u.team_role || u.role==='administrator'))} /> : (
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-x-auto">
-        <input className="console-search" type="search" aria-label="搜索全站账号" placeholder="按用户名或邮箱搜索" value={search} onChange={e=>setSearch(e.target.value)}/>
+        <input className="console-search" type="search" aria-label="搜索全站账号" placeholder="按用户名、姓名或邮箱搜索" value={search} onChange={e=>setSearch(e.target.value)}/>
+        <p className="am-caption">选择当前团队的账号，点击「账号迁移」可移交项目、转移任务或修改个人资料。</p>
         <table className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
@@ -244,9 +238,10 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
             </tr>
           </thead>
           <tbody>
-            {users.filter(u=>(u.username+' '+u.email).toLowerCase().includes(search.trim().toLowerCase())).map(u => (
+            {users.filter(u=>(u.username+' '+u.email+' '+(u.displayName||'')).toLowerCase().includes(search.trim().toLowerCase())).map(u => (
               <tr key={u.id} className="border-b border-gray-100 hover:bg-gray-50">
-                <td className="px-4 py-2.5 font-medium text-gray-900">{u.username}{u.pending&&<span className="enroll-badge">待激活</span>}</td>
+                <td className="px-4 py-2.5 font-medium text-gray-900">{u.username}{u.displayName&&<span className="am-realname">{u.displayName}</span>}{u.pending&&<span className="enroll-badge">待激活</span>}
+                  {u.disabled&&<span className="am-badge">{u.mergedInto?'已合并':'已停用'}</span>}</td>
                 <td className="px-4 py-2.5 text-gray-600">{u.email}</td>
                 <td className="px-4 py-2.5">
                   <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
@@ -290,14 +285,16 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
                         </div>
                       ) : (
                         <>
+                          {u.team_role&&!u.pending&&u.role!=='administrator'&&<button type="button" className="am-open"
+                            aria-label={u.username+'的账号迁移'} onClick={()=>setMigration(u)}>{u.mergedInto?'迁移记录':'账号迁移'}</button>}
                           <button
-                            disabled={u.pending} title={u.pending?'待激活成员需先通过邀请设置密码':undefined}
+                            disabled={u.pending||u.disabled} title={u.pending?'待激活成员需先通过邀请设置密码':undefined}
                             onClick={() => { setEditingPwdId(u.id); setNewPwd('') }}
                             className="text-xs text-blue-600 hover:text-blue-800 disabled:opacity-50"
                           >
                             改密码
                           </button>
-                          {u.role !== 'administrator' && <button
+                          {u.role !== 'administrator' && !u.disabled && <button
                             onClick={() => handleDelete(u)}
                             className="text-xs text-red-600 hover:text-red-800"
                           >
@@ -314,6 +311,8 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
         </table>
       </div>
       )}
+      {migration&&<AccountMigration key={migration.id} source={migration} users={users} teamName={teamName}
+        onSaved={fetchUsers} onClose={()=>setMigration(null)}/>}
     </section>
   )
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { authFetch, authFetchHeaders } from '@/lib/client/authFetch'
 
 interface AccessUser { id: string; username: string; role: string; team_role?: string | null }
-interface AccessProject { id: string; name: string; user_id: string; creator_name: string; member_ids: string[] }
+interface AccessProject { id: string; name: string; user_id: string; creator_name: string; owner_name: string; member_ids: string[] }
 type DragItem = { type: 'project' | 'user'; id: string }
 const DRAG_TYPE = 'application/x-gantt-association'
 
@@ -109,7 +109,7 @@ export default function UserProjectAccess({ users }: { users: AccessUser[] }) {
           <span className="select-none text-gray-400" aria-hidden="true">⠿</span>
           <div className="min-w-0 flex-1">
             <p className="break-words text-sm font-medium text-gray-900">{project.name}</p>
-            <p className="mt-1 text-xs text-gray-500">创建人：{project.creator_name}</p>
+            <p className="mt-1 text-xs text-gray-500">创建人　{project.creator_name}{project.owner_name!==project.creator_name&&<>　当前所有者　{project.owner_name}</>}</p>
           </div>
           {!isAdministrator && <button type="button" disabled={!canEdit}
             onClick={() => selectedUser && void associate(selectedUser.id, project.id, !linked)}

@@ -19,7 +19,7 @@ export async function downloadWorkspaceFile(entry:{id:string;file_name:string}) 
   setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
 
-export type ProjectCandidate={id:string;username:string;pending?:boolean;viewer?:boolean;workspaceOwner?:boolean}
+export type ProjectCandidate={id:string;username:string;displayName?:string;pending?:boolean;viewer?:boolean;workspaceOwner?:boolean}
 export function enrollmentOptions(project:string) {
   return teamRequest<{members:ProjectCandidate[];mailReady:boolean}>('/api/team-directory?'+new URLSearchParams({project,candidates:'1'}))
 }
