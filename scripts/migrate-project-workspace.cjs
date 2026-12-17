@@ -4,6 +4,7 @@ const path=require('node:path')
 const preserve=process.argv.includes('--preserve-accounts')
 const dryRun=process.argv.includes('--dry-run')
 const files=[
+  'migrate-username-case-insensitive.sql',
   'migrate-project-progress-mode.sql','migrate-project-settings.sql',
   'migrate-project-workspace.sql','migrate-workspace-team.sql',
   'migrate-workspace-tenants.sql','migrate-workspace-with-project-templates.sql',
@@ -11,6 +12,7 @@ const files=[
   'migrate-workspace-views.sql','migrate-team-directory.sql','migrate-team-mail-settings.sql',
   'migrate-status-versions.sql','migrate-project-rights.sql','migrate-team-workload.sql','migrate-team-subscriptions.sql',
   'migrate-team-pending.sql',
+  'migrate-workspace-user-migrations.sql',
 ]
 
 // The SQL files also run standalone. Keep the outer transaction here so that

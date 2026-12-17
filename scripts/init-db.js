@@ -40,10 +40,11 @@ async function ensureDatabaseExists() {
 }
 
 async function initDatabase() {
+  let client;
   try {
     console.log('正在初始化数据库...');
     await ensureDatabaseExists();
-    const client = await pool.connect();
+    client = await pool.connect();
     console.log('✓ 已连接到数据库');
 
     // 读取SQL文件
@@ -53,6 +54,7 @@ async function initDatabase() {
     // 执行SQL
     console.log('正在执行SQL脚本...');
     await client.query(sql);
+    await client.query(fs.readFileSync(path.join(__dirname, 'migrate-username-case-insensitive.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-project-memberships.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-project-progress-mode.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-project-settings.sql'), 'utf8'));
@@ -76,6 +78,7 @@ async function initDatabase() {
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-team-workload.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-team-subscriptions.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrate-team-pending.sql'), 'utf8'));
+    await client.query(fs.readFileSync(path.join(__dirname, 'migrate-workspace-user-migrations.sql'), 'utf8'));
     console.log('✓ 数据库初始化完成');
 
     // 显示测试数据
@@ -105,13 +108,12 @@ async function initDatabase() {
       console.log(`  \n提示：也可以访问 http://localhost:3000/register 注册新账号`);
     }
 
-    client.release();
-    await pool.end();
-
   } catch (err) {
     console.error('数据库初始化失败：', err.message);
+    process.exitCode = 1;
+  } finally {
+    client?.release();
     await pool.end();
-    process.exit(1);
   }
 }
 

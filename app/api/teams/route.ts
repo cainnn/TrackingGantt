@@ -10,7 +10,7 @@ export function GET(req:NextRequest) {
       LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=$1
       WHERE $2 OR m.user_id IS NOT NULL ORDER BY t.name,t.id`,[user.userId,user.role==='administrator'])).rows
     const members=(await db.query(`SELECT u.id,u.username,m.role,u.pending_activation AS pending FROM team_members m JOIN users u ON u.id=m.user_id
-      WHERE m.team_id=$1 AND ($2 OR m.user_id=$3) ORDER BY u.username`,[user.teamId,managesWorkspace(user),user.userId])).rows
+      WHERE m.team_id=$1 AND u.disabled_at IS NULL AND ($2 OR m.user_id=$3) ORDER BY u.username`,[user.teamId,managesWorkspace(user),user.userId])).rows
     return {teams,members,current:user.teamId}
   })
 }
@@ -40,7 +40,7 @@ export function POST(req:NextRequest) {
     }
     const target=id(data.user)
     if (target===user.userId) throw new InputError('请由其他所有者管理自己的角色')
-    const old=(await db.query('SELECT m.role,u.role AS account_role,u.pending_activation,u.email FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 FOR UPDATE OF m',[user.teamId,target])).rows[0]
+    const old=(await db.query('SELECT m.role,u.role AS account_role,u.pending_activation,u.email FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 AND u.disabled_at IS NULL FOR UPDATE OF m',[user.teamId,target])).rows[0]
     if (!old || old.account_role==='administrator' || (old.role==='owner' && user.role!=='administrator')) throw new InputError('无法管理该成员',403)
     if (data.action==='role') {
       if(old.pending_activation)throw new InputError('请在成员激活账号后调整工作区角色',409)

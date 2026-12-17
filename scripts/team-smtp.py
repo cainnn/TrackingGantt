@@ -67,11 +67,19 @@ def main():
             message = EmailMessage()
             message["From"] = data["sender"]
             message["To"] = data["recipient"]
+            message["Date"] = format_datetime(datetime.now(timezone.utc))
+            if data.get("messageId"):
+                message["Message-ID"] = test_message_id({"testId": data["messageId"], "sender": data["sender"]})
             activation = data.get("activation", False)
-            message["Subject"] = ("请激活账号 · " if activation else "邀请加入 ") + data["team"]
+            handoff = activation and data.get("handoff") and data.get("project")
+            message["Subject"] = ("请激活个人账号并接管项目 · " + data["project"] if handoff
+                                  else ("请激活账号 · " if activation else "邀请加入 ") + data["team"])
             scope = ("项目「" + data["project"] + "」 · " + data["right"]
                      if data.get("project") else "加入工作区后，项目访问权限由管理员另行分配。")
-            if activation:
+            if handoff:
+                text = "「" + data["team"] + "」邀请你成为「" + data["project"] + "」的项目所有者。"
+                text += "\n\n请打开下方链接，设置个人密码并确认接管。原有任务分配、历史记录和已登记工时将保持不变。\n\n"
+            elif activation:
                 text = "「" + data["team"] + "」已为你创建账号。\n" + scope
                 text += "\n\n打开下方链接设置密码即可激活账号，查看分配给你的任务。以后可用本邮箱和密码登录。"
             else:

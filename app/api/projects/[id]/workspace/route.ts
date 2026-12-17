@@ -25,7 +25,7 @@ import {validMemberHours,type EnrollmentResult} from '@/lib/projectEnrollment'
 
 type RosterEntry=Awaited<ReturnType<typeof projectMembers>>[number]
 function allocationMember(m:RosterEntry) {
-  return {id:m.id,username:m.username,...(m.calendar&&{calendar:m.calendar}),role:m.super?'administrator':m.access==='view'?'view':'admin',
+  return {id:m.id,username:m.username,...(m.displayName&&{displayName:m.displayName}),...(m.calendar&&{calendar:m.calendar}),role:m.super?'administrator':m.access==='view'?'view':'admin',
     ...(m.pending&&{pending:true}),...(m.project_right&&m.role!=='viewer'&&{project_right:m.project_right})}
 }
 

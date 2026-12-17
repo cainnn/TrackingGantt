@@ -5,6 +5,7 @@ export interface User {
   subscription?: import('../lib/subscription').SubscriptionSummary
   id: string
   username: string
+  displayName?: string | null
   email: string
   role: 'administrator' | 'admin' | 'view'
   created_at: string

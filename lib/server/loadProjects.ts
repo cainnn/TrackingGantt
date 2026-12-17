@@ -9,7 +9,7 @@ import {virtualAllocations} from './virtualAllocations'
 export async function attachLoadData(db:PoolClient,user:JwtPayload,projects:(LoadProject&ProjectGrant)[]) {
   const byId=new Map(projects.map(p=>[p.id,p]))
   const full=projects.filter(p=>p.project_right!=='limited').map(p=>p.id)
-  const members=await db.query(`SELECT m.project_id, u.id, u.username, tm.workload_calendar AS calendar
+  const members=await db.query(`SELECT m.project_id, u.id, u.username, u.display_name AS "displayName", tm.workload_calendar AS calendar
       FROM project_memberships m JOIN projects p ON p.id=m.project_id
       JOIN users u ON u.id=m.user_id
       LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=u.id

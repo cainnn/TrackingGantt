@@ -17,7 +17,8 @@ export async function GET(req: NextRequest) {
   if (!auth.ok || block) return block!
   try {
     const all = req.nextUrl.searchParams.get('scope') === 'all'
-    const result = await pool.query(`SELECT u.id,u.username,u.email,u.created_at,u.role,u.pending_activation AS pending,m.role AS team_role
+    const result = await pool.query(`SELECT u.id,u.username,u.email,u.display_name AS "displayName",u.disabled_at IS NOT NULL AS disabled,
+      u.merged_into AS "mergedInto",u.created_at,u.role,u.pending_activation AS pending,m.role AS team_role
       FROM users u LEFT JOIN team_members m ON m.user_id=u.id AND m.team_id=$1
       WHERE $2 OR m.user_id IS NOT NULL OR u.role='administrator' ORDER BY u.created_at,u.id`,[auth.value.teamId,all])
     return NextResponse.json(success(result.rows))
@@ -73,7 +74,7 @@ export async function PUT(req: NextRequest) {
   try {
     const passwordHash = await bcrypt.hash(body.password, 10)
     const result = await pool.query(
-      `UPDATE users u SET password_hash=$1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 AND NOT u.pending_activation RETURNING u.id`,
+      `UPDATE users u SET password_hash=$1,session_version=session_version+1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 AND NOT u.pending_activation AND u.disabled_at IS NULL RETURNING u.id`,
       [passwordHash,body.userId],
     )
     if (!result.rowCount) return NextResponse.json(failure('用户不存在或尚未通过邀请链接激活', 404), { status: 404 })
@@ -107,6 +108,11 @@ export async function DELETE(req: NextRequest) {
     if ((await client.query("SELECT 1 FROM team_members WHERE user_id=$1 AND role='owner' LIMIT 1",[body.userId])).rowCount) {
       await client.query('ROLLBACK')
       return NextResponse.json(failure('该账号仍是团队所有者', 409), { status: 409 })
+    }
+    if ((await client.query(`SELECT 1 FROM account_migrations WHERE source_id=$1 OR target_id=$1
+          UNION ALL SELECT 1 FROM project_original_creators WHERE creator_id=$1 LIMIT 1`,[body.userId])).rowCount) {
+      await client.query('ROLLBACK')
+      return NextResponse.json(failure('此账号关联迁移历史，请保留账号并使用停用功能',409),{status:409})
     }
     await client.query('DELETE FROM users WHERE id = $1', [body.userId])
     await client.query('COMMIT')

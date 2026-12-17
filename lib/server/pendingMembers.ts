@@ -11,7 +11,7 @@ import {emailAddress,issueInvite} from './teamInvites'
 type Project = ProjectGrant & {id:string;user_id:string}
 type Recipient = {
   id:string;username:string;email:string;pending_activation:boolean
-  pending_created_by:string|null;team_role:string|null;role:string
+  pending_created_by:string|null;team_role:string|null;role:string;disabled_at?:Date|null
 }
 
 function assertManager(user:JwtPayload,project:Project) {
@@ -33,8 +33,12 @@ async function sendableLink(db:PoolClient,user:JwtPayload,project:Project,member
   return {links:[origin?{...link,origin}:link],mailReady:!!origin}
 }
 
-export async function renewActivation(db:PoolClient,user:JwtPayload,project:Project,member:string) {
+export async function renewActivation(db:PoolClient,user:JwtPayload,project:Project,member:string,ownership=false) {
   assertManager(user,project)
+  if(!ownership&&(await db.query(`SELECT 1 FROM team_email_invites WHERE activation_user_id=$1
+    AND handoff_source_id IS NOT NULL AND status='pending'`,[member])).rowCount) {
+    throw new InputError('该账号有项目交接邀请，请在超级管理中心的「账号迁移」中重新生成',409)
+  }
   return sendableLink(db,user,project,member)
 }
 
@@ -50,7 +54,7 @@ export async function enrollProjectMember(db:PoolClient,user:JwtPayload,project:
   const team=user.teamId!
   let recipient:Recipient
   let created=false
-  const source=`SELECT u.id,u.username,u.email,u.pending_activation,u.pending_created_by,tm.role AS team_role,u.role
+  const source=`SELECT u.id,u.username,u.email,u.pending_activation,u.pending_created_by,u.disabled_at,tm.role AS team_role,u.role
     FROM users u LEFT JOIN team_members tm ON tm.user_id=u.id AND tm.team_id=$1`
   if(values.memberId!==undefined) {
     if(values.name!==undefined||values.email!==undefined)throw new InputError('请选已有成员或填写新成员信息')
@@ -83,6 +87,7 @@ export async function enrollProjectMember(db:PoolClient,user:JwtPayload,project:
       created=true
     }
   }
+  if(recipient.disabled_at)throw new InputError('该成员已停用，请选择其他成员',409)
   if(recipient.role==='administrator'&&recipient.team_role!=='owner')throw new InputError('请选择当前工作区成员',403)
   // A workspace viewer sees the entire project when added as read-only.
   // Matching an email must not silently widen an assigned-only request.

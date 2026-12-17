@@ -16,6 +16,7 @@ export interface JwtPayload {
   username: string
   role: 'administrator' | 'admin' | 'view'
   teamId?: string
+  sessionVersion?: number
   teamRole?: string
   subscription?: import('./subscription').SubscriptionSummary
   shareProjectId?: string

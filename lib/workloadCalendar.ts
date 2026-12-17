@@ -5,6 +5,7 @@ export interface Availability { hoursPerDay:number; workdays:number[] }
 export interface LoadMember {
   id:string
   username:string
+  displayName?:string|null
   calendar?:Availability|null
 }
 export type DailyHours = Record<string,number>

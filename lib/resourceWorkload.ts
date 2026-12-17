@@ -196,7 +196,8 @@ export function resourceWorkload({projects,tasks,allocations=[],start,days,scope
       // Project overrides still control the schedule. The workspace availability
       // is the single denominator across projects, independent of project filters.
       const resource=local.get(name)??local.get(savedName)??{name,...personal}
-      return branch('member','member:'+uid,{...resource,name},personal)
+      const label=info?.displayName&&info.displayName!==name?info.displayName+' · '+name:name
+      return branch('member','member:'+uid,{...resource,name:label},personal)
     }
     function legacy(name:string){
       const unassigned=name==='未分配'

@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
 
     const result = await pool.query(
       `SELECT id,username,email,password_hash,role,(email=$1 OR lower(username)=lower($1)) AS direct
-       FROM users WHERE NOT pending_activation AND (lower(trim(email))=lower($1) OR lower(username)=lower($1))
+       FROM users WHERE NOT pending_activation AND disabled_at IS NULL AND (lower(trim(email))=lower($1) OR lower(username)=lower($1))
        ORDER BY (email=$1) DESC, (lower(username)=lower($1)) DESC LIMIT 2`,
       [login.trim()]
     )

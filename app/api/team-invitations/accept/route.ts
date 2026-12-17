@@ -7,6 +7,7 @@ import {teamSession} from '@/lib/server/teamSession'
 import {canHonorInvitation,inviteDigest} from '@/lib/server/teamInvites'
 import { conversionSource, convertResource } from '@/lib/server/convertResource'
 import {reservedUsername} from '@/lib/server/accountScope'
+import {checkHandoffInvite,finishInvitedHandoff} from '@/lib/server/accountHandoff'
 
 export async function POST(req:NextRequest) {
   const db=await pool.connect()
@@ -26,9 +27,10 @@ export async function POST(req:NextRequest) {
     if(invite.conversion_resource_id&&!includesBenefit(workspace.plan,'conversion'))throw new InputError(benefitMessage('conversion'),403)
     const source=invite.conversion_resource_id?await conversionSource(db,invite.project_id,invite.conversion_resource_id):null
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[invite.email])
-    const accounts=(await db.query('SELECT id,username,password_hash,pending_activation FROM users WHERE lower(trim(email))=$1 FOR UPDATE',[invite.email])).rows
+    const accounts=(await db.query('SELECT id,username,password_hash,pending_activation,disabled_at FROM users WHERE lower(trim(email))=$1 FOR UPDATE',[invite.email])).rows
     if(accounts.length>1) throw new InputError('此邮箱关联了多个历史账号，请联系管理员确认邮箱',409)
     const existing=accounts[0]
+    if(existing?.disabled_at) throw new InputError('此账号已停用，请联系管理员',403)
     const activation=!!invite.activation_user_id
     if(activation){
       if(!existing?.pending_activation || existing.id!==invite.activation_user_id || !invite.project_id || source) {
@@ -45,11 +47,14 @@ export async function POST(req:NextRequest) {
     }else if(existing?.pending_activation){
       throw new InputError('请先通过原项目的激活链接设置密码，再接受这份邀请',409)
     }
+    const handoff=invite.handoff_source_id ? await checkHandoffInvite(db,invite,existing?.id) : null
     if(data.action==='preview'){
       await db.query('COMMIT')
       return NextResponse.json({ok:true,value:{team:workspace.name,project:invite.project_name,projectId:invite.project_id,email:invite.email,existing:!!existing&&!activation,
-        ...(activation&&{activation:true,username:existing.username}),projectRight:invite.project_right??invite.access_mode,accountRole:invite.account_role,conversion:source?.name}})
+        ...(activation&&{activation:true,username:existing.username}),...(handoff&&{handoff:true}),
+        projectRight:handoff?'admin':invite.project_right??invite.access_mode,accountRole:invite.account_role,conversion:source?.name}})
     }
+    if(handoff&&data.acceptOwnership!==true)throw new InputError('请确认接管该项目')
     if(data.action!=='accept'||typeof data.password!=='string'||!data.password||data.password.length>256) throw new InputError('请输入密码')
     let userId=existing?.id
     if(activation){
@@ -66,6 +71,7 @@ export async function POST(req:NextRequest) {
     if(!activation)await db.query('INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[workspace.id,userId,invite.project_id?'member':invite.account_role])
     if(!activation && invite.project_id) await db.query('INSERT INTO project_memberships(project_id,user_id,access_mode,project_right) SELECT id,$2,$3,$5 FROM projects WHERE id=$1 AND team_id=$4 ON CONFLICT DO NOTHING',[invite.project_id,userId,invite.access_mode,workspace.id,invite.project_right])
     await db.query("UPDATE team_email_invites SET status='accepted' WHERE id=$1",[invite.id])
+    if(handoff)await finishInvitedHandoff(db,invite,handoff)
     if(source) await convertResource(db,invite.project_id,source.id,userId)
     const response=await teamSession(db,req,userId,workspace.id)
     await db.query('COMMIT')

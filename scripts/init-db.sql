@@ -243,6 +243,13 @@ CREATE TRIGGER update_dependencies_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
 
+-- Seed only on first setup. After the workspace has been initialized, a
+-- retired/renamed account must never be recreated by a subsequent deploy.
+DO $initial_accounts$
+BEGIN
+IF to_regclass('public.team_members') IS NOT NULL AND EXISTS (SELECT 1 FROM users) THEN
+  RETURN;
+END IF;
 -- 保留历史普通账号
 INSERT INTO users (username, email, password_hash, role)
 VALUES ('administrator', 'administrator@example.com', '$2b$10$Zwy3LDurO3iD6N7Bowlj0uZDvAg33n7R7adAFsKzjN1FzL7RUn3pS', 'admin')
@@ -278,3 +285,5 @@ ON CONFLICT (username) DO NOTHING;
 INSERT INTO users (username, email, password_hash, role)
 VALUES ('view', 'view@example.com', '$2b$10$BHI8V2g7p395KMBww8kGVOi9eQ7WDWg8i9bB9s42xz.7lIRPgQmG6', 'view')
 ON CONFLICT (username) DO NOTHING;
+END;
+$initial_accounts$;

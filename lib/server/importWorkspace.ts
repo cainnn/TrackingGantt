@@ -15,7 +15,7 @@ export async function importDirectory(db: PoolClient, user: JwtPayload, project?
     throw new InputError('需要项目编辑权限才能导入',403)
   }
   const members = roster ?? (await db.query<{id:string;username:string}>(`SELECT u.id,u.username FROM users u
-        JOIN team_members tm ON tm.user_id=u.id WHERE tm.team_id=$1 ORDER BY u.username,u.id`,[user.teamId])).rows
+        JOIN team_members tm ON tm.user_id=u.id WHERE tm.team_id=$1 AND u.disabled_at IS NULL ORDER BY u.username,u.id`,[user.teamId])).rows
   const resources = await db.query(`SELECT r.id,r.name,COALESCE(x.kind,r.kind) AS kind,x.resource_id IS NOT NULL AS linked
     FROM team_resources r LEFT JOIN project_resources x ON x.resource_id=r.id AND x.project_id=$2
     WHERE r.team_id=$1 ORDER BY linked DESC,r.name,r.id`,[user.teamId,project ?? null])

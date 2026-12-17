@@ -33,6 +33,9 @@ export async function canHonorInvitation(db:Pick<PoolClient,'query'>,invite:Pend
 
 export async function issueInvite(db:PoolClient,team:string,project:string|null,email:string,role:string,
   grant:{mode:string;right:ProjectRight|null},inviter:string,resource:string|null=null,activationUser:string|null=null) {
+  if ((await db.query('SELECT 1 FROM users WHERE lower(trim(email))=$1 AND disabled_at IS NOT NULL',[email])).rowCount) {
+    throw new InputError('该邮箱所属账号已停用，请联系管理员',409)
+  }
   if(project && !await recipientAllowed(db,team,email,grant.mode,grant.right)) {
     throw new InputError('该邮箱属于工作区只读成员。如需开放全部任务的查看权限，请选择「只读」。',409)
   }

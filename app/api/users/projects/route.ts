@@ -11,9 +11,10 @@ export async function GET(req: NextRequest) {
   try {
     const access = projectAccessSql(auth.value, 1, 'manage')
     const result = await pool.query(`
-      SELECT p.id, p.name, p.user_id, u.username AS creator_name,
+      SELECT p.id, p.name, p.user_id, COALESCE(o.creator_name,u.username) AS creator_name, u.username AS owner_name,
         ARRAY(SELECT pm.user_id FROM project_memberships pm WHERE pm.project_id = p.id) AS member_ids
-      FROM projects p JOIN users u ON u.id = p.user_id WHERE ${access.sql} ORDER BY p.created_at DESC, p.id
+      FROM projects p JOIN users u ON u.id = p.user_id LEFT JOIN project_original_creators o ON o.project_id=p.id
+      WHERE ${access.sql} ORDER BY p.created_at DESC, p.id
     `,access.values)
     return NextResponse.json(success(result.rows))
   } catch (error) {
@@ -35,7 +36,7 @@ async function changeMembership(req: NextRequest, associate: boolean) {
   try {
     await client.query('BEGIN')
     // Lock the target user while checking their role and updating an association.
-    const user = await client.query(`SELECT u.role FROM users u WHERE u.id=$1 AND (u.role='administrator' OR EXISTS
+    const user = await client.query(`SELECT u.role FROM users u WHERE u.id=$1 AND u.disabled_at IS NULL AND (u.role='administrator' OR EXISTS
         (SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id=$2)) FOR UPDATE`,[userId,auth.value.teamId])
     const access = projectAccessSql(auth.value, 2, 'manage')
     const project = await client.query(`SELECT p.id FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR SHARE OF p`,[projectId,...access.values])

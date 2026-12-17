@@ -24,7 +24,8 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
     try {
       const result = await pool.query(`${accountScope} AND ($2::uuid IS NOT NULL OR t.legacy)`, [auth.value.userId, auth.value.teamId ?? null])
       const user = result.rows[0]
-      if (!user || !['administrator', 'admin', 'view'].includes(user.role)) return failure('Unauthorized', 401)
+      if (!user || (auth.value.sessionVersion ?? 0) !== user.sessionVersion ||
+          !['administrator', 'admin', 'view'].includes(user.role)) return failure('Unauthorized', 401)
       let {subscription}=accountDetails(user)
       if (subscription.autoRenew && subscription.daysLeft===0) subscription=await settleRenewal(user.teamId)
       if(subscription.expired && !['/api/auth/session','/api/subscription','/api/teams'].includes(req.nextUrl.pathname)) {

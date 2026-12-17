@@ -22,18 +22,18 @@ export function GET(req:NextRequest) {
     if(params.has('candidates')) {
       if(!project) throw new InputError('请选择项目')
       if(!manage) throw new InputError('需要项目人员管理权限',403)
-      const candidates=await db.query(`SELECT u.id,u.username,u.pending_activation AS pending,tm.role='viewer' AS viewer,tm.role='owner' AS owner FROM team_members tm JOIN users u ON u.id=tm.user_id
-        WHERE tm.team_id=$1 AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=$2 AND pm.user_id=u.id)
+      const candidates=await db.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.pending_activation AS pending,tm.role='viewer' AS viewer,tm.role='owner' AS owner FROM team_members tm JOIN users u ON u.id=tm.user_id
+        WHERE tm.team_id=$1 AND u.disabled_at IS NULL AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=$2 AND pm.user_id=u.id)
         ORDER BY u.username,u.id`,[team,project])
-      return {mailReady,members:candidates.rows.map(({id,username,viewer,owner,pending})=>({id,username,...(pending&&{pending:true}),...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
+      return {mailReady,members:candidates.rows.map(({id,username,displayName,viewer,owner,pending})=>({id,username,...(displayName&&{displayName}),...(pending&&{pending:true}),...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
     }
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
     const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId)
       .map(({activationCreator,...m})=>({...m,...(m.pending&&manage&&{canActivate:manager||activationCreator===user.userId})})) :
-      (await db.query(`SELECT u.id,u.username,u.email,m.role,u.pending_activation AS pending,
+      (await db.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.email,m.role,u.pending_activation AS pending,
       u.role='administrator' AS super,NULL AS access,m.workload_calendar AS calendar,m.workload_revision AS "calendarRevision"
       FROM team_members m JOIN users u ON u.id=m.user_id
-      WHERE m.team_id=$1 ORDER BY u.username,u.id`,[team])).rows
+      WHERE m.team_id=$1 AND u.disabled_at IS NULL ORDER BY u.username,u.id`,[team])).rows
     const inviteAccess=projectAccessSql(user,3,'manage')
     const invites=manage?(await db.query(`SELECT i.id,i.email,i.account_role,
       CASE WHEN i.activation_user_id IS NULL THEN i.access_mode ELSE pm.access_mode END AS access_mode,
@@ -124,7 +124,7 @@ export function POST(req:NextRequest) {
       if (data.projectManager && access !== 'edit') throw new InputError('项目经理需要项目编辑权限')
       const result=await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode,project_right)
         SELECT $2,m.user_id,$4,$5 FROM team_members m JOIN users u ON u.id=m.user_id WHERE m.team_id=$1 AND m.user_id=ANY($3::uuid[])
-          AND (u.role<>'administrator' OR m.role='owner') AND (m.role<>'viewer' OR ($4='view' AND $5::text IS NULL))
+          AND u.disabled_at IS NULL AND (u.role<>'administrator' OR m.role='owner') AND (m.role<>'viewer' OR ($4='view' AND $5::text IS NULL))
         ON CONFLICT(project_id,user_id) DO UPDATE SET access_mode=excluded.access_mode,project_right=excluded.project_right`,[team,project,ids,grant.mode,grant.right])
       if(result.rowCount!==ids.length) throw new InputError('请选择本团队的成员')
       if (data.projectManager) {
@@ -148,7 +148,8 @@ export function POST(req:NextRequest) {
       if(data.member){
         const member=id(data.member)
         if(data.emails) throw new InputError('请选择一位成员或填写一个邮箱')
-        const active=await db.query(`SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2`,[team,member])
+        const active=await db.query(`SELECT tm.role FROM team_members tm JOIN users u ON u.id=tm.user_id
+          WHERE tm.team_id=$1 AND tm.user_id=$2 AND u.disabled_at IS NULL`,[team,member])
         if(!active.rowCount) throw new InputError('请选择当前工作区的已激活成员',409)
         await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode,project_right)
           VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[project,member,active.rows[0].role==='viewer'?'view':mode.mode,active.rows[0].role==='viewer'?null:mode.right])
@@ -158,6 +159,7 @@ export function POST(req:NextRequest) {
     if(data.action==='revoke'||data.action==='renew'){
       const invite=(await db.query("SELECT * FROM team_email_invites WHERE id=$1 AND team_id=$2 AND status='pending' FOR UPDATE",[id(data.invite),team])).rows[0]
       if(!invite || (project && project!==invite.project_id)) throw new InputError('邀请不存在或已接受',404)
+      if(invite.handoff_source_id)throw new InputError('请在超级管理中心的「账号迁移」中管理交接邀请',409)
       if(invite.project_id && !project && !managesProjectPeople(user,await projectScope(db,user,invite.project_id,true))) throw new InputError('需要项目人员管理权限',403)
       if(data.action==='revoke'){await db.query("UPDATE team_email_invites SET status='revoked' WHERE id=$1",[invite.id]);return true}
       if(invite.activation_user_id){

@@ -4,7 +4,8 @@ import {subscriptionSummary, type License} from '../subscription'
 // system administrator may select a team for platform operations without joining it.
 // This does not confer the owner's access to that team's projects.
 export const accountScope = `
-  SELECT u.id, u.username, u.email, t.id AS "teamId", t.name AS "teamName",
+  SELECT u.id, u.username, u.email, u.display_name AS "displayName", u.session_version AS "sessionVersion",
+    t.id AS "teamId", t.name AS "teamName",
     s.plan, s.ends_at, s.auto_renew, statement_timestamp() AS now,
     COALESCE(m.role,'platform') AS "teamRole",
     CASE WHEN u.role='administrator' THEN 'administrator'
@@ -12,7 +13,7 @@ export const accountScope = `
   FROM users u JOIN teams t ON ($2::uuid IS NULL OR t.id=$2)
   JOIN team_subscriptions s ON s.team_id=t.id
   LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=u.id
-  WHERE u.id=$1 AND NOT u.pending_activation AND (u.role='administrator' OR m.user_id IS NOT NULL)`
+  WHERE u.id=$1 AND NOT u.pending_activation AND u.disabled_at IS NULL AND (u.role='administrator' OR m.user_id IS NOT NULL)`
 
 export function accountDetails<T extends {plan:License;ends_at:Date|null;auto_renew:boolean;now:Date}>(row:T) {
   const {plan,ends_at,auto_renew,now,...user}=row
