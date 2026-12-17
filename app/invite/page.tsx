@@ -33,7 +33,7 @@ export default function InvitePage(){
     {invite&&<form onSubmit={async e=>{
       e.preventDefault();const values=new FormData(e.currentTarget);setError('');setBusy(true)
       try{const result=await requestInvite('accept',token,{username:String(values.get('username')??''),password:String(values.get('password'))})
-        dispatch(setProjects([]));dispatch(setCredentials(result));router.replace(invite.projectId?'/projects/'+invite.projectId:'/dashboard?view=mine')
+        dispatch(setProjects([]));dispatch(setCredentials(result));router.replace(invite.projectId?'/projects/'+invite.projectId:'/dashboard')
       }catch(err){setError((err as Error).message)}finally{setBusy(false)}
     }}><p>{invite.email}{invite.project&&' · '+invite.project}</p>
     {invite.project?<div className="invite-scope"><strong>{isProjectRight(invite.projectRight)?PROJECT_RIGHTS[invite.projectRight].label:invite.projectRight==='edit'?'可编辑':'只读'}</strong>

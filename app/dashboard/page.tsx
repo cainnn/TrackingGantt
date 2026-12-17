@@ -63,8 +63,8 @@ export default function DashboardPage() {
   },[])
   useEffect(()=>{
     if(user && user.role!=='administrator' && activeTab==='users'){
-      window.history.replaceState(null,'','/dashboard?view=mine')
-      setActiveTab('mine')
+      window.history.replaceState(null,'','/dashboard')
+      setActiveTab('projects')
     }
   },[user,activeTab])
   const {loading,error:loadError,generation}=useVisibleProjects(refresh)
@@ -199,7 +199,7 @@ export default function DashboardPage() {
           <WorkspaceIcon name="lock" size={26}/><h2>{FEATURE_NAMES[needed]}</h2>
           <p>当前为 {PLAN_NAMES[sub.plan]}，开通 {PLAN_NAMES[MIN_PLAN[needed]]} 或更高版本后可使用此功能。</p>
           <button className="sub-primary" onClick={()=>navigate('subscription')}>查看套餐与权益</button></section>:
-        activeTab==='teams'?<Teams onEnter={()=>{navigate('mine')}} onSubscription={()=>navigate('subscription')}/>:
+        activeTab==='teams'?<Teams onEnter={()=>navigate('projects')} onSubscription={()=>navigate('subscription')}/>:
          activeTab==='message'?<Discussions key={user.teamId} projects={projects} userId={user.id} readOnly={isViewOnly}/>:activeTab==='time'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:
          activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}/>:
          activeTab === 'portfolios' ? <PortfolioManager projects={projects} readOnly={isViewOnly} /> : activeTab === 'users' && isAdministrator ? (

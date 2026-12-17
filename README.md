@@ -2,6 +2,7 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## 项目页操作
 
+- 登录后默认打开「所有项目」，显示当前工作区内有权访问的项目。登录仍有效时，打开网站首页可直接进入此页。切换工作区或接受工作区邀请后也会显示项目列表。项目邀请和分享链接仍直接打开对应项目。
 - 点击项目名左侧的文件夹返回「所有项目」。用星标收藏项目后，可在「所有项目」选择「星标优先」。星标按账号保存在当前浏览器，其他成员看不到。
 - 点击右上角的时钟查看「状态日期版本」，点击齿轮打开「项目设置」。更改项目状态立即生效。切换进度模式可先预览，再通过「保存」确认。手机上从标题行的「更多项目操作」打开设置，从甘特图的「更多工具」查看版本。有保存版本权限的用户还可以从「更多工具 → 历史版本」浏览常规计划快照。
 - 左侧「我的任务」汇总当前工作区中分配给本账号的任务。项目内可用「筛选器 → 只看分配给我的任务」缩小范围。成员可以从「任务协作」核对并校正本人的计划工期，详见[在状态日期模式下校正本人工期](#在状态日期模式下校正本人工期)。
@@ -141,7 +142,7 @@ npm run db:init
 
 默认会写入以下测试账号：
 
-- 唯一超级管理员为 `admin`。登录后打开「超级管理中心」。
+- 唯一超级管理员为 `admin`。登录后可从左侧导航打开「超级管理中心」。
 - 历史账号 `root` 和 `administrator` 保留身份、原密码及项目关联，以普通成员身份登录。
 - 预置成员包括 `adminqu`、`adminnn`、`admingl` 等。
 - 预置成员密码：均为 `用户名 + 123`，例如 `adminqu123`
@@ -328,8 +329,6 @@ node --env-file=.env.local scripts/migrate-project-view-preferences.cjs
 日期输入支持 `20260814`、`260814` 和 `0814`（当前年份的 8 月 14 日），以及带分隔符的日期。Enter、Tab 或离开输入框后确认，无效日期保留在输入框内供修改；六位、四位数字优先按日历日期识别，避免被误当成 Excel 序列号生成跨越数百年的时间轴。
 
 已有数据库运行 `node --env-file=.env.local scripts/migrate-project-start-from-tasks.cjs`；新库初始化和常规部署自动迁移。验证：`node --env-file=.env.local scripts/test-project-start-migration.cjs` 使用独立测试 schema；`node scripts/test-date-input-project-start.cjs http://127.0.0.1:3127` 使用临时项目及普通编辑账号验证真实页面输入、保存和“封网”案例，结束后清理。
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 ### Excel 导入导出
 
@@ -796,7 +795,7 @@ API 验证需连接已迁移的独立测试环境，默认使用测试库初始�
 
 浏览器验收请使用隔离的 PostgreSQL 测试库和专用本机服务。设置 `TEAM_TEST_URL`、`TEAM_TEST_SOCKET`、`TEAM_TEST_PORT`、`TEAM_TEST_USER`、`TEAM_TEST_DATABASE` 及 `WORKSPACE_TEST_PASSWORD` 后，运行 `node scripts/test-team-rights.cjs --browser`。涵盖跨项目可见性、天级和小时级校正、撤销授权、隐藏前置任务、预览冲突、协作快捷键及手机布局。在本机 `http://127.0.0.1:3176` 连接 `detail_test` 时，还可运行 `node scripts/test-project-workflows.cjs` 验收甘特图、列表、看板、日历、搜索和基线。
 
-用同一套隔离测试配置，运行 `node scripts/test-project-visibility.cjs --browser` 验收工作区切换、项目邀请、角色变更、受限卡片、跨项目搜索、手机布局与草稿恢复。测试服务必须位于 `127.0.0.1`，并连接同一个以 `_test` 结尾的专用数据库。测试会创建临时账号与项目，结束时清理。设置 `PROJECT_VISIBILITY_PREVIEW_DIR` 可保存验收截图。省略 `--browser` 可只验证接口。
+用同一套隔离测试配置，运行 `node scripts/test-project-visibility.cjs --browser` 验收登录首页、会话恢复、工作区切换、项目邀请、角色变更、受限卡片、跨项目搜索、手机布局与草稿恢复。测试服务必须位于 `127.0.0.1`，并连接同一个以 `_test` 结尾的专用数据库。测试会创建临时账号与项目，结束时清理。设置 `PROJECT_VISIBILITY_PREVIEW_DIR` 可保存验收截图。省略 `--browser` 可只验证接口。
 
 #### 虚拟资源和转交
 
