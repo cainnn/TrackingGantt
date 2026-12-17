@@ -310,10 +310,7 @@ async function main() {
   assert.equal(row['工期(天)'], 5);
   await page.click('button[title^="撤销"]');
   for (const [i, label] of ['Excel', 'MS Project (.mpp)'].entries()) {
-    if(!await page.$('[data-toolbar-row=extra] button[aria-label="导入"]')) await page.click('.chart-more-tools');
-    await page.click('[data-toolbar-row=extra] button[aria-label="导入"]');
-    const [chooser] = await Promise.all([page.waitForFileChooser(), click(`导入 ${label}`)]);
-    await chooser.accept([report.files[i]]);
+    await require('./import-wizard-ui.cjs').chooseImportFile(page,report.files[i]);
     await require('./import-wizard-ui.cjs').applyFile(page,'merge');
     report.imports.push(label+' draft imported');
     await openValues();

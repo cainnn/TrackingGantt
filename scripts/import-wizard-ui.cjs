@@ -1,6 +1,20 @@
 // Shared Chrome driver for the real, editable import wizard.
 const assert=require('node:assert/strict')
 const wizard='.pi-modal[open]'
+async function openImport(page) {
+  const entry='[data-toolbar-row=extra] button[aria-label="导入"]'
+  if (!await page.$(entry)) await page.click('[data-toolbar-row=tasks] .chart-more-tools')
+  await page.click(entry)
+  await page.waitForSelector(wizard+' .pi-drop',{visible:true})
+  assert.equal(await page.$('[data-toolbar-row=extra]'),null,'One click opens the unified wizard')
+  const extensions=await page.$eval(wizard+' [aria-label="选择导入文件"]',el=>el.accept.split(','))
+  for(const type of ['.xlsx','.xls','.csv','.mpp']) assert.ok(extensions.includes(type))
+}
+async function chooseImportFile(page,file) {
+  await openImport(page)
+  const [chooser]=await Promise.all([page.waitForFileChooser(),page.click(wizard+' .pi-drop button')])
+  await chooser.accept([file])
+}
 async function step(page,n) {
   await page.waitForFunction(n=>document.querySelector('.pi-modal[open] .pi-step-'+n+':not([aria-busy="true"])')
     || document.querySelector('.pi-modal[open] [role="alert"]'),{timeout:90000},n)
@@ -15,9 +29,9 @@ async function advance(page) {
 }
 async function finishDraft(page,mode='merge') {
   const summary=await page.waitForSelector(wizard+' .pi-existing')
-  if (await page.$(wizard+' .pi-conflicts input:not(:checked)')) await page.click(wizard+' .pi-conflicts input')
   assert.match(await summary.evaluate(el=>el.textContent),/可撤销/)
   await page.click(wizard+' input[value="'+mode+'"]')
+  if (await page.$(wizard+' .pi-conflicts input:not(:checked)')) await page.click(wizard+' .pi-conflicts input')
   if(mode==='replace') {
     assert.ok(await page.$(wizard+' .pi-intro .pi-primary:disabled'),'replacement requires acknowledgement')
     await page.click(wizard+' .pi-existing input[type=checkbox]')
@@ -54,4 +68,4 @@ async function applyFile(page,mode='merge') {
   } else assert.ok(await page.$(wizard+' .pi-direct'),'MPP direct confirmation')
   await finishDraft(page,mode)
 }
-module.exports={step,advance,finishDraft,applyFile,wizard}
+module.exports={step,advance,finishDraft,applyFile,wizard,openImport,chooseImportFile}

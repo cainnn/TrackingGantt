@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as XLSX from 'xlsx'
 import { openImportBook, checkImportFile, chooseHeader } from '../lib/client/importWorkbook'
-import { inferColumns, readImportDate, readTime, parseInterval, splitAssignments, setImportKey } from '../lib/client/importColumns'
+import { changeImportColumn, included, inferColumns, readImportDate, readTime, parseInterval, splitAssignments, setImportKey } from '../lib/client/importColumns'
+import { mppFields, mppMappedKeys, selectMppFields } from '../lib/client/mppFields'
 import { mapImportRows } from '../lib/client/mapImportRows'
 import { validateImportData, hasSubdayTiming } from '../lib/importPlan'
 import { importScheduleIssues } from '../lib/importSchedule'
@@ -265,8 +266,111 @@ test('Native workbook retains per-task same-name properties, exact money, blanks
   assert.equal(result.statusDate,'2026-11-01T10:00:00')
   assert.equal(result.dependencies[0].lag,120)
   assert.deepEqual(result.tasks.map(t=>({custom_fields:t.custom_fields,custom_values:t.custom_values})),source)
+  const selective=inferColumns(data.headers,data.rows,loaded).map(c=>({...c,excluded:c.field?.id===money.id}))
+  const subset=mapImportRows(data.rows,selective,{...settings,book:loaded})
+  assert.deepEqual(subset.issues,[])
+  assert.deepEqual(subset.tasks[0].custom_fields,[contract])
+  assert.deepEqual(subset.tasks[0].custom_values,{[contract.id]:''})
+  assert.deepEqual(subset.tasks[1].custom_values,source[1].custom_values)
 })
 
+test('A wide ordinary sheet with native code and name headers never imports unknown columns implicitly',()=>{
+  const titles=['任务编码','任务名称','属性：总金额（元）','工位（台）',...Array.from({length:196},(_,i)=>'未匹配列'+i)]
+  const values=['A','上电','129.90','3',...Array(196).fill('不导入')]
+  const {rows,book}=csv(titles.join(',')+'\n'+values.join(','))
+  const existing={id:crypto.randomUUID(),name:'工位',type:'number' as const,unit:'台'}
+  const fields=inferColumns(titles,rows,book,[existing])
+  assert.equal(fields.length,200)
+  assert.equal(fields.filter(included).length,4)
+  const mapped=mapImportRows(rows,fields,settings)
+  assert.deepEqual(mapped.issues,[])
+  assert.equal(mapped.customFields?.length,2)
+  assert.equal(mapped.tasks[0].custom_values?.[existing.id],'3')
+  assert.equal(mapped.tasks[0].custom_values?.[fields[2].field!.id],'129.90')
+  assert.equal(JSON.stringify(mapped).includes('不导入'),false)
+})
+
+test('Field selection skips bad cells, pairs time and lag columns and restores custom value matches',()=>{
+  const {rows,columns}=csv('ID,Name,Start,Start time,Assigned,Predecessors,Lag,Phase\nX,采购,错误,09:30,张三,不存在,20min,WIP')
+  const phase={id:crypto.randomUUID(),name:'阶段',type:'select' as const,options:['实施']}
+  columns[7]={...setImportKey(columns[7],'custom',phase),choices:{WIP:'实施'}}
+  assert.ok(mapImportRows(rows,columns,settings).issues.length>0)
+  let selected=columns
+  for (const i of [2,4,5,7]) selected=changeImportColumn(selected,i,{...selected[i],excluded:true})
+  assert.deepEqual(selected.filter(included).map(c=>c.key),['code','name'])
+  const partial=mapImportRows(rows,selected,settings)
+  assert.deepEqual(partial.issues,[])
+  assert.equal(partial.tasks[0].assignee,null)
+  assert.deepEqual(partial.customFields,[])
+  assert.deepEqual(partial.dependencies,[])
+  const restored=changeImportColumn(selected,7,{...selected[7],excluded:false})
+  assert.equal(mapImportRows(rows,restored,settings).tasks[0].custom_values?.[phase.id],'实施')
+  assert.equal(included(changeImportColumn(restored,6,{...restored[6],excluded:false})[5]),true)
+  assert.equal(included(changeImportColumn(restored,3,{...restored[3],excluded:false})[2]),true)
+  assert.equal(included(columns[2]),true)
+  assert.match(mapImportRows(rows,selected.map(c=>({...c,excluded:true})),settings).issues[0].message,/任务名称/)
+})
+
+test('MPP selected columns preserve the IDs of equivalent custom fields and re-key the hierarchy and links',()=>{
+  const text={id:crypto.randomUUID(),name:'金额',type:'text' as const}
+  const other={...text,id:crypto.randomUUID()}
+  const cost={...text,id:crypto.randomUUID(),type:'money' as const,unit:'元'}
+  const parsed=csv('ID,Name,Parent,Duration,Assigned,Predecessors\nA,工程,,2d,甲,\nB,采购,A,1d,乙,\nC,交付,A,0,丙,BFS')
+  const source={tasks:parsed.tasks,dependencies:parsed.dependencies,customFields:[text,cost]}
+  source.tasks[0].custom_fields=[text];source.tasks[0].custom_values={[text.id]:'暂估'}
+  source.tasks[1].custom_fields=[other];source.tasks[1].custom_values={[other.id]:'待审核'}
+  source.tasks[2].custom_fields=[cost];source.tasks[2].custom_values={[cost.id]:'100.00'}
+  const original=structuredClone(source)
+  const fields=mppFields(source)
+  assert.equal(fields.filter(f=>f.title==='金额').length,2)
+  const kept=fields.filter(f=>!['code','assignee'].includes(f.key) && f.sample!=='100.00')
+  const result=selectMppFields(source,kept,settings.date,false)
+  assert.equal(result.tasks[1].parent_task_code,'T-001')
+  assert.equal(result.dependencies[0].from_task_code,'T-002')
+  assert.equal(result.dependencies[0].to_task_code,'T-003')
+  assert.equal(result.tasks[2].is_milestone,true)
+  assert.deepEqual(result.tasks.map(t=>t.assignee),[null,null,null])
+  assert.deepEqual(result.tasks.map(t=>t.custom_values),[{[text.id]:'暂估'},{[other.id]:'待审核'},{}])
+  assert.deepEqual(result.customFields,[text])
+  const namesOnly=selectMppFields(source,fields.filter(f=>f.key==='name'),settings.date,false)
+  assert.deepEqual(namesOnly.dependencies,[])
+  assert.equal(namesOnly.tasks[2].is_milestone,false)
+  assert.equal(namesOnly.tasks[2].parent_task_code,'')
+  assert.equal(namesOnly.tasks[2].start_date,'2026-12-11T00:00:00')
+  assert.equal(namesOnly.tasks[2].duration,1440)
+  assert.deepEqual(source,original)
+})
+
+test('MPP merge of just names and codes keeps existing dates, milestone, constraints, assignments and progress',()=>{
+  const project={id:'p',custom_fields:[]} as unknown as Project
+  const input=csv('ID,Name,Start,Duration,Assigned,Progress,Note\nA,原任务,2026-10-10,0,甲,32,保留')
+  const prior=buildImportDraft(project,[],[],input,'replace')
+  const old=prior.tasks[0]
+  old.auto_schedule=false
+  old.constraint_type='snet';old.constraint_date='2026-10-09'
+  old.imported={assignments:[{kind:'member',id:'known'}]}
+  const fromFile=csv('ID,Name,Start,Duration,Assigned,Progress,Note\nA,新名称,2026-12-10,5d,乙,75,不导入')
+  const fields=mppFields(fromFile).filter(f=>['name','code'].includes(f.key))
+  const partial=selectMppFields(fromFile,fields,settings.date,false)
+  const result=buildImportDraft(project,prior.tasks,[],partial,'merge',mppMappedKeys(fields))
+  assert.equal(result.tasks.length,1)
+  assert.deepEqual(result.tasks[0],{...old,name:'新名称',updated_at:result.tasks[0].updated_at})
+})
+
+test('MPP deselection removes invalid optional dates, cyclic links and off-hour values before validation',()=>{
+  const {tasks}=csv('ID,Name,Duration\nA,备料,1d\nB,采购,2d')
+  tasks[0].deadline='2026-02-30'
+  tasks[1].baseline_end_date='2026-12-10T12:15:00'
+  const dependencies=[{from_task_code:'A',to_task_code:'B',type:2,lag:15},{from_task_code:'B',to_task_code:'A',type:2,lag:0}]
+  const source={tasks,dependencies}
+  const fields=mppFields(source)
+  const raw=selectMppFields(source,fields,settings.date,false)
+  assert.ok(validateImportData(raw.tasks,raw.dependencies).length>=2)
+  assert.equal(offHourCount(raw),2)
+  const clean=selectMppFields(source,fields.filter(f=>!['deadline','predecessors','baseline'].includes(f.key)),settings.date,false)
+  assert.deepEqual(validateImportData(clean.tasks,clean.dependencies),[])
+  assert.equal(offHourCount(clean),0)
+})
 
 test('A duration-only merge keeps the scheduled start and omitted properties', () => {
   const project={id:'p',custom_fields:[]} as unknown as Project

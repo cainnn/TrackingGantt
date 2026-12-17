@@ -105,6 +105,7 @@ async function fixture(role = 'admin', minute = false, history = false) {
       value = preferences;
     }
     else if (req.method() !== 'GET') { writes.push({ method: req.method(), path }); value = null; }
+    else if (path === '/api/projects/import') value = { teamId:'test-team', members:[], resources:[] };
     else if (path === '/api/projects') value = [p];
     else if (path === `/api/projects/${p.id}`) value = p;
     else if (path === `/api/tasks/${p.id}`) value = { tasks, dependencies: [], lines:[], statusDate:p.status_date, progressMode:'auto', planningStatus:'draft', revision:'d'.repeat(64) };
@@ -136,9 +137,44 @@ async function fixture(role = 'admin', minute = false, history = false) {
   await button(page,'关闭任务显示列'); await waitFrame(page);
   return page;
 }
+async function wideImport(page) {
+  const {wizard,openImport,step,advance} = require('./import-wizard-ui.cjs');
+  const picker = wizard+' .pi-picker[open]';
+  const filename = path.join(output,'wide.csv');
+  const columns = Array.from({length:197},(_,i)=> '预留列'+(i+1));
+  fs.writeFileSync(filename,[
+    ['任务编码','任务名称',...columns,'交付说明'].join(','),
+    ['1','验收设备',...columns.map(()=>''),'待复核'].join(','),
+  ].join('\n'));
+  await openImport(page);
+  await (await page.waitForSelector(wizard+' input[type=file]')).uploadFile(filename);
+  await step(page,1); await advance(page); await step(page,2); await advance(page); await step(page,3);
+  await page.click(wizard+' [aria-label="选择字段"]');
+  await page.waitForSelector(picker);
+  assert.equal((await page.$$(picker+' .pi-picker-row')).length,200);
+  await fill(page,picker+' [type=search]','待复核');
+  assert.equal((await page.$$(picker+' .pi-picker-row')).length,1);
+  const target = picker+' [aria-label="目标字段 交付说明"]';
+  const box = picker+' [aria-label="选择 交付说明"]';
+  await page.select(target,'note');
+  await page.click(box);
+  assert.equal(await page.$eval(target,el=>el.value),'skip');
+  await page.click(box);
+  assert.equal(await page.$eval(target,el=>el.value),'note');
+  await page.click(picker+' .pi-primary');
+  await page.waitForSelector(picker,{hidden:true});
+  await advance(page); await step(page,5);
+  assert.match(await text(page,wizard+' .pi-review summary'),/已选 3 项，跳过 197 项/);
+  await page.click(wizard+' [aria-label="关闭导入"]');
+  await page.waitForSelector(wizard,{hidden:true});
+  await page.waitForSelector('[data-action=save-plan]:disabled');
+  assert.deepEqual(writes,[]);
+  console.log('PASS 200-column import, last-column search and remapping, cancellation with no drafts or writes');
+}
 async function main() {
   browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
   const page = await fixture();
+  await wideImport(page);
   assert.deepEqual(writes, []);
   await page.click(cell('1', 'name'));
   await page.keyboard.down('Shift'); await page.click(cell('3', 'name')); await page.keyboard.up('Shift');

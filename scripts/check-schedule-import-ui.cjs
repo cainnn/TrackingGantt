@@ -14,12 +14,7 @@ module.exports = async function checkScheduleImports(page, originalBar) {
   }
   const importDraft = async (title, file) => {
     dialogs.length = 0
-    await page.click('[data-toolbar-row=tasks] .chart-more-tools')
-    await page.click('[data-toolbar-row=extra] [aria-label="导入"]')
-    const entry = await page.waitForFunction(title => [...document.querySelectorAll('[data-toolbar-row=extra] [role=menu] button')]
-      .find(button => button.textContent.trim() === title), {}, title)
-    const [chooser] = await Promise.all([page.waitForFileChooser(), entry.asElement().click()])
-    await chooser.accept([file])
+    await require('./import-wizard-ui.cjs').chooseImportFile(page,file)
     await require('./import-wizard-ui.cjs').applyFile(page,'replace')
     await page.waitForSelector(originalBar, {hidden: true, timeout: 30000}).catch(error => {
       throw new Error(title + ' ' + dialogs.join(' / '), {cause: error})
