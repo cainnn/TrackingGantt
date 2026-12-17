@@ -112,7 +112,7 @@ async function checkSizes() {
         fits:['.project-view-bar','.project-workspace-header','.gantt-tool-row'].every(check),
         mobileTabs:innerWidth>540 || check('.project-view-nav'),
         end:fits('.chart-more-tools') && fits('[data-action=toggle-fullscreen]') && fits('.project-star')
-          && fits('.gantt-view-trigger') && fits('[aria-label="显示设置"]') && fits('.chart-project-link'),
+          && fits('.gantt-view-trigger') && !document.querySelector('[aria-label="显示设置"]') && fits('.chart-project-link'),
         links:rect('.chart-project-link').right <= rect('.gantt-view-trigger').left
           && (row.width < 450 || (fits('.chart-export-button')
             && rect('.chart-export-button').right <= rect('.chart-project-link').left)),

@@ -1,4 +1,5 @@
 // Browser regression with intercepted APIs. No real projects or task records are changed.
+const { openSavedLayouts } = require('./view-menu-ui.cjs');
 const assert = require('node:assert/strict');
 const puppeteer = require('puppeteer');
 const { randomUUID } = require('node:crypto');
@@ -55,10 +56,10 @@ async function custom(field, from, to) {
 }
 async function saveLayout() {
   if(await page.$(filters)) await click(filters+' [aria-label="关闭筛选器"]');
-  await button('显示设置'); await button('常用布局');
+  await openSavedLayouts(page);
   const saved = page.waitForResponse(response => response.url().endsWith('/view-preferences') && response.request().method() === 'PUT');
   await button('保存当前布局'); await saved;
-  await button('关闭显示设置');
+  await button('关闭常用布局');
 }
 async function fixture(minute) {
   page = await browser.newPage(); await page.setViewport({ width: 1680, height: 1080 });
@@ -125,6 +126,8 @@ async function fixture(minute) {
     await page.goto(`${base}/login`, { waitUntil: 'networkidle2' });
     await page.waitForFunction(() => document.querySelector('form') && Object.keys(document.querySelector('form')).some(k => k.startsWith('__reactProps$')));
     await fill('input[type=text]', 'fixture'); await fill('input[type=password]', 'fixture'); await button('登录');
+    await page.waitForSelector(`.project-card a[href="/projects/${project.id}"]`,{visible:true});
+    await page.click('.workspace-sidebar a[title="我的任务"]');
     await page.waitForSelector('.task-register',{visible:true});
     const empty='.task-register .project-gallery-empty';
     assert.match(await page.$eval(empty,el=>el.innerText),/工作区和登录账号/);

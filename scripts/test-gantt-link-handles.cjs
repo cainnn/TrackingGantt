@@ -1,3 +1,4 @@
+const { openSavedLayouts } = require('./view-menu-ui.cjs')
 const assert = require('node:assert/strict')
 const puppeteer = require('puppeteer')
 
@@ -40,7 +41,8 @@ async function main() {
   await page.goto(new URL('/login',base).href)
   await page.type('input[type=text]',login);await page.type('input[type=password]',password)
   await page.click('button[type=submit]')
-  await page.waitForSelector('.system-console')
+  await page.waitForSelector(`.project-card a[href="/projects/${project}"]`,{visible:true})
+  assert.equal(new URL(page.url()).pathname,'/dashboard')
   const legacyColumns = ['assigned', 'start', 'end', 'duration', 'succ']
   const legacyView = {id:'old-layout', name:'旧工程布局', search:'', columns:legacyColumns,
     indicators:{deadlineDate:true,constraintDate:true}, colW:28, critical:false,
@@ -194,8 +196,7 @@ async function main() {
   assert.equal(dated.length,1)
   const snapshot=(await api('/versions/'+project+'?id='+dated[0].id)).snapshot
   assert.equal(snapshot.tasks.find(t=>t.id===ids[0]).name,'Stable two')
-  await page.click('[aria-label="显示设置"]')
-  await button('常用布局')
+  await openSavedLayouts(page)
   const activation = page.waitForResponse(r => r.url().endsWith('/view-preferences') && r.request().method() === 'PUT')
   await button('应用布局')
   assert.ok((await activation).ok())

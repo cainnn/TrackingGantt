@@ -1,7 +1,11 @@
 // Browser regression with every /api route intercepted. Safe on a deployed URL:
 // fixture edits never reach its database. Real API persistence is tested by test:save.
+const { openSavedLayouts } = require('./view-menu-ui.cjs');
 const assert = require('node:assert/strict');
 const puppeteer = require('puppeteer');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gantt-interactions-'));
+console.log('Artifacts:', output);
 const base = process.env.INTERACTION_TEST_URL || 'http://127.0.0.1:3117';
 const project = { id: 'interaction-fixture', name: '交互回归', user_id: 'fixture', start_date: '2026-11-01', end_date: '2026-11-06', status_date: '2026-11-02', time_granularity: 'day' };
 const task = (id, parent_id = null) => ({ id, project_id: project.id, parent_id, task_code: id, name: `任务${id}`, assignee: null, start_date: '2026-11-02T00:00:00', end_date: '2026-11-03T00:00:00', duration: 1440, duration_unit: 'minute', percent_done: 0, is_milestone: false, order_index: Number(id), auto_schedule: false, is_deleted: false, deleted_at: null, created_at: '', updated_at: '', note: null });
@@ -238,7 +242,7 @@ async function main() {
   console.log('PASS status-date line: live progress preview, release to draft, keyboard adjustment, undo; zero writes');
   // Saving and applying views persists only UI preferences.
   await page.click('[aria-controls=workspace-filter-panel]'); await fill(page, 'input[aria-label=筛选任务名称]', '任务1'); await page.keyboard.press('Escape');
-  await button(page, '显示设置'); await button(page, '常用布局'); await button(page, '保存当前布局');
+  await openSavedLayouts(page); await button(page, '保存当前布局');
   await page.waitForFunction(() => document.querySelector('[role=dialog]')?.textContent.includes('布局已保存'));
   assert.equal(page.testPreferences().currentView.search, '任务1');
   await button(page, '另存为常用布局');
@@ -249,12 +253,12 @@ async function main() {
   assert.equal(stored[0].search, '任务1'); assert.equal('tasks' in stored[0], false);
   await page.keyboard.press('Escape');
   await page.click('[aria-controls=workspace-filter-panel]'); await fill(page, 'input[aria-label=筛选任务名称]', ''); await page.keyboard.press('Escape');
-  await button(page, '显示设置'); await button(page, '常用布局');
+  await openSavedLayouts(page);
   await page.select('select[aria-label="已保存布局"]', stored[0].id);
   await page.keyboard.press('Escape'); await page.click('[aria-controls=workspace-filter-panel]');
   assert.equal(await page.$eval('input[aria-label=筛选任务名称]', e => e.value), '任务1');
   assert.deepEqual(writes, []);
-  await page.screenshot({ path: '/private/tmp/gantt-interactions.png' });
+  await page.screenshot({ path: path.join(output, 'gantt-interactions.png') });
   console.log('PASS day UI: shift selection, bulk subtree edits, grid paste, Enter/Tab/Esc, undo/redo, local project lines, double-click editor, saved views; zero writes');
   await page.close();
   const minutePage = await fixture('admin', true);
@@ -302,4 +306,12 @@ async function main() {
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   console.log('PASS minute UI and read-only access; no page errors or business API writes. Dropped native event fallbacks:', eventFallbacks);
 }
-main().catch(async error => { console.error(error); if (browser) { const pages = await browser.pages(); console.error('Pending browser requests:', [...(pages.at(-1)?.pendingRequests || [])]); await pages.at(-1)?.screenshot({ path: '/private/tmp/gantt-interactions-failure.png' }); } process.exitCode = 1; }).finally(async () => { if (browser) await browser.close(); });
+main().catch(async error => {
+  console.error(error);
+  process.exitCode = 1;
+  if (browser) {
+    const pages = await browser.pages();
+    console.error('Pending browser requests:', [...(pages.at(-1)?.pendingRequests || [])]);
+    await pages.at(-1)?.screenshot({ path: path.join(output, 'gantt-interactions-failure.png') });
+  }
+}).finally(async () => { if (browser) await browser.close(); });

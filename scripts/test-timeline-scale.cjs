@@ -1,4 +1,5 @@
 // Only use a disposable loopback instance. The local fixture is removed in finally.
+const { openSavedLayouts, layoutPanel: scope } = require('./view-menu-ui.cjs')
 const assert=require('node:assert/strict')
 const {randomUUID}=require('node:crypto')
 const fs=require('node:fs'), os=require('node:os'), path=require('node:path')
@@ -228,7 +229,7 @@ async function phones() {
     await expect(28,4)
     await choose(1,true)
     const unit=await box('.timeline-scale')
-    const next=await box('[aria-label="显示设置"]')
+    const next=await box('.chart-more-tools')
     assert.ok(unit.width>=24 && next.left>=unit.right-1,JSON.stringify({width,unit,next}))
     if(width===390) await screenshot('07-phone')
   }
@@ -239,7 +240,6 @@ async function savedLayouts() {
   await page.setViewport({width:1480,height:770,deviceScaleFactor:2})
   await open()
   const path='/projects/'+project+'/view-preferences'
-  const scope='[role=dialog][aria-label="显示设置"]'
   async function click(label) {
     const item=await page.waitForFunction((scope,label)=>[...document.querySelectorAll(scope+' button')]
       .find(e=>e.innerText.trim()===label && e.getClientRects().length && getComputedStyle(e).visibility!=='hidden'),{},scope,label)
@@ -251,8 +251,7 @@ async function savedLayouts() {
   for(const i of [0,1]) {
     await choose(i)
     assert.deepEqual(writes,expected)
-    await page.click('[aria-label="显示设置"]')
-    await click('常用布局')
+    await openSavedLayouts(page)
     const saved=page.waitForResponse(r=>r.url().endsWith(path) && r.request().method()==='PUT' && r.ok())
     await click('保存当前布局')
     await saved

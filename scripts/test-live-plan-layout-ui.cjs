@@ -1,5 +1,6 @@
 // Real API + browser persistence regression. Only this run's disposable projects are written.
 // Keep deliberate future dates with explicit constraints; ASAP save alignment has its own browser regression.
+const { openSavedLayouts, openMarkers, markerMenu, layoutPanel: settings } = require('./view-menu-ui.cjs');
 const assert = require('node:assert/strict'), { randomUUID } = require('node:crypto');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const puppeteer = require('puppeteer');
@@ -101,8 +102,7 @@ async function main() {
   const saved=await readPlan(project.id);assert.equal(saved.tasks.find(t=>t.id===a).name,'后台新 A');assert.equal(saved.tasks.find(t=>t.id===b).name,'我的 B');await refresh();assert.equal(await page.$('[data-remote-plan-notice]'),null);
   console.log('PASS',precision,'open editor and drag protection, dirty-draft preservation, second-browser submission prompts before writing, review and merged backend save');
   page.off('request',track);
-  // Save from the new content footer, including error recovery. No plan write is needed.
-  const settings='[role="dialog"][aria-label="显示设置"]';
+  // Save directly from chart markers, including error recovery. No plan write is needed.
   await page.setViewport({width:1500,height:720});
   // The column popup dismisses on resize. Allow the browser to dispatch
   // that event and lay out the resized toolbar before opening it.
@@ -115,11 +115,20 @@ async function main() {
   await page.$eval('.task-column-menu',el=>[...el.querySelectorAll('label')].find(l=>l.textContent.trim()==='分配').querySelector('input').click());
   await button('关闭任务显示列');
   await page.waitForSelector(cell(a,'assigned'));
-  await button('显示设置');
-  await page.$eval(`${settings} [role=tabpanel][aria-label="显示内容"]`,el=>[...el.querySelectorAll('label')].find(l=>l.textContent.trim()==='限制日期'&&l.closest('section')?.textContent.includes('甘特图标记')).querySelector('input').click());await frame();
-  const footer=await page.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='保存为常用布局');const r=b.getBoundingClientRect();return {bottom:r.bottom,height:window.innerHeight,visible:r.width>0};});assert.ok(footer.visible&&footer.bottom<=footer.height,'save footer fits short screens');
+  await openMarkers(page);
+  const markers=()=>page.$$eval(markerMenu+' [role=menuitemcheckbox]',els=>els.map(el=>[el.innerText,el.getAttribute('aria-checked')]));
+  assert.deepEqual(await markers(),[['截止日期','true'],['限制日期','true']]);
+  await button('限制日期');
+  assert.deepEqual(await markers(),[['截止日期','true'],['限制日期','false']]);
+  assert.ok(await page.$eval(markerMenu+' [data-save-layout]',b=>{
+    const r=b.getBoundingClientRect();
+    return r.width>0 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight;
+  }),'quick save fits short screens');
   await page.screenshot({path:path.join(output,`${precision}-save-footer.png`),fullPage:true});
-  await button('保存为常用布局');await page.waitForSelector('input[aria-label="布局名称"]',{visible:true});assert.equal(await page.$eval(`${settings} [role=tab][aria-selected=true]`,e=>e.textContent.trim()),'常用布局');
+  await button('保存为常用布局');await page.waitForSelector('input[aria-label="布局名称"]',{visible:true});
+  assert.equal(await page.$eval(settings+' h2',e=>e.textContent.trim()),'常用布局');
+  assert.ok(await page.$(settings+' input[aria-label="布局名称"]:focus'));
+  assert.equal(await page.$('.gv-menu'),null);
   await fill('input[aria-label="布局名称"]',`常用-${precision}`);
   let fail=true;await page.setRequestInterception(true);const intercept=req=>{if(fail&&req.method()==='PUT'&&req.url().includes('/view-preferences')){fail=false;return req.abort('internetdisconnected');}return req.continue();};page.on('request',intercept);
   await button('保存布局');await page.waitForSelector(`${settings} [role=alert]`);assert.equal(await page.$eval('input[aria-label="布局名称"]',e=>e.value),`常用-${precision}`);
@@ -128,10 +137,13 @@ async function main() {
   page.off('request',intercept);await page.setRequestInterception(false);
   const prefs=await api(`/projects/${project.id}/view-preferences`);assert.equal(prefs.views.length,1);assert.equal(prefs.views[0].name,`常用-${precision}`);assert.deepEqual(prefs.views[0].columns,['assigned']);assert.equal(prefs.views[0].indicators.constraintDate,false);assert.equal(prefs.currentView.id,prefs.views[0].id);
   assert.deepEqual(await readPlan(project.id),saved,'layout save never changes the plan');
-  await page.screenshot({path:path.join(output,`${precision}-saved-layout.png`),fullPage:true});await button('关闭显示设置');
+  await page.screenshot({path:path.join(output,`${precision}-saved-layout.png`),fullPage:true});await button('关闭常用布局');
   page=writer;await open(project);await page.bringToFront();assert.ok(await page.$(cell(a,'assigned')));assert.equal(await page.$(cell(a,'start')),null);
-  await button('显示设置');await button('常用布局');assert.equal(await page.$eval('select[aria-label="已保存布局"]',e=>e.selectedOptions[0].textContent),`常用-${precision}`);await button('关闭显示设置');
-  console.log('PASS',precision,'content-tab save footer, named layout retry, backend persistence and another browser restoration');
+  await openSavedLayouts(page);assert.equal(await page.$eval('select[aria-label="已保存布局"]',e=>e.selectedOptions[0].textContent),`常用-${precision}`);await button('关闭常用布局');
+  await openMarkers(page);
+  assert.deepEqual(await markers(),[['截止日期','true'],['限制日期','false']]);
+  await page.click('.gantt-view-trigger');
+  console.log('PASS',precision,'quick save from markers, named layout retry, backend persistence and another browser restoration');
  }
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,output,projects:projects.length}));
 }

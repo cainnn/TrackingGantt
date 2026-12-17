@@ -1,6 +1,7 @@
 // Real Chrome clicks/typing + Puppeteer's select helper + live API verification.
 // No mocked responses, DOM click(), Redux mutations, or access to existing projects.
 // One draft-save request is deliberately aborted to verify failure recovery.
+const { openSavedLayouts, openMarkers, markerMenu, layoutPanel: settings } = require('./view-menu-ui.cjs');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
@@ -56,7 +57,17 @@ async function openEditor() {
   assert.equal((await page.$$(modal)).length, 1);
 }
 async function openValues() { await openEditor(); await page.waitForSelector(modal+' section[aria-label="自定义字段"]'); }
-async function closeEditor() { await click('取消', modal); await page.waitForSelector(modal, { hidden: true }); }
+async function closeEditor() {
+  // The import notification can briefly cover the bottom right of the editor.
+  await page.waitForFunction(selector => {
+    const cancel = [...document.querySelectorAll(selector + ' button')].find(b => b.textContent.trim() === '取消');
+    if (!cancel) return false;
+    const box = cancel.getBoundingClientRect();
+    return cancel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }, {}, modal);
+  await click('取消', modal);
+  await page.waitForSelector(modal, { hidden: true });
+}
 const waitFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function barPoint() {
   return page.evaluate(async id => {
@@ -375,7 +386,6 @@ async function main() {
   assert.deepEqual(report.pageErrors, []);
   pass('状态日期线键盘调整和撤销仍不落盘');
 
-  const settings = '[role="dialog"][aria-label="显示设置"]';
   const writesBeforeSettings = report.writes.length;
   if (!await page.$('[data-toolbar-row=extra]')) await page.click('.chart-more-tools');
   await click('清除选择'); await screenshot('07-toolbar');
@@ -394,7 +404,7 @@ async function main() {
   await column('分配',true);
   await page.waitForSelector('[data-col="assigned"]');
   await column('分配',false);
-  await click('显示设置'); await click('常用布局',settings); await click('另存为常用布局',settings);
+  await openSavedLayouts(page); await click('另存为常用布局',settings);
   await fill('input[aria-label="布局名称"]','采购跟踪');
   const preferencePath='/projects/'+project.id+'/view-preferences';
   const preferenceWrite=()=>page.waitForResponse(r=>r.url().endsWith(preferencePath)&&r.request().method()==='PUT');
@@ -407,7 +417,7 @@ async function main() {
   assert.equal((await page.$$('[role="dialog"]')).length,1,'Saving a layout must not stack dialogs');
   await screenshot('08-layout-settings'); await page.keyboard.press('Escape');
   await filterTasks(''); await column('分配',true);
-  await click('显示设置'); await click('常用布局',settings);
+  await openSavedLayouts(page);
   await page.select('select[aria-label="已保存布局"]',layouts[0].id);
   await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.innerText==='应用布局' && !b.disabled));
   const [restored]=await Promise.all([preferenceWrite(),click('应用布局',settings)]);
@@ -419,13 +429,14 @@ async function main() {
   await click('完成','#workspace-filter-panel');
   await filterTasks('');
   await page.setViewport({width:1024,height:800});
-  await click('显示设置'); await click('显示内容',settings);
-  assert.ok(await page.$eval(settings,e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}));
-  await screenshot('09-narrow-settings'); await page.keyboard.press('Escape'); await page.setViewport({width:1440,height:1000});
+  await openMarkers(page);
+  assert.ok(await page.$eval(markerMenu,e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}));
+  await screenshot('09-narrow-settings'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await page.waitForSelector('.gv-menu',{hidden:true}); await page.setViewport({width:1440,height:1000});
   await column('前置',true); await column('后继',true);
   assert.equal(report.writes.length, writesBeforeSettings);
   assert.equal(await page.$eval('button[title^="撤销"]', e => e.disabled), true);
-  pass('任务操作按选中状态启用；加号管理列、显示设置管理布局，保存/恢复不改任务；1024 宽度无弹层越界');
+  pass('任务操作按选中状态启用，加号管理列，视图管理布局，保存和恢复不改任务，1024 宽度无弹层越界');
 
   await click('任务操作');
   assert.equal(await page.$eval('[role="menu"]', e => /批量填报属性|属性配置/.test(e.textContent)), false);

@@ -1,4 +1,5 @@
 // Large-plan browser regression. All API requests are intercepted; no real project is changed.
+const { openSavedLayouts } = require('./view-menu-ui.cjs');
 const assert = require('node:assert/strict');
 const puppeteer = require('puppeteer');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -165,7 +166,7 @@ async function fixture(count, minute) {
   }
   const savedTop = await scroll(middle);
   console.log('PASS filtering, folding and timeline',count);
-  await button('显示设置'); await button('常用布局'); await button('保存当前布局'); await button('关闭显示设置');
+  await openSavedLayouts(page); await button('保存当前布局'); await button('关闭常用布局');
   assert.equal(preferences.currentView.appearance.chartZoom, percent);
   assert.ok(Math.abs(preferences.currentView.chart.scrollTop - savedTop) < 2);
   await open(); await page.waitForSelector(cell(`t${middle}`));

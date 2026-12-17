@@ -44,8 +44,16 @@ async function checkGanttRows(page) {
       }
     }, menu, tools)
     for (const [key, value] of Object.entries(layout)) assert.ok(value, key + ' at ' + width + 'px')
-    await page.hover(tools + ' > [data-critical-toggle]')
-    const hint = await page.$eval('.critical-path-hint', el => el.getBoundingClientRect().toJSON())
+    const critical = tools + ' > [data-critical-toggle]'
+    if (await page.evaluate(() => matchMedia('(hover:hover)').matches)) {
+      await page.hover(critical)
+    } else {
+      // Headless devices with no hover expose this tooltip on keyboard focus.
+      await page.keyboard.press('Tab')
+      await page.focus(critical)
+    }
+    await page.waitForSelector(critical + ' .critical-path-hint', { visible: true })
+    const hint = await page.$eval(critical + ' .critical-path-hint', el => el.getBoundingClientRect().toJSON())
     assert.ok(hint.width && hint.left >= 0 && hint.right <= width, 'critical path tooltip at ' + width + 'px')
     const before = await chartTop()
     await page.click(more)
@@ -112,7 +120,10 @@ module.exports = async function checkProjectGuide(browser, url) {
       await page.waitForSelector('.project-guide-highlight')
       if (i === 5) assert.ok(await page.$('[data-toolbar-row="progress"].project-guide-highlight'))
       if (i === 6) assert.ok(await page.$('.gantt-view-trigger.project-guide-highlight'))
-      if (i === 7) assert.ok(await page.$('[aria-label="显示设置"].project-guide-highlight'))
+      if (i === 7) {
+        assert.ok(await page.$('.gantt-view-trigger.project-guide-highlight'))
+        assert.match(await page.$eval('.project-guide', e => e.innerText), /视图 → 常用布局/)
+      }
       if (i === 3) {
         await click('.project-guide', '上一步')
         await click('.project-guide', '下一步')

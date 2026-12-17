@@ -1,4 +1,5 @@
 // Only use a disposable loopback instance. The local fixture is removed in finally.
+const { openSavedLayouts, layoutPanel: scope } = require('./view-menu-ui.cjs')
 const assert=require('node:assert/strict')
 const {randomUUID}=require('node:crypto')
 const fs=require('node:fs'), os=require('node:os'), path=require('node:path')
@@ -368,7 +369,6 @@ async function rows(f) {
 }
 
 async function layoutSave() {
-  const scope='[role=dialog][aria-label="显示设置"]'
   const click=async label=>{
     const item=await page.waitForFunction((scope,label)=>[...document.querySelectorAll(scope+' button')]
       .find(e=>e.innerText.trim()===label && e.getClientRects().length && getComputedStyle(e).visibility!=='hidden'),{},scope,label)
@@ -382,8 +382,7 @@ async function layoutSave() {
   const path='/projects/'+project+'/view-preferences'
   assert.equal((await api(path)).revision,0)
   assert.deepEqual(writes,[])
-  await page.click('[aria-label="显示设置"]')
-  await click('常用布局')
+  await openSavedLayouts(page)
   const saved=page.waitForResponse(r=>r.url().endsWith(path) && r.request().method()==='PUT' && r.ok())
   await click('保存当前布局')
   await saved
