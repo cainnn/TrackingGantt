@@ -40,11 +40,11 @@ export function POST(req:NextRequest) {
     }
     const target=id(data.user)
     if (target===user.userId) throw new InputError('请由其他所有者管理自己的角色')
-    const old=(await db.query('SELECT m.role,u.role AS account_role,u.pending_activation,u.must_change_password,u.email FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 AND u.disabled_at IS NULL FOR UPDATE OF m',[user.teamId,target])).rows[0]
+    const old=(await db.query('SELECT m.role,u.role AS account_role,u.pending_activation,(u.must_change_password OR u.assigned_initial_password) AS initial_password,u.email FROM team_members m JOIN users u ON u.id=m.user_id WHERE team_id=$1 AND user_id=$2 AND u.disabled_at IS NULL FOR UPDATE OF m',[user.teamId,target])).rows[0]
     if (!old || old.account_role==='administrator' || (old.role==='owner' && user.role!=='administrator')) throw new InputError('无法管理该成员',403)
     if (data.action==='role') {
       if(old.pending_activation)throw new InputError('请在成员激活账号后调整工作区角色',409)
-      if(old.must_change_password)throw new InputError('请在成员首次修改密码后调整工作区角色',409)
+      if(old.initial_password)throw new InputError('使用初始密码的成员暂不能调整工作区角色',409)
       if (!['member','viewer','manager'].includes(data.role)) throw new InputError('角色无效')
       await db.query('UPDATE team_members SET role=$3 WHERE team_id=$1 AND user_id=$2',[user.teamId,target,data.role])
     } else if(data.action==='remove'){

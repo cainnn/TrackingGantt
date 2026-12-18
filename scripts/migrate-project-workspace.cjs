@@ -15,6 +15,7 @@ const files=[
   'migrate-workspace-user-migrations.sql',
   'migrate-assigned-logins.sql',
   'migrate-project-view-logins.sql',
+  'migrate-optional-assigned-passwords.sql',
   'migrate-shared-sheets.sql',
 ]
 

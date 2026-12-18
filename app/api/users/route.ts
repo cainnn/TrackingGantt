@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   if (!auth.ok || block) return block!
   try {
     const all = req.nextUrl.searchParams.get('scope') === 'all'
-    const result = await pool.query(`SELECT u.id,u.username,coalesce(u.email,'') AS email,u.must_change_password AS "firstLogin",u.display_name AS "displayName",u.disabled_at IS NOT NULL AS disabled,
+    const result = await pool.query(`SELECT u.id,u.username,coalesce(u.email,'') AS email,(u.must_change_password OR u.assigned_initial_password) AS "firstLogin",u.display_name AS "displayName",u.disabled_at IS NOT NULL AS disabled,
       u.merged_into AS "mergedInto",u.created_at,u.role,u.pending_activation AS pending,m.role AS team_role
       FROM users u LEFT JOIN team_members m ON m.user_id=u.id AND m.team_id=$1
       WHERE u.view_project_id IS NULL AND ($2 OR m.user_id IS NOT NULL OR u.role='administrator') ORDER BY u.created_at,u.id`,[auth.value.teamId,all])
@@ -74,7 +74,7 @@ export async function PUT(req: NextRequest) {
   try {
     const passwordHash = await bcrypt.hash(body.password, 10)
     const result = await pool.query(
-      `UPDATE users u SET password_hash=$1,session_version=session_version+1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 AND u.view_project_id IS NULL AND NOT u.pending_activation AND u.disabled_at IS NULL RETURNING u.id`,
+      `UPDATE users u SET password_hash=$1,assigned_initial_password=false,session_version=session_version+1,updated_at=CURRENT_TIMESTAMP WHERE u.id=$2 AND u.view_project_id IS NULL AND NOT u.pending_activation AND u.disabled_at IS NULL RETURNING u.id`,
       [passwordHash,body.userId],
     )
     if (!result.rowCount) return NextResponse.json(failure('用户不存在或尚未通过邀请链接激活', 404), { status: 404 })

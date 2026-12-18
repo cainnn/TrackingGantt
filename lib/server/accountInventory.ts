@@ -26,7 +26,7 @@ export async function loadInventory(db:PoolClient,actor:JwtPayload,sourceId:stri
   if(!actor.teamId || actor.role!=='administrator'||actor.shareProjectId)throw new InputError('仅超级管理员可管理账号迁移',403)
   const team=actor.teamId
   if(lock)await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[team])
-  const accounts=await db.query<MigrationUser>(`SELECT u.id,u.username,coalesce(u.email,'') AS email,u.must_change_password AS "firstLogin",u.display_name AS "displayName",
+  const accounts=await db.query<MigrationUser>(`SELECT u.id,u.username,coalesce(u.email,'') AS email,(u.must_change_password OR u.assigned_initial_password) AS "firstLogin",u.display_name AS "displayName",
     u.role='administrator' AS admin,u.pending_activation AS pending,u.disabled_at IS NOT NULL AS disabled,
     u.merged_into AS "mergedInto",u.session_version AS "sessionVersion",
     tm.role AS "teamRole",tm.workload_calendar AS calendar,

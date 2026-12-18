@@ -33,7 +33,7 @@ interface ProjectMember {
 export async function projectMembers(db:Pick<PoolClient,'query'>,project:string,includeEmail=false) {
   const result=await db.query<ProjectMember>(`SELECT u.id,u.username,u.display_name AS "displayName",CASE WHEN $2 THEN u.email END AS email,
     u.pending_activation AS pending,CASE WHEN $2 THEN u.pending_created_by END AS "activationCreator",
-    CASE WHEN $2 THEN u.must_change_password END AS "firstLogin",
+    CASE WHEN $2 THEN (u.must_change_password OR u.assigned_initial_password) END AS "firstLogin",
     CASE WHEN tm.role='owner' THEN NULL ELSE pm.project_right END AS project_right,tm.workload_calendar AS calendar,u.id=p.user_id AS owner,
     coalesce(tm.role,'platform') AS role,u.role='administrator' AS super,
     EXISTS (SELECT 1 FROM project_status_managers sm WHERE sm.project_id=pm.project_id AND sm.user_id=pm.user_id) AS "projectManager",

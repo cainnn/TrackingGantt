@@ -33,13 +33,13 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
       }
       let {subscription}=accountDetails(user)
       if (subscription.autoRenew && subscription.daysLeft===0) subscription=await settleRenewal(user.teamId)
-      if(subscription.expired && !['/api/auth/session','/api/subscription','/api/teams'].includes(req.nextUrl.pathname)) {
+      if(subscription.expired && !['/api/auth/session','/api/auth/password','/api/subscription','/api/teams'].includes(req.nextUrl.pathname)) {
         return failure('工作区会员已到期，请在「会员与订阅」中恢复使用',402)
       }
       const required=routeBenefit(req.nextUrl.pathname)
       if(required && !includesBenefit(subscription.plan,required))return failure(benefitMessage(required),403)
       return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role, teamId:user.teamId,
-        teamRole:user.teamRole,viewProjectId:user.viewProjectId??undefined,subscription } }
+        sessionVersion:user.sessionVersion,teamRole:user.teamRole,viewProjectId:user.viewProjectId??undefined,subscription } }
     } catch (error) {
       console.error('Authentication lookup failed:', error)
       return failure('数据库连接失败', 500)

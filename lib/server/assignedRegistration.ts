@@ -85,7 +85,7 @@ export async function applyRegistration(db:PoolClient,user:JwtPayload,projectId:
     let userId=account?.id
     if(!userId){
       const hash=await bcrypt.hash(username+suffix,10)
-      const inserted=await db.query(`INSERT INTO users(username,display_name,password_hash,role,must_change_password)
+      const inserted=await db.query(`INSERT INTO users(username,display_name,password_hash,role,assigned_initial_password)
         VALUES($1,$2,$3,'admin',true) RETURNING id`,[username,row.name,hash])
       userId=inserted.rows[0].id as string
       await db.query("INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,'member')",[team,userId])

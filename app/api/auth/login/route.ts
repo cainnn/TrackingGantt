@@ -35,8 +35,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(failure('Invalid credentials', 401), { status: 401 })
     }
 
-    // The initial password cannot issue a token. Require it again in the
-    // password-changing request, and consume it exactly once.
+    // Explicit reset requests still require a replacement. Ordinary assigned
+    // members use the regular login path, including on their first visit.
     const changing=body.newPassword!==undefined
     if(user.must_change_password && !changing) {
       return NextResponse.json({...failure('首次登录，请先设置个人密码',428),mustChangePassword:true},
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
         AND username=$3 AND must_change_password=$4 AND disabled_at IS NULL AND NOT pending_activation
         FOR UPDATE`,[user.id,user.password_hash,user.username,user.must_change_password])
       if(!validNow.rowCount)throw new InputError('账号已变更，请重新登录',409)
-      if(newHash)await client.query(`UPDATE users SET password_hash=$2,must_change_password=false,
+      if(newHash)await client.query(`UPDATE users SET password_hash=$2,must_change_password=false,assigned_initial_password=false,
         session_version=session_version+1,updated_at=now() WHERE id=$1`,[user.id,newHash])
       const response=await teamSession(client,req,user.id)
       await client.query('INSERT INTO login_logs (user_id, ip, user_agent) VALUES ($1, $2, $3)',[user.id,ip,userAgent])

@@ -10,7 +10,7 @@ import {emailAddress,issueInvite} from './teamInvites'
 
 type Project = ProjectGrant & {id:string;user_id:string}
 type Recipient = {
-  id:string;username:string;email:string|null;pending_activation:boolean;must_change_password:boolean
+  id:string;username:string;email:string|null;pending_activation:boolean;initial_password:boolean
   pending_created_by:string|null;team_role:string|null;role:string;disabled_at?:Date|null
 }
 
@@ -54,7 +54,7 @@ export async function enrollProjectMember(db:PoolClient,user:JwtPayload,project:
   const team=user.teamId!
   let recipient:Recipient
   let created=false
-  const source=`SELECT u.id,u.username,u.email,u.pending_activation,u.must_change_password,u.pending_created_by,u.disabled_at,tm.role AS team_role,u.role
+  const source=`SELECT u.id,u.username,u.email,u.pending_activation,(u.must_change_password OR u.assigned_initial_password) AS initial_password,u.pending_created_by,u.disabled_at,tm.role AS team_role,u.role
     FROM users u LEFT JOIN team_members tm ON tm.user_id=u.id AND tm.team_id=$1`
   if(values.memberId!==undefined) {
     if(values.name!==undefined||values.email!==undefined)throw new InputError('请选已有成员或填写新成员信息')
@@ -78,7 +78,7 @@ export async function enrollProjectMember(db:PoolClient,user:JwtPayload,project:
         const username=attempt===0?name:Array.from(name).slice(0,43).join('')+'·'+randomBytes(3).toString('hex')
         recipient=(await db.query<Recipient>(`INSERT INTO users (username,email,password_hash,role,pending_activation,pending_created_by)
           VALUES($1,$2,'!activation-required','admin',true,$3) ON CONFLICT DO NOTHING
-          RETURNING id,username,email,pending_activation,must_change_password,pending_created_by,'member' AS team_role,role`,
+          RETURNING id,username,email,pending_activation,(must_change_password OR assigned_initial_password) AS initial_password,pending_created_by,'member' AS team_role,role`,
           [username,email,user.userId])).rows[0]
         if(recipient)break
       }
@@ -88,7 +88,7 @@ export async function enrollProjectMember(db:PoolClient,user:JwtPayload,project:
     }
   }
   if(recipient.disabled_at)throw new InputError('该成员已停用，请选择其他成员',409)
-  if(recipient.must_change_password&&grant.right!=='limited')throw new InputError('成员首次改密前只能授予受限成员权限',409)
+  if(recipient.initial_password&&grant.right!=='limited')throw new InputError('使用初始密码的成员仅可授予受限成员权限',409)
   if(recipient.role==='administrator'&&recipient.team_role!=='owner')throw new InputError('请选择当前工作区成员',403)
   // A workspace viewer sees the entire project when added as read-only.
   // Matching an email must not silently widen an assigned-only request.

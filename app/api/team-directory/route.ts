@@ -30,7 +30,7 @@ export function GET(req:NextRequest) {
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
     const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId)
       .map(({activationCreator,...m})=>({...m,...(m.pending&&manage&&{canActivate:manager||activationCreator===user.userId})})) :
-      (await db.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.email,m.role,u.pending_activation AS pending,u.must_change_password AS "firstLogin",
+      (await db.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.email,m.role,u.pending_activation AS pending,(u.must_change_password OR u.assigned_initial_password) AS "firstLogin",
       u.role='administrator' AS super,NULL AS access,m.workload_calendar AS calendar,m.workload_revision AS "calendarRevision"
       FROM team_members m JOIN users u ON u.id=m.user_id
       WHERE m.team_id=$1 AND u.disabled_at IS NULL ORDER BY u.username,u.id`,[team])).rows
@@ -123,8 +123,8 @@ export function POST(req:NextRequest) {
       if (data.projectManager !== undefined && typeof data.projectManager !== 'boolean') throw new InputError('项目经理设置无效')
       if (data.projectManager && access !== 'edit') throw new InputError('项目经理需要项目编辑权限')
       if(grant.right!=='limited'&&(await db.query(`SELECT 1 FROM team_members m JOIN users u ON u.id=m.user_id
-        WHERE m.team_id=$1 AND m.user_id=ANY($2::uuid[]) AND u.must_change_password LIMIT 1`,[team,ids])).rowCount)
-        throw new InputError('成员首次改密前只能授予受限成员权限',409)
+        WHERE m.team_id=$1 AND m.user_id=ANY($2::uuid[]) AND (u.must_change_password OR u.assigned_initial_password) LIMIT 1`,[team,ids])).rowCount)
+        throw new InputError('使用初始密码的成员仅可授予受限成员权限',409)
       const result=await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode,project_right)
         SELECT $2,m.user_id,$4,$5 FROM team_members m JOIN users u ON u.id=m.user_id WHERE m.team_id=$1 AND m.user_id=ANY($3::uuid[])
           AND u.disabled_at IS NULL AND (u.role<>'administrator' OR m.role='owner') AND (m.role<>'viewer' OR ($4='view' AND $5::text IS NULL))
@@ -151,10 +151,10 @@ export function POST(req:NextRequest) {
       if(data.member){
         const member=id(data.member)
         if(data.emails) throw new InputError('请选择一位成员或填写一个邮箱')
-        const active=await db.query(`SELECT tm.role,u.must_change_password FROM team_members tm JOIN users u ON u.id=tm.user_id
+        const active=await db.query(`SELECT tm.role,(u.must_change_password OR u.assigned_initial_password) AS initial_password FROM team_members tm JOIN users u ON u.id=tm.user_id
           WHERE tm.team_id=$1 AND tm.user_id=$2 AND u.disabled_at IS NULL`,[team,member])
         if(!active.rowCount) throw new InputError('请选择当前工作区的已激活成员',409)
-        if(active.rows[0].must_change_password&&mode.right!=='limited')throw new InputError('成员首次改密前只能授予受限成员权限',409)
+        if(active.rows[0].initial_password&&mode.right!=='limited')throw new InputError('使用初始密码的成员仅可授予受限成员权限',409)
         await db.query(`INSERT INTO project_memberships(project_id,user_id,access_mode,project_right)
           VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[project,member,active.rows[0].role==='viewer'?'view':mode.mode,active.rows[0].role==='viewer'?null:mode.right])
         return convertResource(db,project,source,member)
