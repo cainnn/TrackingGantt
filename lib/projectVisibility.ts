@@ -17,7 +17,8 @@ export function projectGrantKey(project: Grant) {
   return [project.project_right,project.project_access,project.is_project_manager ? 'manager' : ''].join('/')
 }
 
-export function projectRoleLabel(user: {id:string;role:string;teamRole?:string}, project: Grant & {user_id:string}) {
+export function projectRoleLabel(user: {id:string;role:string;teamRole?:string;viewProjectId?:string|null}, project: Grant & {user_id:string}) {
+  if(user.viewProjectId)return '项目查看账号'
   if (user.role==='view') return project.project_right==='limited' ? '受限成员 · 只读' : '只读成员'
   if (project.project_right) return PROJECT_RIGHTS[project.project_right].label
   if (user.teamRole==='owner' && project.user_id!==user.id) return '工作区所有者'

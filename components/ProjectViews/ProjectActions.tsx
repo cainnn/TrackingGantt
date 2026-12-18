@@ -21,6 +21,7 @@ export default function ProjectActions({ onFullscreen, onProjects, inGantt, ...p
   const [command, setCommand] = useState<ProjectCommand | null>(null)
   const templates=useBenefit('templates')
   const admin = useAppSelector(s => s.auth.user?.role === 'administrator')
+  const projectViewer = useAppSelector(s => !!s.auth.user?.viewProjectId)
   const manage = admin && !props.readOnly && !props.shared
   const actions: ToolbarAction[] = manage ? [
     { label: templates?'另存为模板':'另存为模板 · Advanced', disabled:!templates, icon: <WorkspaceIcon name="template" size={16} />, onSelect: () => setCommand('template'),
@@ -34,7 +35,7 @@ export default function ProjectActions({ onFullscreen, onProjects, inGantt, ...p
   if (!props.shared) actions.push({ label: '复制项目链接', icon: <WorkspaceIcon name="link" size={16} />,
     className: inGantt ? compact : undefined, divider: manage && !inGantt, onSelect: () => void copyProjectLink(props.projectId) })
   actions.push({ label: '全屏', icon: <WorkspaceIcon name="fullscreen" size={16} />, className: compact, onSelect: onFullscreen },
-    { label: '返回所有项目', icon: <WorkspaceIcon name="folder" size={16} />, divider: !manage, className: compact, onSelect: onProjects })
+    { label: projectViewer ? '返回项目概览' : '返回所有项目', icon: <WorkspaceIcon name="folder" size={16} />, divider: !manage, className: compact, onSelect: onProjects })
   return <>
     <button className="project-settings-trigger" type="button" aria-label="项目设置" title="项目设置"
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><WorkspaceIcon name="settings" size={19} /></button>

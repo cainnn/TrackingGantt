@@ -34,6 +34,7 @@ export default function ProjectViews({ onCollaborate, overdue, right,onResources
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave: (patch: WorkspacePatch) => Promise<boolean>; onLocate: (id: string) => void
 }) {
   const create=useCreateProjectTask(projectId,statusDate)
+  const projectViewer=useAppSelector(s=>!!s.auth.user?.viewProjectId)
   const virtual=useResourceDirectory(projectId,!historical && !shared && view==='workload',workspace.revision)
   const allocations=useMemo(()=>virtual.data?.resources.flatMap(r=>{
     const assigned=virtual.data!.assignments.filter(a=>a.resource_id===r.id)
@@ -57,7 +58,7 @@ export default function ProjectViews({ onCollaborate, overdue, right,onResources
       shared={shared} filter={filter} onSave={onSave} onTask={(id,custom=false)=>{setCustomTab(custom);setEditing(id)}} onLocate={onLocate} onAllocate={onAllocate} />}
     {view === 'calendar' && <Calendar filter={filter} calendar={settings?.calendar} todayMarker={progressMode === 'manual' && !historical} create={create} disabled={disabled||shared} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}
-    {view === 'workload' && <WorkloadView projectId={projectId} members={members} allowGlobal={!shared&&!historical}
+    {view === 'workload' && <WorkloadView projectId={projectId} members={members} allowGlobal={!shared&&!historical&&!projectViewer}
       onAllocate={onAllocate} allocations={allocations} tasks={filtered} meta={workspace.taskMeta} resources={workspace.resources} statusDate={statusDate} onTask={setEditing} readOnly={disabled||shared} onEstimate={(taskId, effortHours) => void onSave({ action:'task', taskId, patch:{effortHours} })} />}
     {view==='people'&&!shared&&right!=='limited'&&<div className="resource-tabs" aria-label="项目资源类别">{(['people','virtual'] as const).map(k=><button key={k} aria-pressed={resourceTab===k} onClick={()=>setResourceTab(k)}>{k==='people'?'团队成员':'虚拟资源'}</button>)}</div>}
     {view==='people'&&!shared&&right!=='limited'&&resourceTab==='virtual'&&(historical?<p>此历史版本未记录虚拟资源。</p>:<VirtualResources onResourcesChanged={onResourcesChanged} project={projectId} tasks={filtered} readOnly={disabled}/>)}

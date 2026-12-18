@@ -8,6 +8,7 @@ import { useVisibleProjects } from '@/lib/client/useVisibleProjects'
 import { addProject } from '@/store/slices/projectSlice'
 import ProgressModeSwitch from '@/components/ProgressModeSwitch'
 import ProjectGallery from '@/components/ProjectGallery'
+import ProjectCard from '@/components/ProjectCard'
 import ArchivedProjects from '@/components/ArchivedProjects'
 import ProjectTemplateDetails from '@/components/ProjectTemplateDetails'
 import type { TemplateSummary } from '@/lib/projectTemplates'
@@ -175,6 +176,17 @@ export default function DashboardPage() {
   }
 
   if (!user) return null
+  if(user.viewProjectId){
+    const bound=projects.find(p=>p.id===user.viewProjectId)
+    return <WorkspaceShell section="projects" username={user.username}>
+      <div className="viewer-overview">
+        <h1>项目概览</h1>
+        {sub?.expired?<p role="alert">项目所在工作区的会员已到期，请联系管理员。</p>:
+          loading?<p role="status">正在读取项目…</p>:loadError||!bound?<p role="alert">{loadError||'项目暂时不可用，请联系项目管理员。'}</p>:
+          <ProjectCard project={bound} readOnly/>}
+      </div>
+    </WorkspaceShell>
+  }
   const needed=requiredPlan[activeTab]
   const membership=activeTab==='subscription'||(sub?.expired&&activeTab!=='teams')
 

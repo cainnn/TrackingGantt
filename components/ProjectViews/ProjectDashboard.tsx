@@ -1,5 +1,6 @@
 'use client'
 import { useBenefit } from '@/lib/client/useBenefit'
+import { useAppSelector } from '@/store/hooks'
 import WorkspaceIcon from '../WorkspaceIcon'
 import {useEffect,useState} from 'react'
 import type {ProgressMode, Task,PlanBaseline} from '@/types'
@@ -18,6 +19,7 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
   meta:WorkspaceData['taskMeta'];tasks:Task[];statusDate:string|null; progressMode:ProgressMode;baseline?:PlanBaseline|null;onTask:(id:string)=>void;projectId:string;live:boolean;revision:number
 }) {
   const showHours=useBenefit('time')
+  const projectViewer=useAppSelector(s=>!!s.auth.user?.viewProjectId)
   const [metrics,setMetrics]=useState<Metrics|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0)
   const [drill,setDrill]=useState<{kind:'stage'|'owner'|'progress';key:string}|null>(null)
   const date=progressMode==='manual'?undefined:statusDate?.slice(0,10)
@@ -85,13 +87,13 @@ export default function Dashboard({settings,meta,tasks,statusDate,progressMode,b
     {error&&<p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>重新加载统计</button></p>}
     {live&&showHours&&<div className="overview-metrics metrics-resources">{metrics?.showCost&&<div><span>{settings?.autoBudget === false ? '手动预算' : '资源预算'}</span><strong>{metrics?(budget/100).toLocaleString('zh-CN',{style:'currency',currency:'CNY'}):'—'}</strong></div>}
       <div><span>已估算工时</span><strong>{metrics?hours(estimated):'—'}</strong>{metrics&&unknown>0&&<small>{unknown} 项任务待估算</small>}</div>
-      <div><span>{metrics&&!metrics.allTime?'我的':''}{date?'截至状态日期的任务工时':'已记录任务工时'}</span><strong>{metrics?hours(actual/60):'—'}</strong></div>
-      <div><span>{metrics&&!metrics.allTime?'我的':''}未关联任务的项目工时</span><strong>{metrics?hours(metrics.projectMinutes/60):'—'}</strong></div></div>}
+      {!projectViewer&&<><div><span>{metrics&&!metrics.allTime?'我的':''}{date?'截至状态日期的任务工时':'已记录任务工时'}</span><strong>{metrics?hours(actual/60):'—'}</strong></div>
+      <div><span>{metrics&&!metrics.allTime?'我的':''}未关联任务的项目工时</span><strong>{metrics?hours(metrics.projectMinutes/60):'—'}</strong></div></>}</div>}
     {drill&&<div className="view-card"><div className="view-heading"><h3>{title} · {details.length} 项任务</h3><button onClick={()=>setDrill(null)}>关闭</button></div>
       {details.map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>{t.name} · {listAssignees(t,meta[t.id]).join('、')||'未分配'}</button>)}</div>}
     <div className="dashboard-panels"><div className="view-card"><h3>任务进度分布</h3>{bars('progress',progress)}</div>
       <div className="view-card"><h3>看板流程状态</h3>{bars('stage',LIST_STAGES)}</div>
       <div className="view-card"><h3>人员任务分布</h3>{bars('owner',Object.fromEntries([...groups.owner.keys()].map(n=>[n,n])))}</div>
-<div className="view-card"><h3>里程碑</h3>{milestones.length?milestones.map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>◆ {t.name} · {t.end_date?.slice(0,10)||'未安排'} · {workspaceProgress(t,meta,statusDate,progressMode,settings)}%</button>):<p>暂无里程碑</p>}</div><div className="view-card"><h3>基线偏差关注</h3>{baseline?delayed.length?delayed.slice(0,50).map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>{t.name} · 当前完成 {t.end_date?.slice(0,10)}</button>):<p>没有完成日期延后的任务</p>:<p>请在甘特图的「更多工具 → 基线设置」中设定固定基线。</p>}</div>
+<div className="view-card"><h3>里程碑</h3>{milestones.length?milestones.map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>◆ {t.name} · {t.end_date?.slice(0,10)||'未安排'} · {workspaceProgress(t,meta,statusDate,progressMode,settings)}%</button>):<p>暂无里程碑</p>}</div><div className="view-card"><h3>基线偏差关注</h3>{baseline?delayed.length?delayed.slice(0,50).map(t=><button className="calendar-task" key={t.id} onClick={()=>onTask(t.id)}>{t.name} · 当前完成 {t.end_date?.slice(0,10)}</button>):<p>没有完成日期延后的任务</p>:<p>{projectViewer?'该项目暂未设置固定基线。':'请在甘特图的「更多工具 → 基线设置」中设定固定基线。'}</p>}</div>
     </div></section>
 }

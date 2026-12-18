@@ -531,7 +531,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <header className="project-workspace-header">
         <div className="project-heading-main">
           <div className="project-title-row">
-            <Link className="project-folder-link" href="/dashboard" aria-label="返回所有项目" title="返回所有项目" onClick={e => { if (!confirmLeave()) e.preventDefault() }}>
+            <Link className="project-folder-link" href="/dashboard" aria-label={user.viewProjectId?'返回项目概览':'返回所有项目'} title={user.viewProjectId?'返回项目概览':'返回所有项目'} onClick={e => { if (!confirmLeave()) e.preventDefault() }}>
               <WorkspaceIcon name="project" size={19} />
             </Link>
             <h1 title={currentProject?.name}>{currentProject?.name ?? '加载中…'}</h1>
@@ -783,7 +783,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <WorkspaceIcon name="lock" size={25}/><h2>{FEATURE_NAMES[lockedView]}</h2>
         <p>开通 {PLAN_NAMES[MIN_PLAN[lockedView]]} 或更高版本即可使用。项目和已有排期会保留。</p>
         <a className="sub-primary" href="/dashboard?view=subscription" target="_blank" rel="noopener">查看套餐与权益</a>
-      </section>:<ProjectViews onCollaborate={collaborate} overdue={{...overdueButton,ids:overdue}} right={right} onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+      </section>:<ProjectViews onCollaborate={collaborate} overdue={{...overdueButton,ids:overdue}} right={right} onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly&&!user.viewProjectId} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
         tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}

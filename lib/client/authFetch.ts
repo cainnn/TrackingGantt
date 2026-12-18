@@ -22,6 +22,9 @@ export function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Pro
   const isWrite = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE'
   const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
   const isLayoutSave = method === 'PUT' && /^\/api\/projects\/[\da-f-]+\/view-preferences$/i.test(path)
+  if(isWrite && state.auth.user?.viewProjectId && path!=='/api/auth/logout'){
+    return Promise.resolve(Response.json({ok:false,error:'项目查看账号仅可查看绑定的项目'},{status:403}))
+  }
   if (isWrite && path !== '/api/teams' && path !== '/api/workspace/discussions' && !isLayoutSave && state.auth.user?.role === 'view') {
     return Promise.resolve(new Response(JSON.stringify({ ok: true, value: null }), {
       status: 200,
@@ -30,6 +33,8 @@ export function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Pro
   }
 
   return fetch(input, { credentials: 'include', ...init, headers }).then(response=>{
+    if(response.status===401&&state.auth.user?.viewProjectId&&typeof window!=='undefined'&&
+      store.getState().auth.user?.id===state.auth.user.id)window.location.replace('/login')
     if(response.status===402 && path!=='/api/auth/session' && typeof window!=='undefined'){
       window.dispatchEvent(new Event('subscription-check'))
     }

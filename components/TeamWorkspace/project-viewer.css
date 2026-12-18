@@ -1,0 +1,45 @@
+.member-directory .pv-entry { display:inline-flex; align-items:center; gap:6px; color:#175cb9; background:#f1f7ff; border:1px solid #d1e2f8; border-radius:6px; padding:6px 11px; font-size:13px; font-weight:550 }
+.pv-dialog { position:fixed; inset:0; margin:auto; padding:0; width:min(488px,calc(100vw - 24px)); max-width:none; max-height:calc(100dvh - 32px); border:1px solid #d6e0ec; border-radius:12px; color:#142d4a; background:white; box-shadow:0 16px 64px #0f2a4b33; font:14px/1.55 system-ui,sans-serif }
+.pv-dialog[open] { display:flex; flex-direction:column }
+.pv-dialog::backdrop { background:#1028485c }
+.pv-dialog header,.pv-dialog footer,.pv-project,.pv-account>div { display:flex; align-items:center; gap:10px }
+.pv-dialog header,.pv-dialog footer { flex:none; padding:14px 22px; border-bottom:1px solid #dde6f0 }
+.pv-dialog header>span { color:#175fcb; display:grid; place-items:center; border-radius:8px; background:#edf5ff; width:32px; height:32px }
+.pv-dialog h2 { font-weight:650; font-size:17px; line-height:1.4 }
+.pv-dialog button { cursor:pointer; min-height:36px; padding:6px 13px; background:white; color:#253f5f; border:1px solid #ccd7e4; border-radius:6px; font-size:14px; font-weight:550 }
+.pv-dialog button:disabled { cursor:default; opacity:.55 }
+.pv-dialog button:enabled:hover { background:#edf4fd }
+.pv-dialog .pv-close { margin-left:auto; border:0; padding:7px; color:#5f7691 }
+.pv-content { overflow:auto; min-height:0; padding:20px 22px; overflow-wrap:anywhere }
+.pv-project { gap:8px; color:#233f60; font-size:15px }
+.pv-project svg { flex:none; color:#1c69c7 }
+.pv-hint,.pv-dialog small { color:#526a85; font-size:13px; line-height:1.65; display:block }
+.pv-hint { margin:7px 0 18px }
+.pv-content form { display:grid; gap:7px }
+.pv-content label { font-weight:600 }
+.pv-content input { padding:8px 10px; border:1px solid #bfcede; border-radius:6px; width:100%; min-width:0; font-size:15px; color:#1d3552; background:#fff }
+.pv-content input:focus { outline:2px solid #1564c92e; border-color:#2471dd }
+.pv-account { padding:15px; background:#f6f9fd; border:1px solid #e1e9f3; border-radius:8px; display:grid; gap:10px; font-size:13px }
+.pv-account>div { gap:8px; min-width:0; flex-wrap:wrap }
+.pv-account>div>:first-child { flex:none; width:66px; color:#59718e }
+.pv-account code,.pv-account b { user-select:all; min-width:0; overflow-wrap:anywhere; font-size:14px }
+.pv-state { margin-left:auto; padding:2px 8px; border-radius:6px; background:#dbf4ea; color:#146448; font-weight:600; font-size:12px }
+.pv-state[data-disabled=true] { color:#655257; background:#eee7ea }
+.pv-notice,.pv-confirm,.pv-error { margin-top:14px; font-size:13px; padding:10px 12px; border-radius:7px; color:#125690; background:#edf6ff }
+.pv-confirm { color:#864700; background:#fff6e6 }
+.pv-error { color:#b62334; background:#fff0f1 }
+.pv-error button { margin-left:8px; padding:3px 8px; min-height:28px; font-size:13px }
+.pv-dialog footer { justify-content:flex-end; border-top:1px solid #dde6f0; border-bottom:0; flex-wrap:wrap }
+.pv-dialog .pv-primary { background:#1762ce; color:white; border-color:#1762ce }
+.pv-dialog .pv-primary:enabled:hover { background:#1254b4 }
+.pv-dialog .pv-disable { border:0; color:#b12f3d; margin-right:auto; padding-inline:4px }
+.pv-dialog .pv-danger,.pv-dialog .pv-danger:enabled:hover { color:white; border-color:#bf3446; background:#bf3446 }
+@media (max-width:500px) {
+  .pv-dialog header,.pv-dialog footer { padding:12px 14px; gap:6px }
+  .pv-content { padding:16px 14px }
+  .pv-dialog button { min-height:40px; padding:7px 10px; font-size:13px }
+  .pv-content input { font-size:16px }
+  .pv-account { padding:10px }
+  .pv-account>div>:first-child { width:55px }
+  .pv-account code { font-size:13px }
+}

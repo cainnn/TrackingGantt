@@ -76,7 +76,8 @@ export default function LoginForm() {
         }
         resetForm()
         dispatch(setCredentials(data.value))
-        router.replace('/dashboard')
+        const project=data.value.user.viewProjectId
+        router.replace(project?'/projects/'+project:'/dashboard')
       } else {
         if(changing&&(res.status===401||res.status===409))resetForm()
         setLocalError(data.error ?? '登录失败')

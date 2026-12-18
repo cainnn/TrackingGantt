@@ -9,6 +9,8 @@ import {RESOURCE_KINDS,costUnit,type VirtualResource,type ResourceKind} from '@/
 import type {EnrollmentResult} from '@/lib/projectEnrollment'
 import {EnrollMember,EnrollmentNotice} from './EnrollMember'
 import AssignedRegistration from './AssignedRegistration'
+import ProjectViewerDialog from './ProjectViewerDialog'
+import WorkspaceIcon from '../WorkspaceIcon'
 import ResourceLoadLink from './ResourceLoadLink'
 import MemberCalendar from './MemberCalendar'
 import TeamMailSettings from './TeamMailSettings'
@@ -18,6 +20,8 @@ type Invitation={id:string;activation_user_id?:string|null;email:string;account_
 interface Directory {mailReady:boolean;manage:boolean;members:DirectoryMember[];invites:Invitation[];resources:VirtualResource[];seats:{active:number;reserved:number;seat_limit:number|null}|null}
 export default function TeamDirectory({project,onChanged,readOnly=false}:{project?:string;onChanged?:()=>void;readOnly?:boolean}){
   const user=useAppSelector(s=>s.auth.user)
+  const projectName=useAppSelector(s=>s.project.currentProject?.id===project?s.project.currentProject?.name:null)
+  const [viewerOpen,setViewerOpen]=useState(false)
   const [data,setData]=useState<Directory|null>(null),[revision,setRevision]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const [tab,setTab]=useState('members'),[action,setAction]=useState(''),[search,setSearch]=useState(''),[access,setAccess]=useState('limited'),[role,setRole]=useState('member'),[emails,setEmails]=useState('')
   const [receipt,setReceipt]=useState<(EnrollmentResult&{delivery?:Delivery})|null>(null)
@@ -61,11 +65,15 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
   function open(mode:string){if(busy)return;setReceipt(null);setAction(mode);setError('');setSelected([]);setEditing(null);setLinks([]);setAccess('limited');setRole('member')}
   return <section className="team-panel member-directory">
     <div className="view-heading"><h2>{project?'项目成员':'团队与资源'}</h2>
+    {project&&manage&&<button type="button" disabled={busy} className="pv-entry" onClick={()=>setViewerOpen(true)}>
+      <WorkspaceIcon name="eye" size={16}/>项目查看账号</button>}
+    {project&&manage&&viewerOpen&&<ProjectViewerDialog key={project} project={project}
+      projectName={projectName||'当前项目'} onClose={()=>setViewerOpen(false)}/>}
     {!project&&<div className="resource-tabs">{[['members','团队成员'],['resources','虚拟资源']].map(([key,title])=><button key={key} aria-pressed={tab===key} onClick={()=>{setTab(key);open('');setSearch('')}}>{title}</button>)}</div>}</div>
     {error&&<p role="alert">{error}</p>}
     {!data?(!error&&<p>正在读取团队目录…</p>):<>
     <p className="directory-note">{tab==='resources'?'虚拟资源只用于排期、工作负载与成本，无登录账号，不占席位。转换为真实用户请进入对应项目的「人员 → 虚拟资源」。':
-      project?'从已有任务批量注册成员，或通过邮箱邀请。新注册成员首次登录需修改密码，已有成员保留原项目权限。':
+      project?manage?'从已有任务批量注册成员，或通过邮箱邀请。新注册成员首次登录需修改密码，已有成员保留原项目权限。':'以下成员参与本项目。':
       '工作区所有者可查看本工作区的全部项目。团队管理员和成员只看到自己加入的项目，任务分配不会自动授予项目权限。'}</p>
     {!project&&seats&&<div className="seat-summary"><span>已激活 <strong>{seats.active}</strong></span><span title="待激活账号和待接受邀请按邮箱合并预留席位">邀请预留 <strong>{seats.reserved}</strong></span><span>可用席位 <strong>{seats.seat_limit===null?'不限':seats.seat_limit-seats.active-seats.reserved}</strong></span>{user?.role==='administrator'&&(isPlan(user.subscription?.plan)?<a href="/dashboard?view=subscription">调整套餐席位</a>:<button onClick={()=>open('seats')}>设置席位</button>)}{user?.role==='administrator'&&<button onClick={()=>open(action==='mail'?'':'mail')}>发件邮箱设置</button>}</div>}
     <div className="directory-tools"><input type="search" placeholder={tab==='resources'?'搜索虚拟资源':'搜索成员'} aria-label="搜索团队目录" value={search} onChange={e=>setSearch(e.target.value)}/>

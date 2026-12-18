@@ -12,6 +12,26 @@
   color:var(--foreground);
 }
 .workspace-main { min-width:0; flex:1; display:flex; flex-direction:column; overflow:hidden; }
+.workspace-shell.viewer-shell {flex-direction:column}
+.viewer-shell .workspace-main {min-height:0}
+.viewer-bar {display:flex;flex:none;gap:14px;align-items:center;padding:7px 16px;border-bottom:1px solid #dce5ef;background:#f8fbff;color:#506780;font-size:13px}
+.viewer-bar .app-logo img {width:26px;height:26px}
+.viewer-bar .app-logo span {font-size:15px}
+.viewer-bar>span,.viewer-bar button {display:inline-flex;align-items:center;gap:6px;flex:none}
+.viewer-bar>span {padding-left:14px;border-left:1px solid #d5e0ee;color:#1c5aa7}
+.viewer-bar strong {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-weight:550}
+.viewer-bar button {min-height:30px;padding:4px 8px;border-radius:5px;cursor:pointer}
+.viewer-bar button:hover {background:#e6eef9;color:#164d9a}
+.viewer-shell[data-project-fullscreen] .viewer-bar {display:none}
+.viewer-overview {padding:clamp(16px,5vw,56px);background:#f6f9fd;flex:1;overflow:auto}
+.viewer-overview h1 {font-size:21px;font-weight:650;margin-bottom:22px}
+.viewer-overview .project-card {width:min(390px,100%)}
+@media(max-width:540px){
+  .viewer-shell .viewer-bar {padding:4px 9px;gap:7px;font-size:12px}
+  .viewer-bar .app-logo span {display:none}
+  .viewer-bar>span {padding-left:7px}
+  .viewer-shell.project-shell .project-workspace-header {padding-left:8px}
+}
 .workspace-sidebar {
   --nav-height:40px;
   width:228px;

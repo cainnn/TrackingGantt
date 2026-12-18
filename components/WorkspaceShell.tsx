@@ -32,8 +32,9 @@ export default function WorkspaceShell({ children, section, username, administra
   onLogout?: () => void
 }) {
   const subscription=useAppSelector(s=>s.auth.user?.subscription)
+  const viewer=useAppSelector(s=>s.auth.user?.viewProjectId)
   const [finder,setFinder]=useState<'search'|'notices'|null>(null)
-  const canFind=!subscription?.expired && (!projectTeam || !!projectTeam.current)
+  const canFind=!viewer&&!subscription?.expired && (!projectTeam || !!projectTeam.current)
   const [collapsed, setCollapsed] = useState(false)
   const [mobile,setMobile]=useState(false),[directory,setDirectory]=useState(false)
   // Selecting the current section doesn't change the route, but still dismisses its drawer.
@@ -46,11 +47,11 @@ export default function WorkspaceShell({ children, section, username, administra
   const [assignments,setAssignments]=useState(0)
   useEffect(()=>{
     let current=true
-    if(subscription?.expired)return
+    if(subscription?.expired||viewer)return
     const check=()=>{teamRequest<{unread:boolean;assignments?:number}>('/api/workspace/discussions?badge=1').then(v=>{if(current){setUnread(v.unread);setAssignments(v.assignments??0)}}).catch(()=>{})}
     check();const timer=setInterval(check,30000);window.addEventListener('discussion-read',check)
     return()=>{current=false;clearInterval(timer);window.removeEventListener('discussion-read',check)}
-  },[teamName,username,section,subscription?.expired])
+  },[teamName,username,section,subscription?.expired,viewer])
   const [query,setQuery]=useState(''),[health,setHealth]=useState('')
   const [items,setItems]=useState<{id:string;name:string;health_status:ProjectHealth}[]>([]),[error,setError]=useState('')
   useEffect(()=>{setMobile(false);setDirectory(false)},[section,teamName])
@@ -86,6 +87,20 @@ export default function WorkspaceShell({ children, section, username, administra
     }
     window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)
   },[canFind,projectFullscreen])
+  if(viewer)return <div data-project-fullscreen={projectFullscreen||undefined}
+    className={'workspace-shell viewer-shell'+(projectTeam?' project-shell':'')}>
+    <div className="viewer-bar">
+      <Link href="/dashboard" aria-label="项目概览"><AppLogo/></Link>
+      <span><WorkspaceIcon name="eye" size={15}/>项目查看账号</span>
+      <strong title={username}>{username}</strong>
+      <button type="button" onClick={async()=>{
+        await fetch('/api/auth/logout',{method:'POST'}).catch(()=>null)
+        window.location.replace('/login')
+      }}><WorkspaceIcon name="logout" size={16}/>退出登录</button>
+    </div>
+    <main className="workspace-main">{children}</main>
+    <SubscriptionSync project={section==='gantt'}/>
+  </div>
   return <div data-project-fullscreen={projectFullscreen || undefined}
     className={`workspace-shell ${projectTeam?'project-shell':''} ${mobile?'nav-open':''} ${collapsed ? 'is-collapsed' : ''}`}>
     <button className="mobile-workspace-toggle" onClick={()=>{setMobile(!mobile);setCollapsed(false)}} aria-expanded={mobile} aria-label="工作区导航"><WorkspaceIcon name="menu" size={20} /></button>
