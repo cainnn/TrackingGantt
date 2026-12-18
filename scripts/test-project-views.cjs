@@ -123,6 +123,30 @@ async function main() {
   assert.equal((await api(route(a), 'GET', undefined, 200, shareToken)).currentView, null);
   await api(route(a), 'PUT', { ...empty(), currentView: view() }, 403, shareToken);
   pass('account isolation, read-only personal preferences, project access and share-session protection');
+  const filters = {assignee:'张三',stage:'',type:'all',progress:'all',priority:'normal'}
+  const entry = {name:'周例会',query:'采购',filters,dateFilter:{kind:'week'}}
+  const saveFilters = (revision, presets, expected=200, actor=token) =>
+    api(route(a),'PUT',{action:'saveFilters',revision,presets},expected,actor)
+  const beforePreset = await api(route(a))
+  await saveFilters(0,[entry],403,shareToken)
+  await saveFilters(0,[entry,entry],400)
+  await saveFilters(0,[{...entry,filters:{...filters,priority:'bogus'}}],400)
+  await saveFilters(2,[entry],409)
+  const created=await saveFilters(0,[{...entry,chart:{colW:800},tasks:['x']}])
+  assert.deepEqual(created,{revision:1,presets:[entry]})
+  assert.deepEqual(await api(route(a)),{...beforePreset,filterPreferences:created})
+  assert.equal((await api(route(b))).filterPreferences,undefined)
+  assert.equal((await api(route(a),'GET',undefined,200,viewerToken)).filterPreferences,undefined)
+  assert.equal((await api(route(a),'GET',undefined,200,shareToken)).filterPreferences,undefined)
+  await saveFilters(0,[],409)
+  const copy=await saveFilters(0,[{...entry,name:'个人清单'}],200,viewerToken)
+  assert.equal(copy.presets[0].name,'个人清单')
+  assert.deepEqual((await api(route(a))).filterPreferences,created)
+  await api(route(a),'PUT',beforePreset)
+  assert.deepEqual((await api(route(a))).filterPreferences,created,'legacy layout clients cannot overwrite filters')
+  await saveFilters(1,[])
+  assert.deepEqual((await api(route(a))).filterPreferences,{revision:2,presets:[]})
+  pass('personal filters, stale revisions, invalid fields, role isolation and layout independence')
   const current = await api(route(a));
   await api(route(a), 'PUT', { ...current, currentView: view() });
   await api(route(b), 'PUT', { ...empty(), currentView: view('current', { columns: ['assignee'], colW: 7 }) });

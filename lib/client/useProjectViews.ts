@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { authFetch } from './authFetch'
 import { normalizeProjectViewPreferences, readSavedViews, type ProjectViewPreferences, type SavedGanttView } from '../clientViewState'
+import { emptyFilterPreferences, normalizeFilterPreferences, type SavedTaskFilter, type TaskFilterPreferences } from '../taskFilterPresets'
 
 export function useProjectViews(projectId: string, enabled: boolean, restore: (view: SavedGanttView | null, revision: number, shared: boolean) => void) {
   const [preferences, setPreferences] = useState<ProjectViewPreferences | null>(null)
+  const [savedFilters, setSavedFilters] = useState<{ projectId: string; value: TaskFilterPreferences } | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [readOnly, setReadOnly] = useState(false)
@@ -20,6 +22,7 @@ export function useProjectViews(projectId: string, enabled: boolean, restore: (v
     if (!enabled) return
     let cancelled = false
     setLoading(true)
+    setSavedFilters(null)
     setError(''); setNotice('')
     void (async () => {
       try {
@@ -33,6 +36,8 @@ export function useProjectViews(projectId: string, enabled: boolean, restore: (v
           try { value.views = readSavedViews(localStorage.getItem(`gantt-saved-views-v1-${projectId}`)) } catch { /* storage may be disabled */ }
         }
         setPreferences(value)
+        const filters = normalizeFilterPreferences(data.value.filterPreferences ?? emptyFilterPreferences())
+        if (filters && !data.value.readOnly) setSavedFilters({projectId, value:filters})
         setReadOnly(!!data.value.readOnly)
         restoreRef.current(value.currentView, value.revision, !!data.value.readOnly)
       } catch (error) {
@@ -62,5 +67,30 @@ export function useProjectViews(projectId: string, enabled: boolean, restore: (v
     } finally { savingRef.current = false; setSaving(false) }
   }, [projectId, loading, readOnly, preferences])
 
-  return { preferences, loading, saving, readOnly, error, notice, persist, reload: () => setLoadSignal(n => n + 1) }
+  // Updating presets never applies a layout. On a conflict, reload just
+  // the saved options and keep the user's unsaved filter in the panel.
+  const filterLibrary = !loading && !readOnly && savedFilters?.projectId === projectId ? {
+    presets: savedFilters.value.presets,
+    save: async (presets: SavedTaskFilter[]) => {
+      const url = `/api/projects/${projectId}/view-preferences`
+      const response = await authFetch(url, {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'saveFilters', revision:savedFilters.value.revision, presets}),
+      })
+      const data = await response.json()
+      const replace = (value: TaskFilterPreferences) => setSavedFilters(prev =>
+        prev?.projectId === projectId && prev.value.revision <= value.revision ? {projectId,value} : prev)
+      if (response.status === 409) {
+        const fresh = await (await authFetch(url,{cache:'no-store'})).json()
+        const value = fresh.ok && normalizeFilterPreferences(fresh.value.filterPreferences ?? emptyFilterPreferences())
+        if (value) replace(value)
+        throw new Error('筛选器已在其他窗口更改，请核对后重试。')
+      }
+      const value = data.ok && normalizeFilterPreferences(data.value)
+      if (!response.ok || !value) throw new Error(data.error ?? '保存筛选器失败，请重试')
+      replace(value)
+    },
+  } : undefined
+
+  return { preferences, loading, saving, readOnly, error, notice, persist, filterLibrary, reload: () => setLoadSignal(n => n + 1) }
 }

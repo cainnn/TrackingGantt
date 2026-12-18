@@ -511,7 +511,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       dispatch(setProgressMode({ projectId, progressMode: mode }))
     }} />
 
-  const filterControls = <WorkspaceFilter canFilterMine={!viewSnapshot&&!layouts.readOnly} overdueCount={overdue?.size} meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={setFilters} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={setDateFilter} today={today} />
+  const filterControls = <WorkspaceFilter library={!viewSnapshot ? layouts.filterLibrary : undefined} canFilterMine={!viewSnapshot&&!layouts.readOnly} overdueCount={overdue?.size} meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={setFilters} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={setDateFilter} today={today} />
 
   if (!user) return null
   if (livePlan.suspended) return <main className="project-access-paused">

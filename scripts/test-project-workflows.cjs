@@ -122,6 +122,68 @@ async function verifyTaskNavigation(f){
  await open(f)
  console.log('PASS list to outline, selective unfolding, compound search and temporary reveal outside active filters')
 }
+async function verifyPersonalFilters(f){
+ const filter='[aria-controls=workspace-filter-panel]'
+ const panel='#workspace-filter-panel'
+ const input='[aria-label=筛选任务名称]'
+ const saved='select[aria-label=已保存的筛选器]'
+ const priority='select[aria-label=筛选优先级]'
+ const path='/projects/'+f.project.id+'/view-preferences'
+ const before=await api(path)
+ const scale=()=>page.$eval('[data-timeline-scroll]',n=>[n.dataset.colWidth,n.clientWidth])
+ const geometry=await scale()
+ await page.click(filter)
+ await present(input)
+ await page.type(input,'桂林 搬迁')
+ await page.select(priority,'high')
+ await hidden(row(f.group))
+ await page.select(priority,'normal')
+ await present(row(f.group))
+ await click(panel+' button','保存筛选器')
+ await page.type('[aria-label=筛选器名称]','桂林搬迁')
+ await click('.task-presets button','确认保存')
+ await present(saved)
+ await present('.preset-trash:enabled')
+ await capture('filters')
+ const after=await api(path)
+ const {filterPreferences,...layout}=after
+ assert.deepEqual(layout,before)
+ assert.equal(filterPreferences.presets[0].filters.priority,'normal')
+ assert.equal(filterPreferences.presets[0].query,'桂林 搬迁')
+ await page.click('[aria-label=关闭筛选器]')
+ await open(f)
+ await view('列表')
+ await page.click('.project-task-list '+filter)
+ await present(saved)
+ assert.equal(await page.$eval(input,n=>n.value),'')
+ await page.select(saved,'桂林搬迁')
+ await page.waitForFunction(()=>document.querySelectorAll('[data-list-task]').length===6)
+ assert.ok((await page.$$eval('.list-task-name',aa=>aa.map(n=>n.textContent))).every(text=>text.startsWith('搬迁')))
+ await size(390,844)
+ await page.$eval(saved,el=>el.scrollIntoView({block:'nearest'}))
+ await frames()
+ assert.ok(await page.$eval(panel,n=>n.scrollWidth<=n.clientWidth && n.getBoundingClientRect().right<=innerWidth))
+ await capture('filters-phone')
+ await size()
+ await page.click('[aria-label=关闭筛选器]')
+ await view('甘特图')
+ await present(row(f.group))
+ await hidden(row(f.child))
+ assert.deepEqual(await scale(),geometry)
+ await page.click(filter)
+ await present('.preset-trash:enabled')
+ await page.click('.preset-trash')
+ await click('.task-presets button','确认删除')
+ await hidden(saved)
+ assert.equal(await page.$eval(input,n=>n.value),'桂林 搬迁','deleting a preset should not clear current filters')
+ await click(panel+' button','清除筛选器')
+ await page.click('[aria-label=关闭筛选器]')
+ await present(row(f.child))
+ assert.deepEqual((await api(path)).filterPreferences.presets,[])
+ assert.deepEqual(mutations,[['PUT','/api'+path],['PUT','/api'+path]],'preset actions must only write personal preferences')
+ mutations.length=0
+ console.log('PASS save, reload and delete personal filters across list and chart, priority matching, phone width and layout preservation')
+}
 async function verifyList(f){
  await view('列表')
  const list='.project-task-list', footer='[data-list-footer=open]', input=footer+' input'
@@ -684,6 +746,7 @@ async function run(){
  await size()
  await open(f)
  await verifyTaskNavigation(f)
+ await verifyPersonalFilters(f)
  await verifyList(f)
  await verifyGrid(f)
  const m=await verifyScheduleTools(f)

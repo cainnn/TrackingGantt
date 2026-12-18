@@ -2,11 +2,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import type { Task } from '@/types'
-import { assignedNames, BOARD_STAGES } from '@/lib/projectWorkspace'
+import { assignedNames, BOARD_STAGES, TASK_PRIORITIES } from '@/lib/projectWorkspace'
 import { emptyFilters, workspaceFilterCount, type WorkspaceFilters } from '@/lib/workspaceFilters'
 import type { TaskDateFilter } from '@/lib/taskDateFilter'
 import TaskDateFilterControls from '@/components/GanttChart/TaskDateFilterControls'
-export default function WorkspaceFilter({canFilterMine,tasks,meta,overdueCount,value,onChange,query,onQuery,dateFilter,onDateFilter,today}: { canFilterMine?:boolean;tasks:Task[];overdueCount?:number;meta:Record<string,import('@/lib/projectWorkspace').TaskMeta>;value:WorkspaceFilters;onChange:(v:WorkspaceFilters)=>void;query:string;onQuery:(s:string)=>void;dateFilter:TaskDateFilter|null;onDateFilter:(d:TaskDateFilter|null)=>void;today:string }) {
+import FilterPresets, { type FilterLibrary } from './FilterPresets'
+export default function WorkspaceFilter({library,canFilterMine,tasks,meta,overdueCount,value,onChange,query,onQuery,dateFilter,onDateFilter,today}: { library?:FilterLibrary;canFilterMine?:boolean;tasks:Task[];overdueCount?:number;meta:Record<string,import('@/lib/projectWorkspace').TaskMeta>;value:WorkspaceFilters;onChange:(v:WorkspaceFilters)=>void;query:string;onQuery:(s:string)=>void;dateFilter:TaskDateFilter|null;onDateFilter:(d:TaskDateFilter|null)=>void;today:string }) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<CSSProperties>({})
   const trigger = useRef<HTMLButtonElement>(null)
@@ -80,14 +81,24 @@ export default function WorkspaceFilter({canFilterMine,tasks,meta,overdueCount,v
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4h14M4 8h8m-6 4h4"/></svg>
     <span>筛选器</span>{count>0&&<b>{count}</b>}
   </button>
-  {open&&createPortal(<div ref={panel} style={position} className="workspace-filter-panel" id="workspace-filter-panel" role="dialog" aria-label="项目筛选器"><div className="view-heading"><h3>筛选器</h3><button aria-label="关闭筛选器" onClick={close}>×</button></div><label>任务名称<input aria-label="筛选任务名称" value={query} onChange={e=>onQuery(e.target.value)} placeholder="名称、人员、#编号，可用空格组合" maxLength={200} /></label>
-    <label>类型<select value={value.type} onChange={e=>onChange({...value,type:e.target.value as WorkspaceFilters['type']})}><option value="all">所有</option><option value="task">普通任务</option><option value="milestone">里程碑</option></select></label>
+  {open&&createPortal(<div ref={panel} style={position} className="workspace-filter-panel" id="workspace-filter-panel" role="dialog" aria-label="项目筛选器"><div className="view-heading"><h3>筛选器</h3><button aria-label="关闭筛选器" onClick={close}>×</button></div>
+    {library && <FilterPresets library={library} hasConditions={count>0} canFilterOverdue={overdueCount!=null}
+      current={{query,filters:value,dateFilter}}
+      onApply={item=>{ onQuery(item.query); onChange(item.filters); onDateFilter(item.dateFilter) }}/>}
+    <label>任务搜索<input aria-label="筛选任务名称" value={query} onChange={e=>onQuery(e.target.value)} placeholder="名称、人员、#编号，可用空格组合" maxLength={200} /></label>
+    <div className="task-filter-fields">
+      <label>类型<select value={value.type} onChange={e=>onChange({...value,type:e.target.value as WorkspaceFilters['type']})}><option value="all">所有</option><option value="task">普通任务</option><option value="milestone">里程碑</option></select></label>
+      <label>优先级<select aria-label="筛选优先级" value={value.priority ?? ''}
+        onChange={e=>onChange({...value,priority:e.target.value as WorkspaceFilters['priority']})}>
+        <option value="">全部</option>{Object.entries(TASK_PRIORITIES).map(([k,label])=><option key={k} value={k}>{label}</option>)}
+      </select></label>
+      <label>流程状态<select value={value.stage} onChange={e=>onChange({...value,stage:e.target.value})}><option value="">全部</option>{Object.entries(BOARD_STAGES).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
+      <label>按完成比例<select value={value.progress} onChange={e=>onChange({...value,progress:e.target.value as WorkspaceFilters['progress']})}><option value="all">全部</option><option value="notstarted">未开始</option><option value="started">进行中</option><option value="completed">已完成</option></select></label>
+      <label>分配给<select value={value.assignee} onChange={e=>onChange({...value,onlyMine:false,assignee:e.target.value})}><option value="">全部</option><option>未分配</option>{[...new Set(tasks.flatMap(t=>assignedNames(t, meta[t.id])))].map(n=><option key={n}>{n}</option>)}</select></label>
+    </div>
     {(canFilterMine||value.onlyMine)&&<label className="mine-only-filter">
       <input type="checkbox" checked={!!value.onlyMine} onChange={e=>onChange({...value,assignee:'',onlyMine:e.target.checked})}/>
       只看分配给我的任务</label>}
-    <label>分配给<select value={value.assignee} onChange={e=>onChange({...value,onlyMine:false,assignee:e.target.value})}><option value="">全部</option><option>未分配</option>{[...new Set(tasks.flatMap(t=>assignedNames(t, meta[t.id])))].map(n=><option key={n}>{n}</option>)}</select></label>
-    <label>流程状态<select value={value.stage} onChange={e=>onChange({...value,stage:e.target.value})}><option value="">全部</option>{Object.entries(BOARD_STAGES).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
-    <label>按完成比例<select value={value.progress} onChange={e=>onChange({...value,progress:e.target.value as WorkspaceFilters['progress']})}><option value="all">全部</option><option value="notstarted">未开始</option><option value="started">进行中</option><option value="completed">已完成</option></select></label>
     <label className="overdue-only-filter" title={overdueCount==null?'逾期任务需要 Advanced 或更高版本':'只显示计划完成时间已过、仍未完成的任务'}>
       <input type="checkbox" disabled={overdueCount==null} checked={!!value.overdueOnly}
         onChange={e=>onChange({...value,overdueOnly:e.target.checked})}/>只看逾期任务{overdueCount==null?' · Advanced':` (${overdueCount})`}</label>
@@ -95,6 +106,6 @@ export default function WorkspaceFilter({canFilterMine,tasks,meta,overdueCount,v
       onChange={e => onChange({ ...value, criticalOnly: e.target.checked })} />只看关键任务</label>
     <div className="filter-date"><span>日期范围</span><TaskDateFilterControls inline value={dateFilter} today={today} onChange={onDateFilter} /></div>
     <div className="view-controls"><button onClick={()=>{onChange(emptyFilters());onQuery('');onDateFilter(null)}}>清除筛选器</button><button onClick={close}>完成</button></div>
-    <p>所有条件同时生效。关键路径始终按完整项目计算，甘特图保留父级任务用于定位。</p>
+    <p>所有条件同时生效。关键路径按完整项目计算，甘特图保留上级任务。</p>
   </div>, document.body)}</div>
 }
