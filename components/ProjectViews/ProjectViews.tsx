@@ -19,7 +19,7 @@ import TeamDirectory from '../TeamWorkspace/TeamDirectory'
 import type { LoadMember } from '@/lib/workloadCalendar'
 import WorkloadView from './WorkloadView'
 import './views.css'
-export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
+export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', sheets: '共享表格', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
 export type ProjectView = keyof typeof PROJECT_VIEWS
 export default function ProjectViews({ onCollaborate, overdue, right,onResourcesChanged, settings, initialFieldsOpen, resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate,progressMode, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
   onCollaborate?:(id:string)=>void
@@ -29,7 +29,7 @@ export default function ProjectViews({ onCollaborate, overdue, right,onResources
   resourceTab:'people'|'virtual';setResourceTab:(tab:'people'|'virtual')=>void;
   onResourcesChanged: (ids: string[]) => void
   settings?: import('@/lib/projectSettings').ProjectSettings | null
-  onMembershipChange:()=>void; shared:boolean; filter:ReactNode; view: Exclude<ProjectView, 'gantt'>; projectId: string; tasks: Task[]; statusDate: string | null; progressMode:ProgressMode; workspace: WorkspaceData;
+  onMembershipChange:()=>void; shared:boolean; filter:ReactNode; view: Exclude<ProjectView, 'gantt'|'sheets'>; projectId: string; tasks: Task[]; statusDate: string | null; progressMode:ProgressMode; workspace: WorkspaceData;
   members: (LoadMember & { role: string;project_right?:ProjectRight })[]; readOnly: boolean; busy: boolean; historical: boolean; baseline?: PlanBaseline | null;
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave: (patch: WorkspacePatch) => Promise<boolean>; onLocate: (id: string) => void
 }) {

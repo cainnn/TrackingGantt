@@ -5,6 +5,7 @@ import {firstPasswordError} from '@/lib/firstPassword'
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { sheetLoginTarget } from '@/lib/sheets/model'
 import { useAppDispatch } from '@/store/hooks'
 import { setCredentials } from '@/store/slices/authSlice'
 import type { User } from '@/types'
@@ -77,7 +78,7 @@ export default function LoginForm() {
         resetForm()
         dispatch(setCredentials(data.value))
         const project=data.value.user.viewProjectId
-        router.replace(project?'/projects/'+project:'/dashboard')
+        router.replace(sheetLoginTarget(new URLSearchParams(window.location.search),project))
       } else {
         if(changing&&(res.status===401||res.status===409))resetForm()
         setLocalError(data.error ?? '登录失败')

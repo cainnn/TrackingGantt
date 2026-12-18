@@ -58,7 +58,7 @@ function getSeparator(text: string): string {
   return choices[scores.indexOf(Math.max(...scores))]
 }
 
-export function openImportBook(data: ArrayBuffer, filename: string, delimiter: CsvDelimiter = 'auto') {
+function readWorkbook(data:ArrayBuffer,filename:string,delimiter:CsvDelimiter) {
   checkImportFile({name:filename,size:data.byteLength})
   const csv = /\.csv$/i.test(filename)
   if (!csv) {
@@ -76,9 +76,9 @@ export function openImportBook(data: ArrayBuffer, filename: string, delimiter: C
   const wb = csv
     ? XLSX.read(text, { type: 'string', raw: true, FS: separator, cellFormula: false })
     : XLSX.read(data, { type: 'array', cellNF: true, cellDates: false })
-  const hidden = new Set([CUSTOM_FIELDS_SHEET, TASK_FIELDS_SHEET, '项目设置'])
-  const names = wb.SheetNames.filter((name, i) => !hidden.has(name) && !wb.Workbook?.Sheets?.[i]?.Hidden && wb.Sheets[name]?.['!ref'])
-  if (!names.length) throw new Error('找不到含任务数据的可见工作表')
+  const visible = wb.SheetNames.filter((name,i)=>!wb.Workbook?.Sheets?.[i]?.Hidden&&wb.Sheets[name]?.['!ref'])
+  if(!visible.length)throw new Error('找不到含数据的可见工作表')
+
   // Reject very large or sparse worksheet ranges before running any sheet_to_json conversion.
   for (const s of Object.values(wb.Sheets)) {
     const ref = s['!ref']
@@ -88,6 +88,34 @@ export function openImportBook(data: ArrayBuffer, filename: string, delimiter: C
     if (height > MAX_IMPORT_TASKS + 100 || width > MAX_COLUMNS || height * width > MAX_CELLS)
       throw new Error('表格范围过大，请移除多余空行和空列。每张表最多 1 万个任务、200 列和 50 万个单元格')
   }
+  return {
+    wb, separator, visible,
+  }
+}
+
+// A shared sheet preserves absolute row/column positions, including gaps. Task
+// import has separate metadata, automatic header detection and column trimming.
+export function openValueBook(data:ArrayBuffer,filename:string){
+  const {wb,visible:names}=readWorkbook(data,filename,'auto')
+  return {names,read(name:string,limits:{rows:number;cols:number},put:(row:number,col:number,text:string)=>void){
+    if(!names.includes(name))throw new Error('未找到所选工作表')
+    const source=wb.Sheets[name]
+    const {s,e}=XLSX.utils.decode_range(source['!ref']!)
+    const date1904=!!wb.Workbook?.WBProps?.date1904
+    for(let r=s.r;r<=e.r;r++)for(let c=s.c;c<=e.c;c++){
+      const value=cellText(source[XLSX.utils.encode_cell({r,c})],date1904)
+      if(!value)continue
+      if(r>=limits.rows||c>=limits.cols)throw new Error('请将工作表整理到 '+limits.rows+' 行、'+limits.cols+' 列以内')
+      put(r+1,c+1,value)
+    }
+  }}
+}
+
+export function openImportBook(data: ArrayBuffer, filename: string, delimiter: CsvDelimiter = 'auto') {
+  const {wb,separator,visible}=readWorkbook(data,filename,delimiter)
+  const hidden = new Set([CUSTOM_FIELDS_SHEET, TASK_FIELDS_SHEET, '项目设置'])
+  const names=visible.filter(name=>!hidden.has(name))
+  if (!names.length) throw new Error('找不到含任务数据的可见工作表')
   return {
     names, separator, ...readProjectSettings(wb), ...readExcelMetadata(wb),
     sheet(name: string) {

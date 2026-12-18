@@ -743,7 +743,7 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
   .project-shell .project-view-bar .project-guide-entry { margin-inline:2px; }
 }
 
-/* On phones keep all seven views together, with mode and date in their own row. */
+/* Keep project views together on phones, with mode and date in a separate row. */
 @media (max-width:540px) {
   .project-shell .project-view-bar { flex-wrap:wrap; }
   .project-menu-tools {
@@ -759,12 +759,17 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
   .project-shell .project-view-nav > button { padding:6px 0; }
   .project-shell .project-view-bar .project-guide-entry { margin-inline:4px; }
 }
-@media (max-width:374px) {
+@media (max-width:380px) {
   .workspace-shell.project-shell .project-view-nav { padding:0 6px; gap:4px; }
   .project-shell .project-view-nav > button { font-size:12px; }
   .project-menu-tools { padding-inline:4px; }
   .project-menu-tools .progress-mode-options > label > span { padding-inline:4px; }
   .project-menu-tools .toolbar-save-actions button { width:24px; }
+}
+@media (max-width:359px) {
+  .workspace-shell.project-shell .project-view-nav { padding:0 4px; gap:3px; }
+  .project-shell .project-view-nav > button:has(.project-view-long-name) { padding-block:3px; }
+  .project-shell .project-view-long-name { width:2em; line-height:14px; white-space:normal; }
 }
 @media (max-width:413px) {
   .project-fullscreen-toggle[aria-pressed=true] { padding-inline:5px; }

@@ -27,6 +27,12 @@ const guides: Record<ProjectView, Step[]> = {
     ['管理自定义字段', '点「自定义字段」选择任务、新增字段或勾选显示列。点空白列中的「填写」可复用该字段，每项任务的值独立保存。', '.task-list-toolbar button[aria-label="自定义字段"]'],
     ['筛选与导出', '在工具栏调整排序和筛选条件，点「导出」下载这份任务列表。', '.task-list-toolbar'],
   ],
+  sheets: [
+    ['新建或打开工作簿', '项目编辑者可以新建空白工作簿，导入 Excel 或 CSV，也可从当前任务生成快照。底部可以切换工作簿或工作表。填写内容不会改变任务排期。', '.shared-sheets'],
+    ['设置列名和格式', '点「列名」或双击表头即可设置列名。选中区域后可更改颜色、合并、换行或设置数字格式。拖动行列分隔线调整大小。', '.ss-stylebar'],
+    ['一起填表', '选中单元格输入内容，按回车保存，也可以从 Excel 粘贴多行数据。支持 =SUM(B2:B10) 等公式。若两人修改同一格，可以对照后选择保留哪份内容。', '.ss-grid'],
+    ['分享给项目成员', '点「共享」复制链接。管理员可设置共享范围和个人权限。对方需要登录，并拥有工作簿的访问权。权限适用于整本工作簿。', '.ss-top'],
+  ],
   calendar: [
     ['选择日期', '切换周、月或点日期定位。点「今天」查看当前日期，在状态日期模式下可点「定位状态日期」回到红线所在日期。勾选「里程碑」显示里程碑。', '[aria-label="日历范围"]'],
     ['调整排期', '有编辑权限时可以拖动任务条，拖动右端调整结束日期。键盘左右键移动，按住 Shift 再按左右键调整结束日期。修改可撤销，核对后再保存计划。', '.calendar-scroll'],
@@ -85,7 +91,7 @@ export default function ProjectGuide({view, participant, manual}:GuideProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const panelId = useId()
   const logs = useBenefit('time')
-  const personal = !!participant && view !== 'workload' && view !== 'dashboard'
+  const personal = view !== 'sheets' && !!participant && view !== 'workload' && view !== 'dashboard'
   const general = useMemo(()=>personal ? participantSteps({view,participant,manual},logs) : guides[view],
     [view,participant,manual,logs,personal])
   const steps = topic === 'critical' ? criticalSteps : general

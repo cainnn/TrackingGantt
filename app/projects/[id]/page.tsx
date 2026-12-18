@@ -6,6 +6,8 @@ import { allocationColumns, readQuickColumns } from '@/lib/taskColumnLayout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
+import { isUuid } from '@/lib/projectAccessPolicy'
+import { isSheetTarget } from '@/lib/sheets/model'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { labelDraftStep, initializeDraft, resetDraft, hasDraftChanges, beginDraftSave, failDraftSave } from '@/store/draftHistory'
 import { setTasks, clearTasks, clearViewSnapshot, setSelectedIds } from '@/store/slices/tasksSlice'
@@ -58,6 +60,7 @@ import { authFetch } from '@/lib/client/authFetch'
 import { computeProjectProgressPercent, progressDate, waitingTaskIds } from '@/lib/projectProgress'
 import { DEFAULT_TASK_NAME_WIDTH, taskGridWidth, DEFAULT_VISIBLE_COLS, OPTIONAL_COL_META, DEFAULT_INDICATORS, type OptionalCol, type IndicatorsConfig } from '@/components/GanttChart/GanttChart'
 
+const SharedSheets = dynamic(() => import('@/components/SharedSheets/SharedSheets'), {ssr:false})
 const GanttChart = dynamic(() => import('@/components/GanttChart/GanttChart'), {
   ssr: false,
   loading: () => (
@@ -116,7 +119,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [resourceTab,setResourceTab]=useState<'people'|'virtual'>('people')
   const [loadDrawer,setLoadDrawer]=useState(false)
   const calendarEnabled=useBenefit('calendar'), loadEnabled=useBenefit('workload')
-  const [workspaceView, setWorkspaceView] = useState<ProjectView>('gantt')
+  const [workspaceView, setWorkspaceView] = useState<ProjectView>(()=>
+    typeof window!=='undefined'&&isSheetTarget(new URLSearchParams(window.location.search).get('sheet'))?'sheets':'gantt')
+  const [sheetsOpened,setSheetsOpened]=useState(false)
   const lockedView=workspaceView==='calendar'&&!calendarEnabled?'calendar':workspaceView==='workload'&&!loadEnabled?'workload':null
   const [openListFields, setOpenListFields] = useState(false)
   useEffect(() => {
@@ -311,6 +316,20 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     applyLayout({ ...view, columns, chart, appearance: quickAppearance ?? view.appearance })
   }, [applyLayout, columnStorageKey, appearanceKey, user?.id])
   const layouts = useProjectViews(projectId, loadedBaseline?.projectId === projectId, restoreLayout)
+  const showSheets=!viewSnapshot&&(!layouts.readOnly||!!user?.viewProjectId)
+  useEffect(()=>{
+    if(workspaceView==='sheets'){
+      if(!showSheets)setWorkspaceView('gantt')
+      else setSheetsOpened(true)
+    }else if(user?.id){
+      const url=new URL(window.location.href)
+      if(url.searchParams.has('sheet')){
+        url.searchParams.delete('sheet')
+        url.searchParams.delete('tab')
+        window.history.replaceState(window.history.state,'',url)
+      }
+    }
+  },[workspaceView,showSheets,user?.id])
   const handleAppearanceChange = useCallback((next: GanttViewOptions) => {
     setAppearance(next)
     if (!user?.id || layouts.readOnly || !layouts.preferences || layouts.loading) return
@@ -397,7 +416,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [dispatch, projectId, viewSnapshot, restoreReview, restoring, draftChanged])
 
   useEffect(() => {
-    if (!user?.id) { router.push('/login'); return }
+    if (!user?.id) {
+      const params=new URLSearchParams(window.location.search)
+      const sheet=params.get('sheet'),tab=params.get('tab')
+      router.replace(isUuid(projectId)&&isSheetTarget(sheet)?'/login?'+new URLSearchParams({project:projectId,sheet,...(isUuid(tab)?{tab}:{})}):'/login')
+      return
+    }
 
     dispatch(setCurrentProject(null))
     dispatch(clearTasks())
@@ -566,10 +590,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </header>
       <div className="project-view-bar">
         <nav ref={viewNav} className="project-view-nav scrollbar-hide" aria-label="项目视图">
-          {Object.entries(PROJECT_VIEWS).filter(([key])=>!limited||!['workload','dashboard'].includes(key)).map(([key, label]) => (
+          {Object.entries(PROJECT_VIEWS).filter(([key])=>(showSheets||key!=='sheets')&&(!limited||!['workload','dashboard'].includes(key))).map(([key, label]) => (
             <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined}
               onClick={() => setWorkspaceView(key as ProjectView)}>
-              {label}{((key==='workload'&&!loadEnabled)||(key==='calendar'&&!calendarEnabled))&&<WorkspaceIcon name="lock" size={12}/>}
+              {label.length===4?<span className="project-view-long-name">{label}</span>:label}{((key==='workload'&&!loadEnabled)||(key==='calendar'&&!calendarEnabled))&&<WorkspaceIcon name="lock" size={12}/>}
             </button>
           ))}
         </nav>
@@ -592,7 +616,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </button>
         <ProjectGuide key={workspaceView+'-'+participant} view={workspaceView} participant={participant} manual={ordinary} />
       </div>
-      {participant&&
+      {participant&&workspaceView!=='sheets'&&
         <TaskParticipation openRef={participation} key={projectId+participant} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={participant}
           hourly={isMinute} onLocate={id=>{setExpandAllSignal(n=>n+1);locateTask(id)}}
           onDurationSaved={()=>{workspace.reload();requestAnimationFrame(livePlan.check)}}
@@ -653,7 +677,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         save: !isViewOnly && !layouts.readOnly && !layouts.loading && workspace.ready ? workspace.save : undefined,
         allocate: setAllocation,
       }}>
-      <div hidden={workspaceView==='people'&&!draftChanged}>
+      <div hidden={(workspaceView==='people'||workspaceView==='sheets')&&!draftChanged}>
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
         progressHost={progressHost}
@@ -778,7 +802,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         {!layouts.loading && <ChartZoom percent={appearance.chartZoom}
           onChange={chartZoom => handleAppearanceChange({ ...appearance, chartZoom })} />}
       </div>}
-      {(workspaceView!=='gantt'||(loadDrawer&&loadEnabled)) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
+      {showSheets&&(sheetsOpened||workspaceView==='sheets')&&loadedBaseline?.projectId===projectId&&!layouts.loading&&
+        <div className="project-view-content" hidden={workspaceView!=='sheets'}>
+          <SharedSheets project={projectId} tasks={displayedTasks} meta={viewWorkspace.taskMeta} ready={workspace.ready&&!workspace.loading}
+            statusDate={progressStatusDate} settings={activeSettings} progressMode={progressMode} hourly={isMinute} visible={workspaceView==='sheets'}/>
+        </div>}
+      {workspaceView!=='sheets'&&(workspaceView!=='gantt'||(loadDrawer&&loadEnabled)) && loadedBaseline?.projectId===projectId && !layouts.loading && <div className={workspaceView==='gantt'?'gantt-load-drawer':'project-view-content'}>
       {lockedView?<section className="sub-locked">
         <WorkspaceIcon name="lock" size={25}/><h2>{FEATURE_NAMES[lockedView]}</h2>
         <p>开通 {PLAN_NAMES[MIN_PLAN[lockedView]]} 或更高版本即可使用。项目和已有排期会保留。</p>
