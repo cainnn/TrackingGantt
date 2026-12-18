@@ -129,7 +129,7 @@ async function checkSizes() {
 async function checkHeader(f) {
   await page.setViewport({width:1700,height:928})
   await open(f)
-  assert.deepEqual(await page.$$eval(nav+' button',els=>els.map(e=>e.innerText)), ['甘特图','看板','列表','日历','工作负载','人员','仪表盘'])
+  assert.deepEqual(await page.$$eval(nav+' button',els=>els.map(e=>e.innerText)), ['甘特图','看板','列表','共享表格','日历','工作负载','人员','仪表盘'])
   assert.equal(await page.$(nav+' svg'),null)
   assert.equal(await page.$eval('.project-title-row h1',el=>el.textContent), f.project.name)
   assert.equal(await page.$eval('.project-star',el=>el.getAttribute('aria-pressed')),'false')
