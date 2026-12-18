@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import { assignedNames } from '@/lib/projectWorkspace'
 import { canAddListField, listAttributeColumns, newListField } from '@/lib/projectTaskList'
 import { TaskDetailWorkspace, TaskEstimate, TaskProgressRow } from './TaskDetailWorkspace'
+import TaskDependencySummary from './TaskDependencySummary'
 import TaskDetailActivity, { type ActivityKind, activityTitles } from './TaskDetailActivity'
 import WorkspaceIcon from '../WorkspaceIcon'
 import './task-detail.css'
@@ -52,7 +53,6 @@ const EVENT_ICONS: Record<string, { icon: string; color: string }> = {
   deleted: { icon: '－', color: 'text-red-500 bg-red-50'    },
 }
 
-const DEP_TYPE_LABELS: Record<number, string> = { 2: 'FS', 0: 'SS', 3: 'FF', 1: 'SF' }
 const DEP_TYPE_CN: { value: number; label: string }[] = [
   { value: 0, label: '开始到开始' },
   { value: 1, label: '开始到结束' },
@@ -677,7 +677,10 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   const meta=workspace.meta[taskId]
   const parent=allTasks.find(t=>t.id===task.parent_id)
   const assignees=assignedNames(task,meta).join('、')
-  const projectPath=[currentProject?.name,parent?.name].filter(Boolean).join(' / ')
+  const path=workspace.locations?.get(taskId)?.path ?? parent?.name
+  const projectPath=[currentProject?.name,path].filter(Boolean).join(' / ')
+  const locateBlocked = planEdits || fieldEdits || dateError
+    ? '请先保存或取消当前修改，再定位任务。' : planBusy || workspace.busy ? '正在保存，请稍后定位。' : ''
   const previewTask={...task,start_date:startDate,end_date:endDate,is_milestone:isMilestone}
   const percent=isSummary
     ? computeSummaryProgressMap(allTasks,progressAt,currentProject?.progress_mode,activeSettings).get(task.id) ?? 0
@@ -748,6 +751,9 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
         <header className="detail-header">
           <div className="detail-crumbs">
             <span title={projectPath}>{projectPath}</span>
+            {!fieldsOnly && workspace.locate && <button type="button" title={locateBlocked || '在甘特图中定位'} disabled={!!locateBlocked}
+              aria-label="在甘特图中定位当前任务" onClick={()=>{onClose();workspace.locate?.(taskId)}}>
+              <WorkspaceIcon name="gantt" size={17}/></button>}
             {!fieldsOnly && <button type="button" title="生命周期" aria-label="生命周期" aria-pressed={tab==='history'}
               onClick={()=>switchTab(tab==='history'?'general':'history')}><WorkspaceIcon name="time" size={16}/></button>}
             {saved && <button type="button" title="复制任务链接" aria-label="复制任务链接" onClick={copyLink}><WorkspaceIcon name="link" size={16}/></button>}
@@ -819,6 +825,12 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                 {extraTabs}
               </div>
             </section>
+            <TaskDependencySummary key={taskId} id={taskId} onClose={onClose} blocked={locateBlocked}
+              activeEdits={activeEdits} lagEdits={lagEdits} onEdit={(side,id)=>{
+                if (side==='pred') setSelectedPredId(id)
+                else setSelectedSuccId(id)
+                switchTab(side)
+              }}/>
             <section className="detail-note">
               <button type="button" onClick={()=>document.getElementById('task-description')?.focus()} aria-label="注释">
                 <WorkspaceIcon name="edit" size={15}/>任务描述</button>

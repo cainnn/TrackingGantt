@@ -672,7 +672,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <TaskDetailWorkspace.Provider value={{
         meta: viewWorkspace.taskMeta, busy: workspace.saving || workspace.loading, error: workspace.error,
         save: !isViewOnly && !layouts.readOnly && !layouts.loading && workspace.ready ? workspace.save : undefined,
-        allocate: setAllocation,
+        allocate: setAllocation, locations, locate: locateTask,
       }}>
       <div hidden={(workspaceView==='people'||workspaceView==='sheets')&&!draftChanged}>
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar

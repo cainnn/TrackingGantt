@@ -92,6 +92,34 @@
 .detail-relations button { font-size:13px; color:#3c5f88; border-radius:4px; padding:4px 7px; }
 .detail-count::before { content:attr(data-count); }
 .detail-count { margin-left:6px; font-size:12px; color:var(--muted); }
+.detail-body .detail-dependencies, .view-readonly-detail .detail-dependencies {
+  border-top:1px solid var(--line,#e4e9ef); padding-block:12px; font-size:13px; min-width:0;
+}
+.detail-dependencies > header { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; min-height:26px }
+.detail-dependencies h3 { font-size:14px; font-weight:600 }
+.detail-dependencies h3 span { margin-left:5px; color:#64748b; font-size:12px; font-weight:500 }
+.detail-dependencies header button, .detail-dependencies button.dependency-locate { color:#175eb1; font-size:12px }
+.detail-dependencies small { color:#825715; font-size:12px }
+.dependency-entry { display:flex; min-width:0; align-items:center; gap:6px }
+.dependency-entry + .dependency-entry { border-top:1px solid #eef1f5 }
+.dependency-info {
+  display:flex; align-items:center; flex:1; min-width:0; gap:10px; min-height:34px;
+  padding:5px 4px 5px 0; border-radius:4px; text-align:left;
+}
+.dependency-direction,.dependency-offset { flex:none; font-size:12px; color:#53657a }
+.dependency-title { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums }
+.dependency-entry[data-active=false] .dependency-title { color:#667488; text-decoration:line-through }
+.dependency-locate { display:inline-flex; gap:4px; align-items:center; padding:6px; border-radius:4px; flex:none }
+.detail-dependencies button:enabled:is(:hover,:focus-visible) { color:#125eb8; background:#eef6ff }
+@container task-sheet (max-width:510px) {
+  .dependency-info { flex-wrap:wrap; gap:2px 8px; padding-block:8px }
+  .dependency-offset { width:100%; padding-left:56px }
+  .dependency-locate { min-height:40px }
+}
+@media (max-width:540px) {
+  .view-readonly-detail .dependency-info { flex-wrap:wrap; gap:2px 6px; padding-block:8px }
+  .view-readonly-detail .dependency-offset { width:100% }
+}
 .detail-body .detail-note { border-block:1px solid var(--line); padding-block:16px; }
 .detail-note > button { font-weight:600; padding:0; color:var(--foreground); }
 .detail-note textarea { display:block; padding:7px; margin:5px -7px 0; width:calc(100% + 14px); resize:vertical; min-height:64px; line-height:1.6; font-size:14px; border-radius:5px; }

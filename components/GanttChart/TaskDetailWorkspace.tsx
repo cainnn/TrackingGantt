@@ -17,6 +17,8 @@ type DetailWorkspace = {
   error: string
   save?: (patch: WorkspacePatch) => Promise<boolean>
   allocate?: (target: AllocationTarget) => void
+  locations?: ReadonlyMap<string, import('@/lib/taskNavigation').TaskLocation>
+  locate?: (id: string) => void
 }
 
 // The editor is also opened by the chart, toolbar, list, board and calendar.
