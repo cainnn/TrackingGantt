@@ -17,7 +17,12 @@ export const BOARD_STAGES = { open: '待处理', in_progress: '进行中', done:
 export type BoardStage = keyof typeof BOARD_STAGES
 export const TASK_PRIORITIES = { urgent: '紧急', high: '高', normal: '普通', low: '低' } as const
 export type TaskPriority = keyof typeof TASK_PRIORITIES
-export interface PersonAllocation { userId:string; username:string; hours:number; convertedCostCents?:number; dailyHours?:import('./workloadCalendar').DailyHours }
+export interface PersonAllocation {
+  userId:string; username:string; displayName?:string; hours:number
+  /** A previous text-only assignment had no estimate. Zero was not entered by its owner. */
+  unestimated?:boolean
+  convertedCostCents?:number; dailyHours?:import('./workloadCalendar').DailyHours
+}
 export interface TaskMeta {
   /** Derived from dependencies for live views and snapshots, never accepted in a patch. */
   waitingFor?: string[]
@@ -36,7 +41,7 @@ export interface TaskMeta {
   budgetCents?: number | null
 }
 export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
-  const people=meta?.people?.map(person => person.username) ?? (task.assignee ? [task.assignee] : [])
+  const people=meta?.people?.map(person => person.displayName||person.username) ?? (task.assignee ? [task.assignee] : [])
   return [...new Set([...people,...(meta?.virtualNames ?? [])])]
 }
 export interface Resource { workdays?:number[]; name: string; hoursPerDay: number }

@@ -72,7 +72,7 @@ export default function AccountMigration({source,users,teamName,onClose,onSaved}
   const handing=['handoff','invite','cancel'].includes(mode)
   const recent=item?.pending
   const profiles=users.filter(u=>u.id!==source.id&&u.team_role&&u.role!=='administrator'&&
-    !u.pending&&!u.disabled&&!['viewer','owner'].includes(u.team_role))
+    !u.pending&&!u.firstLogin&&!u.disabled&&!['viewer','owner'].includes(u.team_role))
   const options:Operation[]=source.mergedInto?[]:source.disabled?['enable']:
     ['handoff','tasks','profile','merge','disable']
   const available=handing?owners:details?.projects??[]

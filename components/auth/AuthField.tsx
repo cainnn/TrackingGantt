@@ -5,7 +5,7 @@ import WorkspaceIcon from '../WorkspaceIcon'
 
 type Props = {
   label: string
-  name: 'username' | 'email' | 'password'
+  name: 'username' | 'email' | 'password' | 'newPassword' | 'confirmPassword'
   value: string
   onChange: (value: string) => void
   register?: boolean
@@ -14,7 +14,7 @@ type Props = {
 export default function AuthField({ label, name, value, onChange, register }: Props) {
   const id = useId()
   const [visible, setVisible] = useState(false)
-  const password = name === 'password'
+  const password = name === 'password' || name === 'newPassword' || name === 'confirmPassword'
   return <div className="auth-field">
     <label htmlFor={id}>{label}</label>
     <div>

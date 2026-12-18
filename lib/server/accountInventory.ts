@@ -9,6 +9,7 @@ import {assignmentGates} from './assignmentStatus'
 import {id,InputError} from './teamApi'
 
 export type MigrationUser=Identity & {
+  firstLogin:boolean
   disabled:boolean;pending:boolean;admin:boolean;mergedInto:string|null;teamRole:string
   calendar:Availability|null;teamCount:number;isOwner:boolean;sessionVersion:number;projectCount:number
 }
@@ -25,7 +26,7 @@ export async function loadInventory(db:PoolClient,actor:JwtPayload,sourceId:stri
   if(!actor.teamId || actor.role!=='administrator'||actor.shareProjectId)throw new InputError('仅超级管理员可管理账号迁移',403)
   const team=actor.teamId
   if(lock)await db.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE',[team])
-  const accounts=await db.query<MigrationUser>(`SELECT u.id,u.username,u.email,u.display_name AS "displayName",
+  const accounts=await db.query<MigrationUser>(`SELECT u.id,u.username,coalesce(u.email,'') AS email,u.must_change_password AS "firstLogin",u.display_name AS "displayName",
     u.role='administrator' AS admin,u.pending_activation AS pending,u.disabled_at IS NOT NULL AS disabled,
     u.merged_into AS "mergedInto",u.session_version AS "sessionVersion",
     tm.role AS "teamRole",tm.workload_calendar AS calendar,
@@ -39,7 +40,7 @@ export async function loadInventory(db:PoolClient,actor:JwtPayload,sourceId:stri
   const source=accounts.rows.find(m=>m.id===sourceId),target=accounts.rows.find(m=>m.id===targetId)
   if(!source || source.admin || source.pending || source.id===actor.userId)
     throw new InputError('请选择当前团队中已激活的普通账号',403)
-  if(targetId && (!target||target.id===source.id||target.admin||target.disabled||target.pending||
+  if(targetId && (!target||target.id===source.id||target.admin||target.disabled||target.pending||target.firstLogin||
       target.teamRole==='viewer'||target.teamRole==='owner'))
     throw new InputError('接收人须为当前工作区中另一位已激活、可协作的个人成员',409)
 

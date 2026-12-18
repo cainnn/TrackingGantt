@@ -36,7 +36,7 @@ async function changeMembership(req: NextRequest, associate: boolean) {
   try {
     await client.query('BEGIN')
     // Lock the target user while checking their role and updating an association.
-    const user = await client.query(`SELECT u.role FROM users u WHERE u.id=$1 AND u.disabled_at IS NULL AND (u.role='administrator' OR EXISTS
+    const user = await client.query(`SELECT u.role,u.must_change_password FROM users u WHERE u.id=$1 AND u.disabled_at IS NULL AND (u.role='administrator' OR EXISTS
         (SELECT 1 FROM team_members m WHERE m.user_id=u.id AND m.team_id=$2)) FOR UPDATE`,[userId,auth.value.teamId])
     const access = projectAccessSql(auth.value, 2, 'manage')
     const project = await client.query(`SELECT p.id FROM projects p WHERE p.id=$1 AND (${access.sql}) FOR SHARE OF p`,[projectId,...access.values])
@@ -49,6 +49,10 @@ async function changeMembership(req: NextRequest, associate: boolean) {
       return NextResponse.json(failure('系统管理员不能在此更改自己的项目授权', 400), { status: 400 })
     }
     if (associate) {
+      if(user.rows[0].must_change_password){
+        await client.query('ROLLBACK')
+        return NextResponse.json(failure('首次改密前，请在项目「人员」中按受限成员添加',409),{status:409})
+      }
       await client.query('INSERT INTO project_memberships (project_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [projectId, userId])
     } else {
       await client.query('DELETE FROM project_memberships WHERE project_id = $1 AND user_id = $2', [projectId, userId])

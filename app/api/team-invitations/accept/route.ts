@@ -27,10 +27,11 @@ export async function POST(req:NextRequest) {
     if(invite.conversion_resource_id&&!includesBenefit(workspace.plan,'conversion'))throw new InputError(benefitMessage('conversion'),403)
     const source=invite.conversion_resource_id?await conversionSource(db,invite.project_id,invite.conversion_resource_id):null
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[invite.email])
-    const accounts=(await db.query('SELECT id,username,password_hash,pending_activation,disabled_at FROM users WHERE lower(trim(email))=$1 FOR UPDATE',[invite.email])).rows
+    const accounts=(await db.query('SELECT id,username,password_hash,pending_activation,must_change_password,disabled_at FROM users WHERE lower(trim(email))=$1 FOR UPDATE',[invite.email])).rows
     if(accounts.length>1) throw new InputError('此邮箱关联了多个历史账号，请联系管理员确认邮箱',409)
     const existing=accounts[0]
     if(existing?.disabled_at) throw new InputError('此账号已停用，请联系管理员',403)
+    if(existing?.must_change_password)throw new InputError('请先登录并修改初始密码，再接受邀请',409)
     const activation=!!invite.activation_user_id
     if(activation){
       if(!existing?.pending_activation || existing.id!==invite.activation_user_id || !invite.project_id || source) {

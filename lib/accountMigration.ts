@@ -20,7 +20,7 @@ export type Policy = keyof typeof policyLabels
 export type Operation = keyof typeof migrationLabels
 export type Identity = {id:string;username:string;displayName:string|null;email:string}
 export type AccountRow = Identity & {
-  role:string;team_role?:string|null;pending?:boolean;disabled?:boolean;mergedInto?:string|null;created_at:string
+  role:string;team_role?:string|null;pending?:boolean;firstLogin?:boolean;disabled?:boolean;mergedInto?:string|null;created_at:string
 }
 export type Profile = Omit<Identity,'id'>
 export type TransferRequest = {
@@ -73,7 +73,7 @@ export function inspectAllocations(source:string, tasks:Task[], meta:Record<stri
   return {transferable,hours:hundredths/100,unlinked,assigned,taskCount}
 }
 
-export type AllocationMember = {id:string;username:string;calendar?:Availability|null}
+export type AllocationMember = {id:string;username:string;displayName?:string|null;calendar?:Availability|null}
 export function transferAllocation(task:Task, people:PersonAllocation[], source:AllocationMember, target:AllocationMember,
   resources:Resource[], settings:Project['project_settings']) {
   const from=people.find(p=>p.userId===source.id)
@@ -81,11 +81,18 @@ export function transferAllocation(task:Task, people:PersonAllocation[], source:
   if(!from || source.id===target.id || new Set(people.map(p=>p.userId)).size!==people.length)
     throw new Error('原分配已变更或存在重复成员，请重新核对')
   if(!validMemberHours(from.hours) || (prior&&!validMemberHours(prior.hours)))throw new Error('已有工时无效')
-  if(!prior)return people.map(p=>p===from?{...from,userId:target.id,username:target.username}:p)
+  if(!prior){
+    const transfer={...from,userId:target.id,username:target.username}
+    if(target.displayName)transfer.displayName=target.displayName
+    else delete transfer.displayName
+    return people.map(p=>p===from?transfer:p)
+  }
   const hours=(Math.round(from.hours*100)+Math.round(prior.hours*100))/100
   const cost = (prior.convertedCostCents??0)+(from.convertedCostCents??0)
   if(!validMemberHours(hours)||!Number.isSafeInteger(cost)||cost<0)throw new Error('合并后的工时或成本超出上限')
   const combined:PersonAllocation={userId:target.id,username:target.username,hours}
+  if(target.displayName)combined.displayName=target.displayName
+  if(prior.unestimated&&from.unestimated)combined.unestimated=true
   if(prior.convertedCostCents!=null||from.convertedCostCents!=null)combined.convertedCostCents=cost
   // A manual split cannot be silently dropped. Materialize the other side's
   // automatic distribution before addition, then validate daily and total limits.

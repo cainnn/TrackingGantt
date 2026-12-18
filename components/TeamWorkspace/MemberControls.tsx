@@ -7,7 +7,7 @@ import {postTeam} from '@/lib/client/teamRequest'
 export type DirectoryMember={
   calendar?:import('@/lib/workloadCalendar').Availability|null; calendarRevision?:number
   id:string; username:string; email:string|null; role:string; access:'view'|'edit'|null
-  pending?:boolean; canActivate?:boolean; displayName?:string|null
+  pending?:boolean; firstLogin?:boolean; canActivate?:boolean; displayName?:string|null
   project_right?:ProjectRight|null; owner?:boolean; super:boolean; projectManager?:boolean
 }
 export type InviteLink=CreatedInvitation
