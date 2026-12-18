@@ -8,6 +8,7 @@ import pool from '@/lib/db'
 import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { normalizePlanningStatus } from '@/lib/planningStatus'
+import { isViewerAssignmentError, viewerAssignmentError } from '@/lib/projectViewer'
 import type { TaskCustomField, TaskCustomValues } from '@/types'
 
 type Params = { params: Promise<{ projectId: string }> }
@@ -256,6 +257,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }))
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
+    if(isViewerAssignmentError(err))return NextResponse.json(failure(viewerAssignmentError,409),{status:409})
     console.error('POST /api/versions/[projectId]/restore:', err)
     return NextResponse.json(failure('Restore failed', 500), { status: 500 })
   } finally {

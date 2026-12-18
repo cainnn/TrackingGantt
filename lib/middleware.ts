@@ -7,6 +7,7 @@ import { settleRenewal } from './server/subscriptionStore'
 import { benefitMessage, includesBenefit, routeBenefit, subscriptionSummary } from './subscription'
 import { isUuid, projectAccessSql } from './projectAccessPolicy'
 import { projectAccessModeSql } from './projectAccess'
+import { projectViewStatus } from './projectViewer'
 
 export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>> {
   const cookie = req.cookies.get('token')?.value
@@ -26,6 +27,10 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
       const user = result.rows[0]
       if (!user || (auth.value.sessionVersion ?? 0) !== user.sessionVersion ||
           !['administrator', 'admin', 'view'].includes(user.role)) return failure('Unauthorized', 401)
+      if(user.viewProjectId){
+        const status=projectViewStatus(user.viewProjectId,req.method,req.nextUrl.pathname,req.nextUrl.searchParams)
+        if(status!==200)return failure(status===404?'项目不存在或无权访问':'项目查看账号只可查看绑定的项目',status)
+      }
       let {subscription}=accountDetails(user)
       if (subscription.autoRenew && subscription.daysLeft===0) subscription=await settleRenewal(user.teamId)
       if(subscription.expired && !['/api/auth/session','/api/subscription','/api/teams'].includes(req.nextUrl.pathname)) {
@@ -33,7 +38,8 @@ export async function getAuthUser(req: NextRequest): Promise<Result<JwtPayload>>
       }
       const required=routeBenefit(req.nextUrl.pathname)
       if(required && !includesBenefit(subscription.plan,required))return failure(benefitMessage(required),403)
-      return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role, teamId:user.teamId, teamRole:user.teamRole,subscription } }
+      return { ok: true, value: { userId: auth.value.userId, username: user.username, role: user.role, teamId:user.teamId,
+        teamRole:user.teamRole,viewProjectId:user.viewProjectId??undefined,subscription } }
     } catch (error) {
       console.error('Authentication lookup failed:', error)
       return failure('数据库连接失败', 500)

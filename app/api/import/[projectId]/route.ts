@@ -1,4 +1,5 @@
 import { allowed, deniedBenefit } from '@/lib/server/benefits'
+import {isViewerAssignmentError,viewerAssignmentError} from '@/lib/projectViewer'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { lockPlan } from '@/lib/server/planRevision'
@@ -558,6 +559,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     if (err instanceof CustomFieldError) return NextResponse.json(failure(err.message, 400), { status: 400 })
+    if(isViewerAssignmentError(err))return NextResponse.json(failure(viewerAssignmentError,409),{status:409})
     console.error('Import error:', err)
     return NextResponse.json(failure('Import failed: ' + (err instanceof Error ? err.message : 'Unknown error'), 500), { status: 500 })
   } finally {

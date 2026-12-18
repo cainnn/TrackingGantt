@@ -1,4 +1,5 @@
 export interface User {
+  viewProjectId?: string | null
   teamId?: string
   teamName?: string
   teamRole?: string

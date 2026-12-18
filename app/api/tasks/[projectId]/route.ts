@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { applyImportedDetails } from '@/lib/server/importWorkspace'
 import { InputError } from '@/lib/server/teamApi'
+import {isViewerAssignmentError,viewerAssignmentError} from '@/lib/projectViewer'
 import { validReportedPercent } from '@/lib/projectProgress'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { assignedRows, assignedTaskIds } from '@/lib/server/scopedProject'
@@ -354,6 +355,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     await client.query('COMMIT')
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
+    if(isViewerAssignmentError(err))return NextResponse.json(failure(viewerAssignmentError,409),{status:409})
     if (err instanceof PlanSaveConflict) return NextResponse.json(failure(err.message, 409), { status: 409 })
     const msg = err instanceof Error ? err.message : 'Unknown error'
     console.error('POST /api/tasks error:', msg)
@@ -891,6 +893,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     if (err instanceof InputError) return NextResponse.json(failure(err.message,err.status),{status:err.status})
+    if(isViewerAssignmentError(err))return NextResponse.json(failure(viewerAssignmentError,409),{status:409})
     if (err instanceof PlanSaveConflict) return NextResponse.json(failure(err.message, 409), { status: 409 })
     const msg = err instanceof Error ? err.message : 'Unknown error'
     console.error('PUT /api/tasks error:', msg)

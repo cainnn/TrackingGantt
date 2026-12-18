@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   try {
     if (!await hasProjectAccess(id, auth.value, 'scoped')) return NextResponse.json(failure('Project not found', 404), { status: 404 })
     // Share tokens carry the owner's user ID; never expose that user's preferences.
-    if (auth.value.shareProjectId) return NextResponse.json(success({ revision: 0, currentView: null, views: [], readOnly: true }))
+    if (auth.value.shareProjectId||auth.value.viewProjectId) return NextResponse.json(success({ revision: 0, currentView: null, views: [], readOnly: true }))
     const result = await pool.query(`SELECT ${columns} FROM project_view_preferences WHERE project_id = $1 AND user_id = $2`, [id, auth.value.userId])
     return NextResponse.json(success(result.rows[0] ?? { revision: 0, currentView: null, views: [] }))
   } catch (error) {

@@ -4,15 +4,15 @@ export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 }
 
-type WorkspaceIdentity = { role: string; teamRole?: string; shareProjectId?: string }
+type WorkspaceIdentity = { role: string; teamRole?: string; shareProjectId?: string;viewProjectId?:string|null }
 
 /** Team roles are resolved from the current workspace on every request. */
 export function canViewAllProjects(user: WorkspaceIdentity) {
-  return !user.shareProjectId && user.role !== 'view' && user.teamRole === 'owner'
+  return !user.viewProjectId && !user.shareProjectId && user.role !== 'view' && user.teamRole === 'owner'
 }
 
 export function managesWorkspace(user: WorkspaceIdentity) {
-  return !user.shareProjectId && user.role !== 'view' &&
+  return !user.viewProjectId && !user.shareProjectId && user.role !== 'view' &&
     (user.role === 'administrator' || user.teamRole === 'owner' || user.teamRole === 'manager')
 }
 
@@ -25,6 +25,12 @@ export function projectAccessSql(
   lifecycle: 'active' | 'archived' = 'active',
 ): { sql: string; values: string[] } {
   const denied = {sql:'FALSE',values:[]}
+  if(auth.viewProjectId){
+    if(!auth.teamId||auth.role!=='view'||auth.shareProjectId||visibility==='manage'||lifecycle!=='active')return denied
+    return {sql:`p.archived_at IS NULL AND p.team_id=$${parameter}::uuid AND p.id=$${parameter+1}::uuid
+      AND EXISTS (SELECT 1 FROM users pv WHERE pv.id=$${parameter+2}::uuid AND pv.view_project_id=p.id
+        AND pv.disabled_at IS NULL AND pv.role='view')`,values:[auth.teamId,auth.viewProjectId,auth.userId]}
+  }
   if (auth.shareProjectId) {
     if (visibility === 'manage' || lifecycle === 'archived') return denied
     return { sql: `p.archived_at IS NULL AND p.id = $${parameter}::uuid`, values: [auth.shareProjectId] }

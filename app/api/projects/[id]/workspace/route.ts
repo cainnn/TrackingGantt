@@ -9,6 +9,7 @@ import { validReportedPercent } from '@/lib/projectProgress'
 import { getAccessibleProject, projectAccessModeSql } from '@/lib/projectAccess'
 import { isUuid, projectAccessSql } from '@/lib/projectAccessPolicy'
 import { success, failure } from '@/lib/result'
+import { isViewerAssignmentError, viewerAssignmentError } from '@/lib/projectViewer'
 import { acceptsStage, withStage, isProjectHealth, validateTaskMeta, validateResources, reportedPercent, BOARD_STAGES, type PersonAllocation } from '@/lib/projectWorkspace'
 import { addLifecycleBatch } from '@/lib/taskLifecycle'
 import { lockAndCheckPlan, PlanSaveConflict } from '@/lib/server/planRevision'
@@ -204,6 +205,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: project.project_right==='limited'?[]:updated.resources, health, progress, ...(enrollment&&{enrollment,members}) }),{headers:{'Cache-Control':'private, no-store'}})
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
+    if (isViewerAssignmentError(error)) return NextResponse.json(failure(viewerAssignmentError,409),{status:409})
     if (error instanceof InputError) return NextResponse.json(failure(error.message, error.status), { status: error.status })
     if ((error as {constraint?:string}).constraint==='team_seats_limit')return NextResponse.json(failure('团队可用席位不足，未创建账号或修改分配',409),{status:409})
     if (error instanceof PlanSaveConflict) return NextResponse.json(failure(error.message, 409), { status: 409 })

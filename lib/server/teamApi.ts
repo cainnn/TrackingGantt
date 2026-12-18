@@ -6,6 +6,7 @@ import type { JwtPayload } from '../auth'
 import { projectAccessModeSql } from '../projectAccess'
 import type { ProjectGrant } from '../projectRights'
 import { isUuid, projectAccessSql } from '../projectAccessPolicy'
+import { isViewerAssignmentError, viewerAssignmentError } from '../projectViewer'
 
 export class InputError extends Error {
   constructor(message: string, public status = 400) { super(message) }
@@ -42,6 +43,7 @@ export async function teamApi(req: NextRequest, handler: (db: PoolClient, user: 
     return result instanceof Response ? result : NextResponse.json({ ok:true, value:result })
   } catch (error) {
     if (db) await db.query('ROLLBACK').catch(() => {})
+    if (isViewerAssignmentError(error)) return NextResponse.json({ok:false,error:viewerAssignmentError}, {status:409})
     if ((error as {constraint?:string}).constraint==='team_seats_limit') return NextResponse.json({ok:false,error:'团队可用席位不足'}, {status:409})
     if (error instanceof InputError) return NextResponse.json({ok:false,error:error.message}, {status:error.status})
     console.error('Team workspace request failed', req.nextUrl.pathname, error)

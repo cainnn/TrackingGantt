@@ -20,6 +20,7 @@ export interface JwtPayload {
   teamRole?: string
   subscription?: import('./subscription').SubscriptionSummary
   shareProjectId?: string
+  viewProjectId?: string
 }
 
 export function signToken(payload: JwtPayload): string {
