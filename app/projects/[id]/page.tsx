@@ -55,6 +55,7 @@ import { useWorkspace } from '@/lib/client/useWorkspace'
 import { emptyWorkspace, leafTasks } from '@/lib/projectWorkspace'
 import { waitingForPredecessors } from '@/lib/statusScheduling'
 import { emptyFilters, matchesWorkspaceFilters, overdueTaskIds, clampTimelineZoom, workspaceFilterCount } from '@/lib/workspaceFilters'
+import { taskLocations, matchesTaskSearch, taskSearchTerms } from '@/lib/taskNavigation'
 import { taskMatchesDateRange } from '@/lib/taskDateFilter'
 import { authFetch } from '@/lib/client/authFetch'
 import { computeProjectProgressPercent, progressDate, waitingTaskIds } from '@/lib/projectProgress'
@@ -254,9 +255,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const analysis = useMemo(() => needsTiming
     ? analyzeSchedule(displayedTasks, viewSnapshot?.dependencies ?? dependencies, projectFinish)
     : null, [needsTiming, displayedTasks, viewSnapshot, dependencies, projectFinish])
+  const locations = useMemo(() => taskLocations(displayedTasks, viewWorkspace.taskMeta), [displayedTasks, viewWorkspace.taskMeta])
+  const terms = useMemo(() => taskSearchTerms(searchQuery), [searchQuery])
   const taskPredicate = useCallback((task: Task) =>
+    matchesTaskSearch(task, locations.get(task.id), terms, currentProject?.name) &&
     matchesWorkspaceFilters(task, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis?.criticalTasks, activeSettings, overdue, user?.id),
-  [activeSettings, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis, overdue, user?.id])
+  [terms, locations, currentProject?.name, activeSettings, filters, viewWorkspace.taskMeta, progressStatusDate, progressMode, analysis, overdue, user?.id])
   const columnStorageKey = `gantt-cols-v4-${user?.id}-${projectId}`
   const appearanceKey = `gantt-view-v1-${user?.id}-${projectId}`
   const [appearance, setAppearance] = useState<GanttViewOptions>(DEFAULT_GANTT_VIEW)
@@ -358,8 +362,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         setAllocation({task,left:(window.innerWidth-554)/2,bottom:Math.min(window.innerHeight/6,120)})
       }
     }
-    openedTask.current=id;setFilters(emptyFilters());setDateFilter(null);setSearchQuery('')
-    dispatch(setSelectedIds([id]));setExpandAllSignal(n=>n+1);setFocusSignal(n=>n+1)
+    openedTask.current=id
+    dispatch(setSelectedIds([id]));setFocusSignal(n=>n+1)
   },[projectId,tasks,loadedBaseline,layouts.loading,layouts.readOnly,dispatch,isViewOnly,
     currentProject,workspace.ready,workspace.error,workspace.data])
 
@@ -487,20 +491,14 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const handleCaptureReady = useCallback((capture: (() => ChartViewState) | null) => { chartCapture.current = capture }, [])
 
-  // Diagnostics cover the entire plan. Reveal a target outside the current
-  // filters, but keep a useful filter when the requested row already matches.
-  const focusTask = (id = selectedIds[0]) => {
-    const target = displayedTasks.find(t => t.id === id)
-    if (!target || !taskPredicate(target)) setFilters(emptyFilters())
-    if (traceOnly && !traceHighlight?.taskIds.has(id)) setTraceOnly(false)
+  // The chart can temporarily show a row outside the active filters.
+  const focusTask = () => {
     setWorkspaceView('gantt')
-    setDateFilter(null)
-    setSearchQuery('')
     setFocusSignal(n => n + 1)
   }
   const locateTask = (id: string) => {
     dispatch(setSelectedIds([id]))
-    focusTask(id)
+    focusTask()
   }
 
   const confirmLeave = () => !(draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) || confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')
@@ -513,7 +511,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       dispatch(setProgressMode({ projectId, progressMode: mode }))
     }} />
 
-  const filterControls = <WorkspaceFilter canFilterMine={!viewSnapshot&&!layouts.readOnly} overdueCount={overdue?.size} meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={value => { setFilters(value); setExpandAllSignal(n => n + 1) }} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={value => { setDateFilter(value); setExpandAllSignal(n => n + 1) }} today={today} />
+  const filterControls = <WorkspaceFilter canFilterMine={!viewSnapshot&&!layouts.readOnly} overdueCount={overdue?.size} meta={viewWorkspace.taskMeta} tasks={displayedTasks} value={filters} onChange={setFilters} query={searchQuery} onQuery={setSearchQuery} dateFilter={dateFilter} onDateFilter={setDateFilter} today={today} />
 
   if (!user) return null
   if (livePlan.suspended) return <main className="project-access-paused">
@@ -546,7 +544,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       projectTeam={{name:currentProject?.id===projectId?currentProject.name:'当前项目',open:openPeople,
         current:shared?undefined:{id:projectId,locate:id=>{
           if(!displayedTasks.some(task=>task.id===id))return false
-          setExpandAllSignal(n=>n+1)
           locateTask(id)
           return true
         }}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.displayName||user.username} onLeave={e => {
@@ -618,7 +615,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </div>
       {participant&&workspaceView!=='sheets'&&
         <TaskParticipation openRef={participation} key={projectId+participant} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={participant}
-          hourly={isMinute} onLocate={id=>{setExpandAllSignal(n=>n+1);locateTask(id)}}
+          hourly={isMinute} onLocate={locateTask}
           onDurationSaved={()=>{workspace.reload();requestAnimationFrame(livePlan.check)}}
           tasks={displayedTasks} selected={selectedIds[0]} workspace={viewWorkspace} progressMode={progressMode}
           statusDate={progressStatusDate} settings={activeSettings} busy={!workspace.ready||workspace.loading||workspace.saving}
@@ -713,11 +710,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         }} apply={applyLayout} />}
         dateFilter={dateFilter}
         today={today}
-        onDateFilterChange={value => {
-          setDateFilter(value)
-          // Reveal matching descendants even if the user previously collapsed their parent.
-          if (value) setExpandAllSignal(n => n + 1)
-        }}
+        onDateFilterChange={setDateFilter}
         onToggleAI={() => { setWorkspaceView('gantt'); setShowAI(v => !v) }}
         onAutoAI={(msg: string) => { setWorkspaceView('gantt'); setShowAI(true); setPendingAIMessage(msg) }}
         impactOpen={impactOpen}
@@ -757,9 +750,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             isMinute={isMinute}
             statusDate={chartDate}
             colW={colW}
-            searchQuery={searchQuery}
+            filterKey={JSON.stringify([searchQuery, filters, dateFilter])}
             taskPredicate={taskPredicate}
-            workspaceFiltered={workspaceFilterCount(filters) > 0}
+            workspaceFiltered={workspaceFilterCount(filters) > 0 || terms.length > 0}
             dateRange={dateRange}
             traceHighlight={traceHighlight}
             expandAllSignal={expandAllSignal}
@@ -812,13 +805,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <WorkspaceIcon name="lock" size={25}/><h2>{FEATURE_NAMES[lockedView]}</h2>
         <p>开通 {PLAN_NAMES[MIN_PLAN[lockedView]]} 或更高版本即可使用。项目和已有排期会保留。</p>
         <a className="sub-primary" href="/dashboard?view=subscription" target="_blank" rel="noopener">查看套餐与权益</a>
-      </section>:<ProjectViews onCollaborate={collaborate} overdue={{...overdueButton,ids:overdue}} right={right} onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly&&!user.viewProjectId} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
-        tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!searchQuery || t.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
+      </section>:<ProjectViews locations={locations} onCollaborate={collaborate} overdue={{...overdueButton,ids:overdue}} right={right} onResourcesChanged={workspace.resourcesChanged} settings={activeSettings} initialFieldsOpen={openListFields} progressMode={progressMode} resourceTab={resourceTab} setResourceTab={setResourceTab} onMembershipChange={workspace.reload} shared={layouts.readOnly&&!user.viewProjectId} filter={workspaceView==='gantt'?null:filterControls} key={workspaceView} view={workspaceView==='gantt'?'workload':workspaceView} projectId={projectId}
+        tasks={leafTasks(displayedTasks).filter(t => taskPredicate(t) && (!dateRange || taskMatchesDateRange(t, dateRange)))}
         statusDate={progressStatusDate} workspace={viewWorkspace} members={viewSnapshot ? [] : workspace.members} readOnly={isViewOnly}
         busy={workspace.saving || workspace.loading || !workspace.ready || draftHistory.saving || draftHistory.uncertain} historical={!!viewSnapshot}
         baseline={viewSnapshot ? viewSnapshot.planBaseline : currentProject?.plan_baseline} onSave={workspace.save}
         onAllocate={(task,el)=>{const rect=el.getBoundingClientRect();setAllocation({task,left:rect.left,bottom:rect.bottom})}}
-        onLocate={id=>{setExpandAllSignal(n=>n+1);locateTask(id)}} />}</div>}
+        onLocate={locateTask} />}</div>}
       </div>
       </TaskDetailWorkspace.Provider>
       <PlanningWizard />

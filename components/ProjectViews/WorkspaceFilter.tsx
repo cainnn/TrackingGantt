@@ -80,7 +80,7 @@ export default function WorkspaceFilter({canFilterMine,tasks,meta,overdueCount,v
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4h14M4 8h8m-6 4h4"/></svg>
     <span>筛选器</span>{count>0&&<b>{count}</b>}
   </button>
-  {open&&createPortal(<div ref={panel} style={position} className="workspace-filter-panel" id="workspace-filter-panel" role="dialog" aria-label="项目筛选器"><div className="view-heading"><h3>筛选器</h3><button aria-label="关闭筛选器" onClick={close}>×</button></div><label>任务名称<input aria-label="筛选任务名称" value={query} onChange={e=>onQuery(e.target.value)} placeholder="按任务名称搜索" /></label>
+  {open&&createPortal(<div ref={panel} style={position} className="workspace-filter-panel" id="workspace-filter-panel" role="dialog" aria-label="项目筛选器"><div className="view-heading"><h3>筛选器</h3><button aria-label="关闭筛选器" onClick={close}>×</button></div><label>任务名称<input aria-label="筛选任务名称" value={query} onChange={e=>onQuery(e.target.value)} placeholder="名称、人员、#编号，可用空格组合" maxLength={200} /></label>
     <label>类型<select value={value.type} onChange={e=>onChange({...value,type:e.target.value as WorkspaceFilters['type']})}><option value="all">所有</option><option value="task">普通任务</option><option value="milestone">里程碑</option></select></label>
     {(canFilterMine||value.onlyMine)&&<label className="mine-only-filter">
       <input type="checkbox" checked={!!value.onlyMine} onChange={e=>onChange({...value,assignee:'',onlyMine:e.target.checked})}/>

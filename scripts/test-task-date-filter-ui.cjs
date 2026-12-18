@@ -62,7 +62,9 @@ async function saveLayout() {
   await button('关闭常用布局');
 }
 async function fixture(minute) {
-  page = await browser.newPage(); await page.setViewport({ width: 1680, height: 1080 });
+  // Isolate the editor and reader sessions, including local layout preferences.
+  const context = await browser.createBrowserContext()
+  page = await context.newPage(); await page.setViewport({ width: 1680, height: 1080 });
   // App calendar policy is Asia/Shanghai; a different browser timezone must not shift task dates.
   await page.emulateTimezone('America/Los_Angeles');
   page.setDefaultTimeout(15000); page.setDefaultNavigationTimeout(60000);
@@ -243,10 +245,11 @@ async function fixture(minute) {
   }
   await button('取消');
   console.log(`PASS ${minute ? 'minute/read-only' : 'day/editor'}: boundaries, hierarchy, combined filters, validation, cancel, empty results, layouts, relative rollover, compact panel and no plan writes`);
-  await page.close();
+  await context.close();
 }
 (async () => {
-  browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--window-size=1760,1170',
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-gpu'] });
   await fixture(false); await fixture(true);
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   console.log(JSON.stringify({ passed: true, output }));

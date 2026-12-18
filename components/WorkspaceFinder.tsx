@@ -143,7 +143,7 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
           <input ref={search} type="search" maxLength={200} value={query} placeholder="搜索项目、任务、人员或编号"
             aria-label="搜索项目和任务" onChange={e => { setQuery(e.target.value); setOffset(0) }}/>
         </label>
-        <div className="finder-tip">用空格组合搜索，如“柳州 采购”，输入 #7.3 按层级编号查找</div>
+        <div className="finder-tip">可组合搜索“负责人 任务名”，或输入层级编号 #7.3</div>
         <div className="finder-tabs">{(Object.keys(filters) as (keyof typeof filters)[]).map(key =>
           <button type="button" key={key} aria-pressed={filter === key}
             onClick={() => { setFilter(key); setOffset(0) }}>{filters[key]}</button>)}

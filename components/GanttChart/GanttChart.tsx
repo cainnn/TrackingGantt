@@ -18,7 +18,7 @@ import DependencyLagDialog from './DependencyLagDialog'
 import ReactDOM from 'react-dom'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import {
-  copyTasks, setSelectedIds, setTasks, updateTasks, addTasks, deleteTasks, clearDiffFilter,
+  copyTasks, setSelectedIds, setTasks, updateTasks, addTasks, deleteTasks,
   addDependency, removeDependency, updateDependency,
 } from '@/store/slices/tasksSlice'
 import { setStatusDate } from '@/store/slices/projectSlice'
@@ -247,7 +247,7 @@ interface Props {
   colW?: number
   taskPredicate?: (task: Task) => boolean
   workspaceFiltered?: boolean
-  searchQuery?: string
+  filterKey?: string
   dateRange?: TaskDateRange | null
   traceHighlight?: TraceHighlight | null
   expandAllSignal?: number
@@ -279,7 +279,7 @@ export default function GanttChart({
   colW: colWProp,
   taskPredicate,
   workspaceFiltered = false,
-  searchQuery = '',
+  filterKey = '',
   dateRange = null,
   traceHighlight = null,
   expandAllSignal = 0,
@@ -746,16 +746,22 @@ export default function GanttChart({
   }, [measureViewport])
 
   // ── Flat row list ───────────────────────────────────────────────────────
+  // A search or dependency can lead outside the current filter. Show that
+  // path as context without changing the saved view, export set or fill targets.
+  const [peek, setPeek] = useState<{ id: string; left: number; top: number } | null>(null)
+  useEffect(() => { setPeek(null) }, [filterKey, colFilters, diffFilter, traceHighlight?.onlyPath, viewSnapshot?.versionId, projectId])
   const traceExpanded = useMemo(() => {
     const result = new Set<string>()
-    if (!traceHighlight) return result
+    if (!traceHighlight && !peek) return result
     const byId = new Map(tasks.map(t => [t.id, t]))
-    for (const id of traceHighlight.taskIds) {
+    const targets = new Set(traceHighlight?.taskIds)
+    if (peek) targets.add(peek.id)
+    for (const id of targets) {
       let parent = byId.get(id)?.parent_id
       while (parent && !result.has(parent)) { result.add(parent); parent = byId.get(parent)?.parent_id }
     }
     return result
-  }, [traceHighlight, tasks])
+  }, [traceHighlight, tasks, peek])
   const { rows: outline, numbers: wbsMap } = useMemo(() => buildTaskOutline(tasks), [tasks])
   const numberW = useMemo(() => {
     // Reserve room for the drag grip, tabular digits and narrower separators.
@@ -954,20 +960,17 @@ export default function GanttChart({
       const matched = new Set(direct)
       tasks.forEach(task => { if (direct.has(task.id)) addAncestors(task, matched) })
       includedTaskIds = matched
-      // Ancestors remain visible for orientation, but are not fill targets.
-      rows = rows.filter(row => matched.has(row.task.id)).map(row => ({ ...row, contextOnly: row.contextOnly || !direct.has(row.task.id) }))
+      const extra = peek && !matched.has(peek.id) && taskById.get(peek.id)
+      const visible = extra ? new Set(matched) : matched
+      if (extra) { visible.add(extra.id); addAncestors(extra, visible) }
+      // Ancestors and the temporary row are never fill targets.
+      rows = rows.filter(row => visible.has(row.task.id)).map(row => ({ ...row, contextOnly: row.contextOnly || !direct.has(row.task.id) }))
     }
 
     // Combine predicates before adding ancestors so different children cannot satisfy different filters.
     const predicates: ((task: Task) => boolean)[] = []
     if (taskPredicate) predicates.push(taskPredicate)
     if (dateRange) predicates.push(task => taskMatchesDateRange(task, dateRange))
-
-    // 搜索过滤
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase()
-      predicates.push(task => task.name.toLowerCase().includes(q))
-    }
 
     // 列筛选（多列并列）
     const sdForStatus = statusDateObj
@@ -1059,9 +1062,9 @@ export default function GanttChart({
       rows = rebuilt
     }
 
-    const chartFiltered = !!(dateRange || searchQuery || activeFilterEntries.length || diffFilter?.taskCodes?.length || traceHighlight?.onlyPath)
+    const chartFiltered = !!(dateRange || workspaceFiltered || activeFilterEntries.length || diffFilter?.taskCodes?.length || traceHighlight?.onlyPath)
     return { displayRows: rows, includedTaskIds, chartFiltered }
-  }, [activeSettings, flatRows, previewMap, assignedLabel, taskPredicate, searchQuery, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
+  }, [activeSettings, flatRows, previewMap, assignedLabel, taskPredicate, workspaceFiltered, peek, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
 
   // Only offer creation when the result can stay visible in its group.
@@ -1241,25 +1244,54 @@ export default function GanttChart({
     return rect ? (clientX - rect.left) / scale : 0
   }, [scale])
 
-  // Reveal a hidden issue target before scrolling; consume the request once.
+  // Opening a filter may expose children of a collapsed summary. Other
+  // branches keep their old state, including when the filter is cleared.
+  useEffect(() => {
+    if ((!workspaceFiltered && !dateRange) || !includedTaskIds) return
+    const parents: Record<string, boolean> = {}
+    for (const id of includedTaskIds) {
+      const parent = taskById.get(id)?.parent_id
+      if (parent) parents[parent] = true
+    }
+    setExpanded(previous => ({ ...previous, ...parents }))
+  }, [filterKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const pendingFocusTask = useRef<string | null>(null)
   useEffect(() => {
     if (!focusSignal || !selectedIds.length) return
     const id = selectedIds[0]
+    if (!taskById.has(id)) return
     pendingFocusTask.current = id
-    if (rowIdx[id] === undefined) {
-      setColFilters({})
-      dispatch(clearDiffFilter())
+    if (includedTaskIds && !includedTaskIds.has(id)) {
+      const left = rightRef.current?.scrollLeft ?? 0
+      const top = leftRef.current?.scrollTop ?? 0
+      setPeek(previous => ({ id, left: previous?.left ?? left, top: previous?.top ?? top }))
+      return
+    }
+    setPeek(null)
+    if (rowIdx[id] === undefined || peek) {
       const ancestors: Record<string, boolean> = {}
-      const byId = new Map(tasks.map(task => [task.id, task]))
-      const seen = new Set<string>()
-      let task = byId.get(id)
-      while (task?.parent_id && !seen.has(task.parent_id)) {
-        seen.add(task.parent_id); ancestors[task.parent_id] = true; task = byId.get(task.parent_id)
+      let task = taskById.get(id)
+      while (task?.parent_id && !ancestors[task.parent_id]) {
+        ancestors[task.parent_id] = true
+        task = taskById.get(task.parent_id)
       }
       setExpanded(previous => ({ ...previous, ...ancestors }))
     }
   }, [focusSignal]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const returnToFilter = () => {
+    if (!peek) return
+    setPeek(null)
+    pendingFocusTask.current = null
+    dispatch(setSelectedIds(selectedIds.filter(id => includedTaskIds?.has(id))))
+    requestAnimationFrame(() => {
+      if (leftRef.current) leftRef.current.scrollTop = peek.top
+      if (rightRef.current) rightRef.current.scrollTop = peek.top
+      syncTimelineScrollLeft(peek.left)
+      measureViewport()
+    })
+  }
   useEffect(() => {
     const taskId = pendingFocusTask.current
     if (!taskId || rowIdx[taskId] === undefined) return
@@ -2825,9 +2857,9 @@ export default function GanttChart({
   const gridColumns = useMemo(() => ['name', ...visibleCols] as (OptionalCol | 'name')[], [visibleCols])
   useEffect(() => {
     if (!exportRowsRef) return
-    exportRowsRef.current = gridRowIds
+    exportRowsRef.current = peek && includedTaskIds ? gridRowIds.filter(id => includedTaskIds.has(id)) : gridRowIds
     return () => { exportRowsRef.current = [] }
-  }, [exportRowsRef, gridRowIds])
+  }, [exportRowsRef, gridRowIds, includedTaskIds, peek])
   const selectedRect = selectedCell ? gridSelectionRect(gridRowIds, gridColumns, selectedCell, cellRangeEnd ?? selectedCell) : null
   const handleCellRangeStart = (e: React.MouseEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('input,textarea,select,button,[contenteditable=true]')) return
@@ -3188,6 +3220,11 @@ export default function GanttChart({
         </div>, document.body)}
       {gridError && <div role="alert" className="flex-none bg-red-50 text-red-700 text-xs px-3 py-2">{gridError}<button className="ml-2" onClick={() => setGridError('')}>关闭</button></div>}
       {gridNotice && <div role="status" className="flex-none bg-blue-50 text-blue-700 text-xs px-3 py-2">{gridNotice}<button className="ml-2" onClick={() => setGridNotice('')}>关闭</button></div>}
+      {peek && includedTaskIds && !includedTaskIds.has(peek.id) && taskById.has(peek.id) &&
+        <div role="status" className="gantt-filter-peek">
+          <span>临时显示筛选外的任务 · #{wbsMap.get(peek.id)} {taskById.get(peek.id)?.name}</span>
+          <button type="button" onClick={returnToFilter}>返回筛选结果</button>
+        </div>}
       {/* On short landscape screens the date header can scroll out of the
           way, leaving at least one row accessible even with workload open. */}
       <div className="gantt-zoom-frame" style={{ minHeight: (HDR_H + MARKER_H + ROW_H) * scale }}>

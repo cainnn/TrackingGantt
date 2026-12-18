@@ -61,6 +61,67 @@ async function open(f){
  await page.goto(base+'/projects/'+f.project.id,{waitUntil:'networkidle2'})
  await present(row(f.child));await present('.project-star');await wait(250);await frames()
 }
+async function verifyTaskNavigation(f){
+ const toggle=id=>'[data-task-toggle="'+id+'"]'
+ const selected=id=>row(id)+'[aria-selected=true]'
+ const purchase=f.rows.find(t=>t.name==='配套采购及到货')
+ const filter='[aria-controls=workspace-filter-panel]', query='input[aria-label=筛选任务名称]'
+ const result=id=>'.finder-rows a[href="/projects/'+f.project.id+'?task='+id+'"]'
+ const find=async(text,id)=>{
+   await page.click('button.finder-link[aria-label=搜索]')
+   await present('.workspace-finder input:focus')
+   await page.type('.workspace-finder input',text)
+   await present(result(id))
+   await page.click(result(id))
+   await hidden('dialog.workspace-finder[open]')
+   await present(selected(id))
+   await frames()
+ }
+ for(const parent of [f.first,f.group,f.other]){
+   await page.click(toggle(parent))
+   await present(toggle(parent)+'[aria-expanded=false]')
+ }
+ await view('列表')
+ const link='[data-list-task="'+purchase.id+'"] .list-task-locate'
+ await present(link)
+ assert.equal(await page.$eval(link,n=>n.innerText.trim()),'#2.1.1 · 桂林 › 配套采购申请')
+ await capture('list-locations')
+ await page.click(link)
+ await present(selected(purchase.id))
+ await present(toggle(f.first)+'[aria-expanded=false]')
+ await present(toggle(f.other)+'[aria-expanded=false]')
+ await hidden(row(f.child))
+ await page.click(toggle(f.group))
+ await hidden(row(purchase.id))
+ await page.click(filter)
+ await page.type(query,'桂林 配套采购及到货')
+ await page.click('[aria-label=关闭筛选器]')
+ await present(row(purchase.id))
+ await hidden(row(f.mid))
+ await find('桂林 采购部 到货',purchase.id)
+ await hidden('.gantt-filter-peek')
+ await hidden(row(f.mid))
+ await find('#1.2',f.mid)
+ await present('.gantt-filter-peek button')
+ await present(row(purchase.id))
+ await hidden(row(f.child))
+ await hidden(row(f.other))
+ await capture('temporary-location')
+ await page.click('.gantt-filter-peek button')
+ await hidden(row(f.mid))
+ await hidden('.gantt-filter-peek')
+ await present(row(purchase.id))
+ await page.click(filter)
+ assert.equal(await page.$eval(query,e=>e.value),'桂林 配套采购及到货')
+ await click('#workspace-filter-panel button','清除筛选器')
+ await page.click('[aria-label=关闭筛选器]')
+ await present(toggle(f.first)+'[aria-expanded=false]')
+ await present(toggle(f.other)+'[aria-expanded=false]')
+ await hidden(row(f.child))
+ assert.deepEqual(mutations,[],'navigating, peeking and returning must not write to the project')
+ await open(f)
+ console.log('PASS list to outline, selective unfolding, compound search and temporary reveal outside active filters')
+}
 async function verifyList(f){
  await view('列表')
  const list='.project-task-list', footer='[data-list-footer=open]', input=footer+' input'
@@ -594,6 +655,7 @@ async function run(){
  await page.setCookie({name:'token',value:token,url:base})
  await size()
  await open(f)
+ await verifyTaskNavigation(f)
  await verifyList(f)
  await verifyGrid(f)
  const m=await verifyScheduleTools(f)

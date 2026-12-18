@@ -21,7 +21,8 @@ import WorkloadView from './WorkloadView'
 import './views.css'
 export const PROJECT_VIEWS = { gantt: '甘特图', board: '看板', list: '列表', sheets: '共享表格', calendar: '日历', workload: '工作负载', people: '人员', dashboard: '仪表盘' } as const
 export type ProjectView = keyof typeof PROJECT_VIEWS
-export default function ProjectViews({ onCollaborate, overdue, right,onResourcesChanged, settings, initialFieldsOpen, resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate,progressMode, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
+export default function ProjectViews({ locations, onCollaborate, overdue, right,onResourcesChanged, settings, initialFieldsOpen, resourceTab,setResourceTab,onMembershipChange, shared,filter,view, projectId, tasks, statusDate,progressMode, workspace, members, readOnly, busy, historical, baseline, onSave, onAllocate, onLocate }: {
+  locations: ReadonlyMap<string, import('@/lib/taskNavigation').TaskLocation>
   onCollaborate?:(id:string)=>void
   right?:ProjectRight|null
   overdue?:BoardOverdue
@@ -54,7 +55,7 @@ export default function ProjectViews({ onCollaborate, overdue, right,onResources
     {view!=='people'&&view!=='list'&&view!=='board'&&view!=='calendar'&&<div className="view-filterbar"><span><strong>{filtered.length}</strong> 项任务<span> · {progressMode === 'manual' ? '按实际填报进度' : '状态日期 ' + (statusDate?.slice(0,16).replace('T',' ') || '未设置')}</span></span>{filter}</div>}
     {historical && <div className="view-note">历史视图使用快照任务及状态日期；未记录的看板流程、人员容量和工时不套用当前值。</div>}
     {view === 'board' && <Board overdue={overdue} onLocate={onLocate} filter={filter} settings={settings} progressMode={progressMode} create={create} tasks={filtered} workspace={workspace} statusDate={statusDate} disabled={disabled||shared} onTask={setEditing} onSave={onSave} onAllocate={onAllocate} members={members} names={names} />}
-    {view === 'list' && <TaskList initialFieldsOpen={initialFieldsOpen} progressMode={progressMode} projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}
+    {view === 'list' && <TaskList locations={locations} initialFieldsOpen={initialFieldsOpen} progressMode={progressMode} projectId={projectId} tasks={filtered} statusDate={statusDate} workspace={workspace} historical={historical} disabled={disabled}
       shared={shared} filter={filter} onSave={onSave} onTask={(id,custom=false)=>{setCustomTab(custom);setEditing(id)}} onLocate={onLocate} onAllocate={onAllocate} />}
     {view === 'calendar' && <Calendar filter={filter} calendar={settings?.calendar} todayMarker={progressMode === 'manual' && !historical} create={create} disabled={disabled||shared} meta={workspace.taskMeta} tasks={filtered} statusDate={statusDate} onTask={setEditing} />}
     {view==='workload'&&virtual.error&&<p role="alert">{virtual.error} <button onClick={virtual.reload}>重新加载资源</button></p>}

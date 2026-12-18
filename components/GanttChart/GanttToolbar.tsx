@@ -1541,7 +1541,7 @@ export default function GanttToolbar({
       {!viewSnapshot && !secondaryView && !shared && !restrictedTasks && <>
         {compareOpen && <BaselineComparisonPanel projectId={projectId} versions={versions} tasks={tasks}
           isMinute={!!isMinute} readOnly={readOnly} onClose={() => setCompareOpen(false)}
-          onLocate={id => { setCompareOpen(false); dispatch(setSelectedIds([id])); onExpandAll(); onFocusTask(id) }}
+          onLocate={id => { setCompareOpen(false); dispatch(setSelectedIds([id])); onFocusTask(id) }}
           onShowChart={() => {
             dispatch(clearDiffFilter()); dispatch(clearComparison())
             onShowBaseline?.(true); setCompareOpen(false)
@@ -1618,7 +1618,7 @@ export default function GanttToolbar({
         isMinute={isMinute}
         onRepair={activeSettings?.autoSchedule !== false && !readOnly && !viewSnapshot && !history.saving && !history.uncertain ? () => { setScheduleIssuesOpen(false); setTaskRepairOpen(true) } : undefined}
         onClose={() => setScheduleIssuesOpen(false)}
-        onLocate={id => { dispatch(setSelectedIds([id])); onExpandAll(); onFocusTask(id); setScheduleIssuesOpen(false) }}
+        onLocate={id => { dispatch(setSelectedIds([id])); onFocusTask(id); setScheduleIssuesOpen(false) }}
         onEdit={!readOnly && !history.saving ? id => { dispatch(setSelectedIds([id])); setScheduleIssuesOpen(false); setEditModalOpen(true) } : undefined}
         onUndo={!readOnly && history.past.length > 0 && !history.saving && !history.uncertain ? () => dispatch(undoDraft()) : undefined} />}
       {/* Edit Task Modal */}

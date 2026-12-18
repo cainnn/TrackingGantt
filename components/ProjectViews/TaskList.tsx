@@ -35,12 +35,13 @@ function readLayout(key: string): Layout {
 const currency = new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'})
 type AddTarget = { stage?:BoardStage; milestone?:boolean }
 type Props = {
+  locations: ReadonlyMap<string, import('@/lib/taskNavigation').TaskLocation>
   initialFieldsOpen?: boolean
   projectId:string; tasks:Task[]; statusDate:string|null; progressMode:ProgressMode; workspace:WorkspaceData; historical:boolean; disabled:boolean
   shared:boolean; filter:ReactNode; onTask:(id:string, custom?:boolean)=>void; onLocate:(id:string)=>void
   onAllocate:(task:Task,element:HTMLElement)=>void; onSave:(p:WorkspacePatch)=>Promise<boolean>
 }
-export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,progressMode,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
+export default function TaskList({locations,initialFieldsOpen,projectId,tasks,statusDate,progressMode,workspace,historical,disabled,shared,filter,onTask,onLocate,onAllocate,onSave}:Props) {
   const createTask = useCreateProjectTask(projectId,statusDate)
   const dispatch = useAppDispatch()
   const userId = useAppSelector(s=>s.auth.user?.id)
@@ -219,17 +220,28 @@ export default function TaskList({initialFieldsOpen,projectId,tasks,statusDate,p
         return <Fragment key={g.key}>{layout.grouped && <tr className="list-group" data-list-group={g.key}><th scope="row">
           <button aria-expanded={!hidden} aria-label={(hidden?'展开':'收起')+g.label} onClick={()=>setCollapsed(prev=>{const next=new Set(prev);if(hidden)next.delete(g.key);else next.add(g.key);return next})}>{hidden?'▸':'▾'}</button>
           <span data-stage={layout.group==='stage'?g.key:undefined} className={layout.group==='stage'?'list-stage stage-'+g.key:'list-group-name'}>{stage&&<span aria-hidden="true">●</span>}{g.label}</span> <small>{g.tasks.length}</small>
-          {allowed && <button aria-label={'在'+g.label+'中添加任务'} onClick={()=>beginAdd(layout.group==='stage'?{stage:g.key as BoardStage}:{milestone:g.key==='milestone'})}>＋</button>}
+          {allowed && <button aria-label={'在'+g.label+(g.label.endsWith('中')?'':'中')+'添加任务'} onClick={()=>beginAdd(layout.group==='stage'?{stage:g.key as BoardStage}:{milestone:g.key==='milestone'})}>＋</button>}
         </th>{columns.map(c=><td key={c.key} data-column={c.key}>{c.key==='budget'&&amount(g.tasks)}</td>)}<td/></tr>}
-          {shown.map(t=><tr key={t.id} data-list-task={t.id} className={selected.includes(t.id)?'list-selected':''} onClick={()=>dispatch(setSelectedIds([t.id]))}>
-            <td><button className="list-task-name" onClick={()=>onTask(t.id)}><i className={t.is_milestone?'list-milestone-icon':'list-task-icon'} aria-hidden="true"/>{t.name}</button></td>
+          {shown.map(t=>{
+            const location = locations.get(t.id)
+            const label = location ? '#' + location.outline + (location.path ? ' · ' + location.path : '') : '定位'
+            return <tr key={t.id} data-list-task={t.id} className={selected.includes(t.id)?'list-selected':''} onClick={()=>dispatch(setSelectedIds([t.id]))}>
+            <td><div className="list-task-cell">
+              <button type="button" className="list-task-name" title={t.name} onClick={()=>onTask(t.id)}><i className={t.is_milestone?'list-milestone-icon':'list-task-icon'} aria-hidden="true"/>{t.name}</button>
+              <button type="button" className="list-task-locate" title={'在甘特图中定位 · '+label}
+                aria-label={'在甘特图中定位 '+label+' '+t.name} onClick={e=>{e.stopPropagation();onLocate(t.id)}}>
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                  <circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.2"/><path d="M8 0v4m0 8v4M0 8h4m8 0h4"/>
+                </svg><span>{label}</span>
+              </button>
+            </div></td>
             {columns.map(c=><td key={c.key} data-column={c.key}>{cell(t,c.key)}</td>)}
             <td><label className="list-actions">⋯<select aria-label={t.name+'的操作'} value="" onChange={e=>{
               if(e.target.value==='locate')onLocate(t.id)
               else if(e.target.value==='edit')onTask(t.id)
               else if(e.target.value==='custom')openFields(t)
             }}><option value="" disabled>任务操作</option><option value="edit">任务详情</option><option value="custom">自定义字段</option><option value="locate">在甘特图中定位</option></select></label></td>
-          </tr>)}
+          </tr>})}
           {allowed && !hidden && shown.length===g.tasks.length && <tr data-list-footer={g.key} className="list-footer">
             <td colSpan={columns.length+2}>
               <ListAddRow key={by??'all'} label={g.label} kind={kind} add={(newName,milestone)=>{
