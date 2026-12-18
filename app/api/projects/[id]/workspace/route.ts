@@ -168,7 +168,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       }
       const roster=await projectMembers(client,id)
       if(enrollment)members=roster.map(allocationMember)
-      const allowed=new Map(roster.map(m=>[m.id,m.username]))
+      const allowed=new Map(roster.map(m=>[m.id,m]))
       if(!task.rowCount||body.people.some((p:{userId:string})=>!allowed.has(p.userId))){
         await client.query('ROLLBACK')
         return NextResponse.json(failure('请选择已保存的叶子任务和本项目成员',409),{status:409})
@@ -186,7 +186,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         const dailyHours=(automatic||!canSplit)&&p.dailyHours==null&&prior?.hours===p.hours
           ?prior.dailyHours:dailySplit(p.dailyHours,p.hours,task.rows[0],automatic)
         const cost=prior?.convertedCostCents
-        return {userId:p.userId,username:allowed.get(p.userId),hours:p.hours,...(dailyHours&&{dailyHours}),...(cost!==undefined && {convertedCostCents:cost})}
+        const member=allowed.get(p.userId)!
+        const displayName=member.displayName||prior?.displayName
+        return {userId:p.userId,username:member.username,hours:p.hours,...(displayName&&{displayName}),
+          ...(prior?.unestimated&&!p.hours&&!dailyHours&&{unestimated:true}),
+          ...(dailyHours&&{dailyHours}),...(cost!==undefined && {convertedCostCents:cost})}
       })
       if(!body.keepLegacyName)current.task_meta[body.taskId]={...current.task_meta[body.taskId],people}
     }

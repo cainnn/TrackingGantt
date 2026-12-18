@@ -90,15 +90,16 @@ function projectPlan(item:Item,context:Inventory,request:TransferRequest) {
   // Login handles and the local availability overrides share a name key.
   // Update the live ID-linked allocations only. Never rewrite a literal
   // assignee, a snapshot, a virtual resource or a time log.
-  if(operation==='profile'&&request.profile!.username!==source.username){
+  if(operation==='profile'&&(request.profile!.username!==source.username||request.profile!.displayName!==source.displayName)){
     const username=request.profile!.username
     for(const [taskId,entry] of Object.entries(meta)){
       if(!entry.people?.some(p=>p.userId===source.id))continue
-      meta[taskId]={...entry,people:entry.people.map(person=>person.userId===source.id?{...person,username}:person)}
+      meta[taskId]={...entry,people:entry.people.map(person=>person.userId===source.id
+        ?{...person,username,displayName:request.profile!.displayName||undefined}:person)}
       changed=true
     }
-    if(p.resources.some(r=>r.name===username))throw conflict('「'+p.name+'」已存在与新用户名同名的资源日历，请先核对')
-    if(p.resources.some(r=>r.name===source.username)&&s.assigned){
+    if(username!==source.username&&p.resources.some(r=>r.name===username))throw conflict('「'+p.name+'」已存在与新用户名同名的资源日历，请先核对')
+    if(username!==source.username&&p.resources.some(r=>r.name===source.username)&&s.assigned){
       resources=p.resources.map(r=>r.name===source.username?{...r,name:username}:r)
       changed=true
     }

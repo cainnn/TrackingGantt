@@ -8,6 +8,7 @@ import {RESOURCE_KINDS,costUnit,type VirtualResource,type ResourceKind} from '@/
 
 import type {EnrollmentResult} from '@/lib/projectEnrollment'
 import {EnrollMember,EnrollmentNotice} from './EnrollMember'
+import AssignedRegistration from './AssignedRegistration'
 import ResourceLoadLink from './ResourceLoadLink'
 import MemberCalendar from './MemberCalendar'
 import TeamMailSettings from './TeamMailSettings'
@@ -64,16 +65,19 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
     {error&&<p role="alert">{error}</p>}
     {!data?(!error&&<p>正在读取团队目录…</p>):<>
     <p className="directory-note">{tab==='resources'?'虚拟资源只用于排期、工作负载与成本，无登录账号，不占席位。转换为真实用户请进入对应项目的「人员 → 虚拟资源」。':
-      project?'新建成员后即可分配任务和工时。待激活成员通过链接设置密码后可登录，已有成员保留原项目权限。':
+      project?'从已有任务批量注册成员，或通过邮箱邀请。新注册成员首次登录需修改密码，已有成员保留原项目权限。':
       '工作区所有者可查看本工作区的全部项目。团队管理员和成员只看到自己加入的项目，任务分配不会自动授予项目权限。'}</p>
     {!project&&seats&&<div className="seat-summary"><span>已激活 <strong>{seats.active}</strong></span><span title="待激活账号和待接受邀请按邮箱合并预留席位">邀请预留 <strong>{seats.reserved}</strong></span><span>可用席位 <strong>{seats.seat_limit===null?'不限':seats.seat_limit-seats.active-seats.reserved}</strong></span>{user?.role==='administrator'&&(isPlan(user.subscription?.plan)?<a href="/dashboard?view=subscription">调整套餐席位</a>:<button onClick={()=>open('seats')}>设置席位</button>)}{user?.role==='administrator'&&<button onClick={()=>open(action==='mail'?'':'mail')}>发件邮箱设置</button>}</div>}
     <div className="directory-tools"><input type="search" placeholder={tab==='resources'?'搜索虚拟资源':'搜索成员'} aria-label="搜索团队目录" value={search} onChange={e=>setSearch(e.target.value)}/>
       {manage&&tab==='members'&&<>{project&&<><button onClick={()=>open('grant')}>从工作区添加</button>
+          <button onClick={()=>open('assigned')}>从任务注册</button>
           <button className="primary-action" onClick={()=>open('enroll')}>＋ 新建成员</button></>}
           <button className={project?'':'primary-action'} onClick={()=>open('invite')}>邀请成员</button></>}
       {manage&&tab==='resources'&&<button onClick={()=>open('resource')}>＋ 创建虚拟资源</button>}</div>
     {action==='mail'&&manage&&!project&&user?.role==='administrator'&&<TeamMailSettings key={user.teamId} onSaved={()=>setRevision(n=>n+1)} onClose={()=>open('')}/>}
-    {action&&action!=='mail'&&manage&&<div className="team-editor"><button className="editor-close" onClick={()=>open('')} aria-label="关闭编辑">×</button>
+    {action==='assigned'&&project&&manage&&<AssignedRegistration project={project} onClose={()=>open('')}
+      onChanged={()=>{setSearch('');setRevision(n=>n+1);onChanged?.()}}/>}
+    {action&&action!=='mail'&&action!=='assigned'&&manage&&<div className="team-editor"><button className="editor-close" onClick={()=>open('')} aria-label="关闭编辑">×</button>
       {action==='enroll'&&project&&<EnrollMember initial={search} busy={busy} sending={sending} mailReady={data.mailReady}
         onCancel={()=>open('')} onEnroll={(enrollment,_,sendMail)=>void save({action,enrollment},sendMail)}/>}
       {action==='seats'&&<form onSubmit={e=>{e.preventDefault();const n=new FormData(e.currentTarget).get('limit');void save({action,limit:n?Number(n):null})}}><label>团队席位上限（留空为不限）<input name="limit" type="number" min={1} defaultValue={seats?.seat_limit??''}/></label><button disabled={busy}>保存席位</button></form>}
@@ -110,13 +114,14 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
             <td><div className="directory-person"><i aria-hidden="true">{m.username.slice(0,1).toUpperCase()}</i>
               <div><strong>{m.displayName||m.username}</strong>{m.displayName&&m.displayName!==m.username&&<span> · @{m.username}</span>}{m.id===user?.id&&<span>（我）</span>}{m.email&&<small>{m.email}</small>}</div>
             </div></td>
-            <td>{project?(editable&&m.role!=='viewer'&&m.role!=='owner'?<AccessSelect managerOption value={mode} disabled={busy} label={m.username+'的项目权限'}
+            <td>{project?(editable&&!m.firstLogin&&m.role!=='viewer'&&m.role!=='owner'?<AccessSelect managerOption value={mode} disabled={busy} label={m.username+'的项目权限'}
               onChange={next=>save({action:'grant',members:[m.id],...grantOptions(next)})}/>:
               <strong>{m.owner?'项目所有者':m.role==='owner'?'工作区所有者':rightTitle(mode)}</strong>):
               m.super?'超级管理员':roles[m.role]}
               {project&&!m.owner&&<small>{m.role==='owner'?'可查看和编辑本工作区全部项目':rightDescription(mode)}</small>}
             </td>
-            <td>{m.pending?<span className="member-state waiting">待激活</span>:<span className="member-state">已激活</span>}
+            <td>{m.pending?<span className="member-state waiting">待激活</span>:m.firstLogin?
+               <span className="member-state waiting">首次登录待改密</span>:<span className="member-state">已激活</span>}
               <ResourceLoadLink kind="member" id={m.id} name={m.username}/></td>
             {!project&&manage&&personal&&<td className="member-availability"><MemberCalendar member={m} onChanged={()=>setRevision(n=>n+1)}/></td>}
             {project&&manage&&<td>{m.pending&&m.canActivate&&<button disabled={busy}

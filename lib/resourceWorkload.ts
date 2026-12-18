@@ -221,7 +221,7 @@ export function resourceWorkload({projects,tasks,allocations=[],start,days,scope
     for(const task of leaves){
       const entry=meta[task.id]
       if(entry?.people?.length){
-        for(const p of entry.people)assign(member(p.userId,p.username),task,p.hours,p.dailyHours)
+        for(const p of entry.people)assign(member(p.userId,p.username),task,p.unestimated?null:p.hours,p.dailyHours)
         continue
       }
       const name=entry?.people?'':task.assignee?.trim()

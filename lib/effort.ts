@@ -22,7 +22,7 @@ export function taskEfforts(t: Task, meta: TaskMeta | undefined, resources: Reso
     const info=members?.find(m=>m.id===p.userId)
     const name=info?.username??p.username
     const override=resources.find(r=>r.name===name)??resources.find(r=>r.name===p.username)
-    return { hoursPerDay:8, ...(override??info?.calendar), name, hours:p.hours }
+    return { hoursPerDay:8, ...(override??info?.calendar), name, hours:p.unestimated?null:p.hours }
   })
   return [member(meta?.people ? '未分配' : t.assignee?.trim() || '未分配', meta?.effortHours)]
 }
