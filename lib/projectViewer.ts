@@ -14,7 +14,7 @@ export function projectViewStatus(project:string,method:string,path:string,param
   if(!['projects','tasks','dependencies','project-lines','versions'].includes(route))return 403
   if(resource.toLowerCase()!==project)return 404
   if(!detail)return 200
-  if(route==='projects'&&['workspace','view-preferences','baseline-history','status-versions'].includes(detail))return 200
+  if(route==='projects'&&['workspace','view-preferences','baseline-history','status-versions','sheets'].includes(detail))return 200
   if(route==='versions'&&['diff','weekly-diff'].includes(detail))return 200
   if(route==='tasks'&&(['changelog','retrolog'].includes(detail)||isUuid(detail)))return 200
   return 403

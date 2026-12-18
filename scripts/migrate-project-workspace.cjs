@@ -15,6 +15,7 @@ const files=[
   'migrate-workspace-user-migrations.sql',
   'migrate-assigned-logins.sql',
   'migrate-project-view-logins.sql',
+  'migrate-shared-sheets.sql',
 ]
 
 // The SQL files also run standalone. Keep the outer transaction here so that
