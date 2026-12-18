@@ -121,6 +121,9 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     return ()=>{observer.disconnect();window.removeEventListener('resize',place)}
   },[])
   useLayoutEffect(()=>{
+    if (!fieldsOnly && panelRef.current) return workspace.preview?.current?.(taskId,panelRef.current)
+  },[fieldsOnly, taskId, workspace.preview])
+  useLayoutEffect(()=>{
     if (bodyRef.current) bodyRef.current.scrollTop=0
   },[tab])
   useEffect(()=>{

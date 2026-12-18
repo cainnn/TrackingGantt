@@ -253,6 +253,7 @@ interface Props {
   expandAllSignal?: number
   collapseAllSignal?: number
   focusSignal?: number
+  previewRef?: React.RefObject<import('./TaskDetailWorkspace').TaskPreview | null>
   overdue?: ReadonlySet<string>
   showCriticalPath?: boolean
   planAnalysis?: ScheduleAnalysis | null
@@ -284,7 +285,7 @@ export default function GanttChart({
   traceHighlight = null,
   expandAllSignal = 0,
   collapseAllSignal = 0,
-  focusSignal = 0,
+  focusSignal = 0, previewRef,
   overdue: highlightedOverdue, showCriticalPath = false,
   planAnalysis,
   visibleCols = DEFAULT_VISIBLE_COLS,
@@ -833,6 +834,44 @@ export default function GanttChart({
     const offset = civilOffset(d, originDay)
     return (axis?.column(offset) ?? offset) * colW
   }, [origin, originDay, axis, pxPerMin, colW, isMinute])
+
+  // Fit the timeline into the space beside the editor without changing the
+  // saved splitter, zoom or scroll position. Full-width phone sheets cover it.
+  React.useLayoutEffect(() => {
+    if (!previewRef) return
+    previewRef.current = (id, sheet) => {
+      const body = rightRef.current
+      const content = body?.closest<HTMLElement>('.gantt-zoom-content')
+      const frame = content?.parentElement
+      const task = taskById.get(id)
+      if (!body || !content || !frame || !task?.start_date || rightCollapsed) return
+      const start = dateToX(new Date(task.start_date))
+      const end = task.end_date ? dateToX(new Date(task.end_date)) : start
+      if (!Number.isFinite(start + end)) return
+      const original = preciseLeft.current?.actual === body.scrollLeft ? preciseLeft.current.target : body.scrollLeft
+      let fitted = false
+      const reset = () => {
+        if (!fitted) return
+        fitted = false
+        content.style.removeProperty('max-width')
+        syncTimelineScrollLeft(original)
+      }
+      const fit = () => {
+        const bounds = frame.getBoundingClientRect()
+        const available = sheet.getBoundingClientRect().left - bounds.left
+        if (available < 380 || available >= bounds.width) { reset(); return }
+        content.style.maxWidth = Math.floor(available / scale) + 'px'
+        fitted = true
+        syncTimelineScrollLeft(Math.max(0, (start + end - body.clientWidth) / 2))
+      }
+      fit()
+      const observer = new ResizeObserver(fit)
+      observer.observe(frame)
+      observer.observe(sheet)
+      return () => { observer.disconnect(); reset() }
+    }
+    return () => { previewRef.current = null }
+  }, [previewRef, rightCollapsed, taskById, dateToX, scale, syncTimelineScrollLeft])
   const slackWidth = (end: string, minutes: number) => {
     if (minutes <= 0) return 0
     if (!axis) return minutes * pxPerMin
@@ -907,6 +946,7 @@ export default function GanttChart({
 
   // ── Initial scroll: center on status date or today ─────────────────────
   const scrolledForProject = useRef<string>('')
+  const handledFocus = useRef(0)
   useEffect(() => {
     const key = projectId + (todayMarker ? '/ordinary' : '/status')
     if (scrolledForProject.current === key || !tasks.length) return
@@ -917,8 +957,9 @@ export default function GanttChart({
     const target = statusDate ? new Date(statusDate) : sod(new Date())
     const anchor = dateToX(target)
     const work = todayMarker || (isMinute && !statusDate) ? initialTaskX(target) : null
+    const beforeFocus = handledFocus.current
     requestAnimationFrame(() => {
-      if (scrolledForProject.current !== key) return
+      if (scrolledForProject.current !== key || handledFocus.current !== beforeFocus) return
       const vw = rightRef.current?.clientWidth ?? 600
       const x = work == null || (todayMarker && Math.abs(work - anchor) < vw / 4) ? anchor : work
       syncTimelineScrollLeft(Math.max(0, x - (isMinute ? vw / 2 : vw / 3)))
@@ -1258,9 +1299,10 @@ export default function GanttChart({
 
   const pendingFocusTask = useRef<string | null>(null)
   useEffect(() => {
-    if (!focusSignal || !selectedIds.length) return
+    if (!focusSignal || !selectedIds.length || restoringView || handledFocus.current === focusSignal) return
     const id = selectedIds[0]
     if (!taskById.has(id)) return
+    handledFocus.current = focusSignal
     pendingFocusTask.current = id
     if (includedTaskIds && !includedTaskIds.has(id)) {
       const left = rightRef.current?.scrollLeft ?? 0
@@ -1278,7 +1320,7 @@ export default function GanttChart({
       }
       setExpanded(previous => ({ ...previous, ...ancestors }))
     }
-  }, [focusSignal]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focusSignal, restoringView]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const returnToFilter = () => {
     if (!peek) return
@@ -4837,7 +4879,10 @@ export default function GanttChart({
         <EditTaskModal
           taskId={editModalTaskId}
           projectId={projectId}
-          onClose={() => setEditModalTaskId(null)}
+          onClose={() => {
+            setEditModalTaskId(null)
+            leftRef.current?.focus({ preventScroll: true })
+          }}
         />
       )}
     </div>

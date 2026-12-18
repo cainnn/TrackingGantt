@@ -90,7 +90,8 @@ async function expectPath(ids) {
   await page.waitForFunction(ids => JSON.stringify([...document.querySelectorAll('[data-trace-task]')].map(e => e.dataset.taskRow).sort()) === JSON.stringify(ids.slice().sort()), {}, ids);
 }
 async function fixture(minute) {
-  page = await browser.newPage(); await page.setViewport({ width: 1680, height: 1080 }); await page.emulateTimezone('America/Los_Angeles');
+  const context = await browser.createBrowserContext()
+  page = await context.newPage(); await page.setViewport({ width: 1680, height: 1080 }); await page.emulateTimezone('America/Los_Angeles');
   page.setDefaultTimeout(15000); page.setDefaultNavigationTimeout(60000);
   page.on('pageerror', e => errors.push(e.message)); page.on('dialog', async d => { errors.push(d.message()); await d.accept(); });
   const unit = minute ? 60 : 1440, epoch = Date.UTC(2030, 0, 1, minute ? 9 : 0);
@@ -224,11 +225,12 @@ async function fixture(minute) {
     await analysis('驱动路径'); await onlyPath(true); await expectRows(['p', 'c', 'd']);
   }
   console.log(`PASS ${minute ? 'minute/read-only' : 'day/editor with snapshots and unsaved edits'}: lookup, selection, traversal history, driving/slack, both directions, connecting paths, highlight, filter restoration and no writes`);
-  await page.close();
+  await context.close();
 }
 (async () => {
   console.log(`Artifacts: ${output}`);
-  browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--window-size=1760,1170',
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-gpu'] });
   await fixture(false); await fixture(true);
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   console.log(JSON.stringify({ passed: true, output }));

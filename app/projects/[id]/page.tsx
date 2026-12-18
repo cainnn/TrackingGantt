@@ -41,7 +41,7 @@ import { ScheduleContext } from '@/lib/client/useScheduleOptions'
 import ProjectActions from '@/components/ProjectViews/ProjectActions'
 import { useProjectStars } from '@/lib/client/useProjectStars'
 import PeopleAllocationPicker,{type AllocationTarget} from '@/components/GanttChart/PeopleAllocationPicker'
-import { TaskDetailWorkspace } from '@/components/GanttChart/TaskDetailWorkspace'
+import { TaskDetailWorkspace, type TaskPreview } from '@/components/GanttChart/TaskDetailWorkspace'
 import ProjectViews, { PROJECT_VIEWS, type ProjectView } from '@/components/ProjectViews/ProjectViews'
 import ProjectHealthSelect from '@/components/ProjectHealthSelect'
 import { useBenefit } from '@/lib/client/useBenefit'
@@ -210,6 +210,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [expandAllSignal,   setExpandAllSignal]   = useState(0)
   const [collapseAllSignal, setCollapseAllSignal] = useState(0)
   const chartCapture = useRef<(() => ChartViewState) | null>(null)
+  const previewTask = useRef<TaskPreview | null>(null)
   const chartRows = useRef<readonly string[]>([])
   const [viewRestore, setViewRestore] = useState<{ state: ChartViewState; id: number } | undefined>()
   const [timelineRequest, setTimelineRequest] = useState<{ kind: 'all' | 'selection' | 'status' | 'tasks'; taskIds?: string[]; id: number } | undefined>()
@@ -492,13 +493,15 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const handleCaptureReady = useCallback((capture: (() => ChartViewState) | null) => { chartCapture.current = capture }, [])
 
   // The chart can temporarily show a row outside the active filters.
-  const focusTask = () => {
+  const focusTask = (id = selectedIds[0]) => {
+    // Following a link outside the traced path should leave path-only mode.
+    if (traceOnly && !traceHighlight?.taskIds.has(id)) setTraceOnly(false)
     setWorkspaceView('gantt')
     setFocusSignal(n => n + 1)
   }
   const locateTask = (id: string) => {
     dispatch(setSelectedIds([id]))
-    focusTask()
+    focusTask(id)
   }
 
   const confirmLeave = () => !(draftChanged || draftHistory.pendingScheduleEdit || draftHistory.uncertain || draftHistory.saving) || confirm('有未保存的草稿或待核对的保存结果，离开后草稿将丢失。确认离开？')
@@ -673,6 +676,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         meta: viewWorkspace.taskMeta, busy: workspace.saving || workspace.loading, error: workspace.error,
         save: !isViewOnly && !layouts.readOnly && !layouts.loading && workspace.ready ? workspace.save : undefined,
         allocate: setAllocation, locations, locate: locateTask,
+        preview: workspaceView==='gantt' ? previewTask : undefined,
       }}>
       <div hidden={(workspaceView==='people'||workspaceView==='sheets')&&!draftChanged}>
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
@@ -761,6 +765,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             timelineRequest={timelineRequest}
             onColWChange={width => setColW(clampTimelineZoom(width))}
             viewRestore={viewRestore}
+            previewRef={previewTask}
             onCaptureReady={handleCaptureReady}
             exportRowsRef={chartRows}
             showCriticalPath={showCriticalPath}

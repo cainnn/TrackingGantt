@@ -289,6 +289,9 @@ async function verifyGrid(f){
  await page.keyboard.press('Escape')
  assert.equal(await text(f.mid),from)
  await page.click(name(f.mid))
+ await frames()
+ const timelineGeometry=()=>page.$eval('[data-timeline-scroll]',n=>[n.clientWidth,n.scrollLeft])
+ const initialPosition=await timelineGeometry()
  await key('Shift','Enter')
  await present(dialog)
  assert.equal(await page.$eval(dialog+' [aria-label=任务名称]',n=>n.value),from)
@@ -296,7 +299,21 @@ async function verifyGrid(f){
  await present(pred+' .dependency-locate:enabled')
  assert.match(await page.$eval(pred,n=>n.innerText),/前置任务[\s\S]*#1\.1 城域网设备到货与验收[\s\S]*FS · 滞后 0 天/)
  assert.match(await page.$eval(succ,n=>n.innerText),/后续任务[\s\S]*#1\.3 设备联调与割接/)
+ await frames()
+ assert.ok(await page.evaluate(id=>{
+   const bar=document.querySelector('[data-task-bar="'+id+'"] [data-bar-background]')?.getBoundingClientRect()
+   const body=document.querySelector('[data-timeline-scroll]').getBoundingClientRect()
+   const sheet=document.querySelector('.task-editor').getBoundingClientRect()
+   return !!bar && body.right<=sheet.left+1 && bar.right>body.left && bar.left<sheet.left
+ },f.mid),'the bar must be visible beside the editor, including at narrow timeline widths')
  await capture('detail')
+ await page.click('[aria-label=关闭任务详情]')
+ await hidden(dialog)
+ await frames()
+ assert.deepEqual(await timelineGeometry(),initialPosition,'closing the sheet restores width and center')
+ assert.ok(await page.$('[data-gantt-grid]:focus'),'the grid should be ready for the next keyboard command')
+ await key('Shift','Enter')
+ await present(pred+' .dependency-info')
  await page.click(pred+' .dependency-info')
  await present('[data-detail-tab=pred] [aria-label=前置任务编号]')
  await page.click('[aria-label=通用]')
@@ -732,6 +749,38 @@ async function verifyCalendar(f) {
  assert.deepEqual(mutations,[])
  console.log('PASS calendar drag and resize across week boundaries, Escape, undo, date anchors, task creation and no plan writes')
 }
+async function verifyFilteredLink(f) {
+ const path='/projects/'+f.project.id+'/view-preferences'
+ const before=await api(path)
+ const saved=await api(path,'PUT',{...before,currentView:{
+   id:'current',name:'筛选链接测试',search:'桂林 搬迁',columns:[],colW:90,critical:false,
+   indicators:{deadlineDate:false,constraintDate:true},columnLayoutVersion:1,
+   dateFilter:{kind:'custom',field:'start',from:date(15),to:date(32)},
+   chart:{expanded:{[f.first]:false,[f.group]:true,[f.other]:false},filters:{},sortCol:null,sortDir:null,
+     widths:{},nameWidth:240,panelWidth:380,panelCollapsed:false,rightCollapsed:false,
+     centerTime:Date.parse(date(31)),scrollTop:0},
+ }})
+ await page.goto(base+'/projects/'+f.project.id+'?task='+f.mid,{waitUntil:'networkidle2'})
+ await present('.gantt-filter-peek button')
+ await present(row(f.mid)+'[aria-selected=true]')
+ await frames()
+ const position = await page.evaluate(id=>{
+   const bar=document.querySelector('[data-task-bar="'+id+'"] [data-bar-background]')?.getBoundingClientRect()
+   const viewport=document.querySelector('[data-timeline-scroll]').getBoundingClientRect()
+   return !!bar && bar.right>viewport.left && bar.left<viewport.right
+ },f.mid)
+ assert.ok(position,'a deep link wins over the saved viewport even when the task is filtered out')
+ await page.click('.gantt-filter-peek button')
+ await hidden(row(f.mid))
+ await page.click('[aria-controls=workspace-filter-panel]')
+ assert.equal(await page.$eval('[aria-label=筛选任务名称]',e=>e.value),'桂林 搬迁')
+ assert.ok(await page.$('[data-date-filter-summary]'))
+ await page.click('[aria-label=关闭筛选器]')
+ const after=await api(path)
+ assert.deepEqual(after.currentView,saved.currentView)
+ assert.deepEqual(mutations,[],'opening a filtered deep link must not write the layout or plan')
+ console.log('PASS deep link with saved filters, collapsed parents, date range and off-screen center')
+}
 async function run(){
  token=(await api('/auth/login','POST',{login:'admin',password:process.env.WORKSPACE_TEST_PASSWORD})).token
  const f=await fixture()
@@ -753,6 +802,7 @@ async function run(){
  await verifyFinder(f,m)
  await verifyBoard(f,m)
  await verifyCalendar(f)
+ await verifyFilteredLink(f)
  console.log('Finished',output,errors,mutations)
  assert.deepEqual(errors,[])
 }

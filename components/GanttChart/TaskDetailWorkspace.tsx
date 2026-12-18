@@ -11,7 +11,9 @@ import type { WorkspacePatch } from '@/lib/client/useWorkspace'
 import type { AllocationTarget } from './PeopleAllocationPicker'
 import { TaskRecordedTime } from './TaskDetailActivity'
 
+export type TaskPreview = (taskId: string, sheet: HTMLElement) => void | (() => void)
 type DetailWorkspace = {
+  preview?: import('react').RefObject<TaskPreview | null>
   meta: Record<string,TaskMeta>
   busy: boolean
   error: string
