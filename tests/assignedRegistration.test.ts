@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type {Task} from '../types'
-import {firstPasswordError} from '../lib/firstPassword'
+import {firstPasswordError,canManageOwnPassword} from '../lib/firstPassword'
 import {suggestedRow} from '../lib/assignedRegistration'
 import {assignedLoginName,registrationGroups,matchRegistrations,type Candidate} from '../lib/server/assignmentNames'
 import {assignedNames} from '../lib/projectWorkspace'
@@ -60,6 +60,13 @@ test('retain names and distinguish no estimate from zero on conversion and trans
   assert.equal(moved[0].unestimated,true)
   assert.deepEqual(assignedNames(task,{people:moved}),['李四'])
   assert.deepEqual(assignedNames(task,{people:[]}),[])
+})
+test('personal password settings exclude shared project logins and the public demo',()=>{
+  assert.equal(canManageOwnPassword('view'),false)
+  assert.equal(canManageOwnPassword(' VIEW '),false)
+  assert.equal(canManageOwnPassword('leader','project'),false)
+  assert.equal(canManageOwnPassword('zhangsan',null),true)
+  assert.equal(canManageOwnPassword('personal.viewer'),true)
 })
 test('first password rejects short, recycled, null-containing and bcrypt-truncated values',()=>{
   const login='VeryLongName',initial=login+'-bootstrap'

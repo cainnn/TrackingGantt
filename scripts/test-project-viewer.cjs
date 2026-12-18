@@ -154,6 +154,7 @@ async function run(){
   await view(viewer,a,403)
   await api(viewer,endpoint,create,403)
   await api(viewer,'/teams',{action:'create',name:'越权'},403)
+  await api(viewer,'/auth/password',{currentPassword:randomUUID(),newPassword:randomUUID()},403)
   await api(viewer,'/team-directory/assigned',{project:a,action:'preview'},403)
   await api(viewer,workspace,{action:'health',health:'none',revision:initial.revision},403,{},'PATCH')
   await api(viewer,'/projects/'+a+'/view-preferences',{},403,{},'PUT')
