@@ -241,7 +241,7 @@ export default function UserManagement({teamId,teamName,projects,onProjects}:{
             {users.filter(u=>(u.username+' '+u.email+' '+(u.displayName||'')).toLowerCase().includes(search.trim().toLowerCase())).map(u => (
               <tr key={u.id} className="border-b border-gray-100 hover:bg-gray-50">
                 <td className="px-4 py-2.5 font-medium text-gray-900">{u.username}{u.displayName&&<span className="am-realname">{u.displayName}</span>}{u.pending&&<span className="enroll-badge">待激活</span>}
-                  {u.firstLogin&&<span className="enroll-badge">首次登录待改密</span>}
+                  {u.firstLogin&&<span className="enroll-badge">使用初始密码</span>}
                   {u.disabled&&<span className="am-badge">{u.mergedInto?'已合并':'已停用'}</span>}</td>
                 <td className="px-4 py-2.5 text-gray-600">{u.email||'未绑定'}</td>
                 <td className="px-4 py-2.5">

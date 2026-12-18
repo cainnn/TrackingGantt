@@ -73,7 +73,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
     {error&&<p role="alert">{error}</p>}
     {!data?(!error&&<p>正在读取团队目录…</p>):<>
     <p className="directory-note">{tab==='resources'?'虚拟资源只用于排期、工作负载与成本，无登录账号，不占席位。转换为真实用户请进入对应项目的「人员 → 虚拟资源」。':
-      project?manage?'从已有任务批量注册成员，或通过邮箱邀请。新注册成员首次登录需修改密码，已有成员保留原项目权限。':'以下成员参与本项目。':
+      project?manage?'从已有任务批量注册成员，或通过邮箱邀请。新成员可直接登录并在「账户设置」修改密码，已有成员保留原项目权限。':'以下成员参与本项目。':
       '工作区所有者可查看本工作区的全部项目。团队管理员和成员只看到自己加入的项目，任务分配不会自动授予项目权限。'}</p>
     {!project&&seats&&<div className="seat-summary"><span>已激活 <strong>{seats.active}</strong></span><span title="待激活账号和待接受邀请按邮箱合并预留席位">邀请预留 <strong>{seats.reserved}</strong></span><span>可用席位 <strong>{seats.seat_limit===null?'不限':seats.seat_limit-seats.active-seats.reserved}</strong></span>{user?.role==='administrator'&&(isPlan(user.subscription?.plan)?<a href="/dashboard?view=subscription">调整套餐席位</a>:<button onClick={()=>open('seats')}>设置席位</button>)}{user?.role==='administrator'&&<button onClick={()=>open(action==='mail'?'':'mail')}>发件邮箱设置</button>}</div>}
     <div className="directory-tools"><input type="search" placeholder={tab==='resources'?'搜索虚拟资源':'搜索成员'} aria-label="搜索团队目录" value={search} onChange={e=>setSearch(e.target.value)}/>
@@ -129,7 +129,7 @@ export default function TeamDirectory({project,onChanged,readOnly=false}:{projec
               {project&&!m.owner&&<small>{m.role==='owner'?'可查看和编辑本工作区全部项目':rightDescription(mode)}</small>}
             </td>
             <td>{m.pending?<span className="member-state waiting">待激活</span>:m.firstLogin?
-               <span className="member-state waiting">首次登录待改密</span>:<span className="member-state">已激活</span>}
+               <span className="member-state waiting">使用初始密码</span>:<span className="member-state">已激活</span>}
               <ResourceLoadLink kind="member" id={m.id} name={m.username}/></td>
             {!project&&manage&&personal&&<td className="member-availability"><MemberCalendar member={m} onChanged={()=>setRevision(n=>n+1)}/></td>}
             {project&&manage&&<td>{m.pending&&m.canActivate&&<button disabled={busy}

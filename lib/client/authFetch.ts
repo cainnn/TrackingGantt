@@ -17,7 +17,7 @@ export function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Pro
   const token = state.auth.token
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
-  // Personal layout preferences are writable even for read-only project members.
+  // Personal passwords and layout preferences are writable even for read-only project members.
   const method = (init.method ?? 'GET').toUpperCase()
   const isWrite = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE'
   const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
@@ -25,7 +25,7 @@ export function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Pro
   if(isWrite && state.auth.user?.viewProjectId && path!=='/api/auth/logout'){
     return Promise.resolve(Response.json({ok:false,error:'项目查看账号仅可查看绑定的项目'},{status:403}))
   }
-  if (isWrite && path !== '/api/teams' && path !== '/api/workspace/discussions' && !isLayoutSave && state.auth.user?.role === 'view') {
+  if (isWrite && path !== '/api/auth/password' && path !== '/api/teams' && path !== '/api/workspace/discussions' && !isLayoutSave && state.auth.user?.role === 'view') {
     return Promise.resolve(new Response(JSON.stringify({ ok: true, value: null }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },

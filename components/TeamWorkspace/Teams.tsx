@@ -1,6 +1,7 @@
 'use client'
 import {PLAN_NAMES} from '@/lib/subscription'
 import TeamDirectory from './TeamDirectory'
+import PersonalPassword from './PersonalPassword'
 import {useEffect,useState} from 'react'
 import {useAppDispatch,useAppSelector} from '@/store/hooks'
 import {setCredentials} from '@/store/slices/authSlice'
@@ -32,6 +33,7 @@ export default function Teams({onEnter,onSubscription}:{onEnter:()=>void;onSubsc
   }
   const sub=user.subscription
   return <section className="team-management">
+    <PersonalPassword key={user.id}/>
     {sub&&<div className="sub-access"><strong>会员与订阅</strong><span>{sub.expired?'已到期':PLAN_NAMES[sub.plan]+(sub.daysLeft!==null?' · 本期剩余 '+sub.daysLeft+' 天':' · 长期有效')}</span>
       <button onClick={onSubscription}>{sub.expired?'恢复会员':'查看套餐'}</button></div>}
     {!sub?.expired&&manage&&<TeamDirectory key={user.teamId+String(revision)}/>}<details open={!manage||!!sub?.expired}><summary>工作区设置</summary><div className="team-picker">{data?.teams.map(t=><button disabled={busy||t.id===data.current} key={t.id} onClick={()=>act('switch',{team:t.id})}>{t.name} · {roles[t.role]}</button>)}</div>
