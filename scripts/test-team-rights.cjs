@@ -127,6 +127,8 @@ async function run(){
   assert.deepEqual(found(await finder(limited,'tasks')),[],'text assignee is not a search grant')
   await api(limited.token,'/workspace/finder?offset=-1','GET',undefined,400)
   await api(limited.token,'/workspace/finder?mode=unknown','GET',undefined,400)
+  await api(limited.token,'/workspace/finder?mode=tasks&project=invalid','GET',undefined,400)
+  assert.deepEqual(await api(outsider.token,'/workspace/finder?mode=tasks&project='+project),[])
   const badge=actor=>api(actor,threads+'?badge=1')
   assert.equal((await badge(limited.token)).assignments,0)
   await people(own,[limited,advanced,commenter])
@@ -136,6 +138,23 @@ async function run(){
   assert.deepEqual(found(await finder(limited,'tasks','2')),[],'a code cannot reveal a hidden task')
   assert.deepEqual(found(await finder(limited,'tasks','1')).map(r=>r.task_id),[own])
   assert.deepEqual(found(await finder(advanced,'tasks','内部任务')).map(r=>r.task_id),[hidden])
+  // The same task sits under a private summary for managers and is a root
+  // for a limited assignee. Its real parent must not be searchable by probing.
+  await db.query('UPDATE tasks SET parent_id=$1 WHERE id=$2 AND project_id=$3',[hidden,own,project])
+  try {
+    const [scoped]=found(await finder(limited,'tasks','#1'))
+    assert.equal(scoped.task_id,own)
+    assert.equal(scoped.path,'')
+    assert.equal(scoped.outline,'1')
+    assert.deepEqual(found(await finder(limited,'tasks','内部 接电')),[])
+    const [nested]=found(await finder(advanced,'tasks','内部 接电'))
+    assert.equal(nested.task_id,own)
+    assert.equal(nested.path,'未分配的内部任务')
+    assert.match(nested.outline,/^\d+\.1$/)
+    assert.ok(nested.assignee.includes(limited.user.displayName || limited.user.username))
+  } finally {
+    await db.query('UPDATE tasks SET parent_id=NULL WHERE id=$1 AND project_id=$2',[own,project])
+  }
   assert.deepEqual(found(await finder(limited,'notices')).map(n=>[n.kind,n.task_id]),[['assignment',own]])
   assert.deepEqual((await api(limited.token,mine)).notices.map(n=>n.task_id),[own])
   await api(limited.token,threads,'POST',{action:'readAssignments',tasks:[own]})

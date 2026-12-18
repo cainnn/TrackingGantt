@@ -13,6 +13,9 @@ type Hit = {
   task_id: string | null
   name: string
   code?: string
+  outline?: string
+  path?: string
+  assignee?: string
   is_milestone?: boolean
   entry_id?: string
   detail?: string
@@ -36,7 +39,9 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
   const [filter, setFilter] = useState<keyof typeof filters>('all')
   const [offset, setOffset] = useState(0)
   const [reload, setReload] = useState(0)
-  const key = JSON.stringify([notices, filter, query, offset, reload])
+  const [onlyHere, setOnlyHere] = useState(false)
+  const project = !notices && onlyHere ? activeProject?.id : undefined
+  const key = JSON.stringify([notices, filter, query, offset, reload, project])
   const [reply, setReply] = useState<{key:string; rows:Hit[]} | null>(null)
   const hits = reply?.key === key ? reply.rows : null
   const [error, setError] = useState('')
@@ -58,6 +63,7 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
     const controller = new AbortController()
     const { signal } = controller
     const params = new URLSearchParams({ mode: notices ? 'notices' : filter, q: query.trim(), offset: String(offset) })
+    if (project) params.set('project', project)
     setError('')
     setReply(null)
     let loading=false
@@ -78,7 +84,7 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
     const timer=setTimeout(()=>void update(true),query ? 180 : 0)
     const stop=watchProjectVisibility(()=>void update())
     return () => { controller.abort(); clearTimeout(timer); stop() }
-  }, [notices, filter, query, offset, key])
+  }, [notices, filter, query, offset, key, project])
 
   const read = async (item: Hit) => {
     setBusy(true)
@@ -134,12 +140,16 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
       </header>
       {notices ? <h3>未读任务分配与评论</h3> : <>
         <label><WorkspaceIcon name="search" />
-          <input ref={search} type="search" maxLength={200} value={query} placeholder="搜索项目、任务或任务编号"
+          <input ref={search} type="search" maxLength={200} value={query} placeholder="搜索项目、任务、人员或编号"
             aria-label="搜索项目和任务" onChange={e => { setQuery(e.target.value); setOffset(0) }}/>
         </label>
+        <div className="finder-tip">用空格组合搜索，如“柳州 采购”，输入 #7.3 按层级编号查找</div>
         <div className="finder-tabs">{(Object.keys(filters) as (keyof typeof filters)[]).map(key =>
           <button type="button" key={key} aria-pressed={filter === key}
-            onClick={() => { setFilter(key); setOffset(0) }}>{filters[key]}</button>)}</div>
+            onClick={() => { setFilter(key); setOffset(0) }}>{filters[key]}</button>)}
+          {activeProject && <button type="button" className="finder-scope" aria-pressed={onlyHere}
+            onClick={() => { setOnlyHere(v => !v); setOffset(0) }}>仅当前项目</button>}
+        </div>
       </>}
       {error && <p role="alert">{error} <button type="button" onClick={() => setReload(v => v + 1)}>重试</button></p>}
       <div className="finder-rows" aria-busy={!hits && !error} ref={results}>
@@ -150,8 +160,11 @@ export default function WorkspaceFinder({ notices, close, activeProject, onLeave
             prefetch={false} onClick={e => visit(e, item)}>
             <WorkspaceIcon name={item.kind === 'project' ? 'folder' : item.kind === 'comment' ? 'message' : 'mine'}/>
             <span><small>{item.is_milestone ? '里程碑' : labels[item.kind]}
-              {item.kind !== 'project' && ' · ' + item.project_name}{item.code && ' · ' + item.code}</small>
-              <strong>{item.name}</strong>
+              {item.kind !== 'project' && ' · ' + item.project_name}{item.code && ' · 编码 ' + item.code}</small>
+              <strong>{item.outline && <b className="finder-number">#{item.outline}</b>}{item.name}</strong>
+              {item.kind === 'task' && (item.path || item.assignee) && <span className="finder-path">
+                {item.path}{item.path && item.assignee && ' · '}{item.assignee && <em>{item.assignee}</em>}
+              </span>}
               {item.detail && <span>{item.detail}</span>}
               {item.event_time && <time dateTime={item.event_time}>{new Date(item.event_time).toLocaleString('zh-CN')}</time>}
             </span>

@@ -69,7 +69,9 @@
 .finder-content label { margin:16px 20px 6px; border:1px solid #c8ced4; border-radius:4px; padding:0 10px; color:#606e7a }
 .finder-content label:focus-within { border-color:#1766be; box-shadow:0 0 0 1px #1766be }
 .finder-content input { width:100%; min-width:0; height:36px; border:none; outline:none; box-shadow:none; color:#18242e; font-size:14px }
-.finder-tabs { padding:0 20px; border-bottom:1px solid #e2e7ec; gap:22px }
+.finder-tip { padding:2px 20px 8px; color:#5b6670; font-size:12px; line-height:1.55 }
+.finder-tabs { padding:0 20px; border-bottom:1px solid #e2e7ec; gap:clamp(8px,3vw,22px); flex-wrap:wrap }
+.finder-tabs .finder-scope { margin-left:auto; font-size:13px }
 .finder-tabs button { border-bottom:2px solid transparent; border-radius:0; color:#5b6670; padding:8px 2px }
 .finder-tabs button[aria-pressed=true] { color:#1766be; border-color:currentColor; font-weight:600 }
 .finder-rows { min-height:0; overflow-y:auto; overscroll-behavior:contain; flex:1 }
@@ -79,6 +81,9 @@
 .finder-rows a > span { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere }
 .finder-rows small,.finder-rows time { color:#606d77; font-size:12px }
 .finder-rows strong { font-size:14px; font-weight:600 }
+.finder-number { display:inline-block; max-width:100%; margin-right:6px; font-size:12px; font-weight:600; color:#135fb1; font-variant-numeric:tabular-nums }
+.finder-rows .finder-path { margin-top:1px; line-height:1.5 }
+.finder-path em { font-style:normal; color:#176653 }
 .finder-rows strong + span { color:#384958; font-size:13px }
 .finder-rows button { border:1px solid #d6dfe6 }
 .finder-content footer { justify-content:space-between; border-top:1px solid #e3e6ea; padding:8px 14px; font-size:13px }
