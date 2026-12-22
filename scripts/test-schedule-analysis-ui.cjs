@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const puppeteer = require('puppeteer');
 const { makePlanBaseline } = require('../.test-dist/lib/planBaseline.js');
+const { showColumns, renameTask } = require('./schedule-browser-helpers.cjs');
 const base = process.argv[2] || 'http://127.0.0.1:3147';
 const login = process.env.SAVE_TEST_ROOT || 'admin', password = process.env.SAVE_TEST_PASSWORD || 'admin123';
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gantt-schedule-analysis-'));
@@ -23,7 +24,7 @@ const api = async (...args) => (await request(...args)).value;
 const state = id => api(`/tasks/${id}?save_state=1`);
 async function fixture(precision) {
   const unit = precision === 'day' ? 1440 : 60;
-  const epoch = Date.UTC(2030, 0, 1, precision === 'minute' ? 9 : 0);
+  const epoch = Date.UTC(2020, 0, 1, precision === 'minute' ? 9 : 0);
   const at = n => new Date(epoch + n * unit * 60000).toISOString().slice(0, 19);
   const project = await api('/projects', 'POST', { name: `排程基线验收-${precision}-${randomUUID().slice(0, 8)}`, time_granularity: precision, use_template: false, status_date: at(0) }, 201);
   projects.push(project.id);
@@ -67,6 +68,8 @@ async function open(f) {
   await fill('input[type=text]', login); await fill('input[type=password]', password); await click('登录');
   await page.waitForSelector(`a[href="/projects/${f.project.id}"]`);
   await page.$eval(`a[href="/projects/${f.project.id}"]`, el => el.click());
+  await page.waitForSelector(cell(f.ids.a, 'name'));
+  await showColumns(page, ['开始时间', '完成时间', '总时差', '基线完成偏差', '基线工期偏差']);
   await page.waitForSelector(cell(f.ids.a, 'slack'));
 }
 async function text(selector) { return page.$eval(selector, el => el.textContent.trim()); }
@@ -74,12 +77,12 @@ async function until(predicate, label) {
   const end = Date.now() + 30000;
   while (!(await predicate())) { assert.ok(Date.now() < end, `Timed out: ${label}; dialogs: ${dialogs.join('; ')}`); await new Promise(r => setTimeout(r, 150)); }
 }
-async function renameLocal(id, value) {
-  await page.$eval(cell(id, 'name'), el => el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })));
-  const selector = `${cell(id, 'name')} input`;
-  await fill(selector, value);
-  await page.$eval(selector, input => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })));
-  await until(async () => (await text(cell(id, 'name'))).includes(value), 'local rename');
+async function applyBaseline() {
+  await click('应用基线到草稿');
+  await page.waitForSelector('[aria-label="基线对照"]', { hidden: true });
+  await click('基线');
+  await page.waitForFunction(() => document.querySelector('[aria-label="固定项目基线"]')?.textContent.includes('待保存'));
+  await click('关闭基线对照');
 }
 async function main() {
   token = (await api('/auth/login', 'POST', { login, password })).token;
@@ -94,24 +97,26 @@ async function main() {
     assert.match(await text(cell(f.ids.a, 'slack')), precision === 'day' ? /\+2天/ : /\+2小时/);
     assert.match(await text(cell(f.ids.c, 'slack')), /^0/);
     assert.equal(await text(cell(f.ids.d, 'baselineFinish')), '—');
-    await click('历史版本');
+    await click('基线');
     await page.waitForSelector(`select[aria-label="基线来源版本"] option[value="${f.version.id}"]`);
     await page.select('select[aria-label="基线来源版本"]', f.version.id);
     await fill('input[aria-label="基线设定原因"]', '批准初始计划，固定作为后续比较基准');
-    await click('应用基线到草稿');
-    await page.waitForFunction(() => document.querySelector('[aria-label="固定项目基线"]')?.textContent.includes('待保存'));
+    await applyBaseline();
     assert.equal((await state(f.project.id)).planBaseline, null);
     assert.equal((await api(`/projects/${f.project.id}/baseline-history`)).length, 0);
-    await click('历史版本');
     await click('撤销'); assert.equal(await text(cell(f.ids.d, 'baselineFinish')), '—');
     await click('重做'); assert.match(await text(cell(f.ids.d, 'baselineFinish')), /^0/);
-    await click('保存');
+    await click('保存'); await click('确认并保存');
     await until(async () => !!(await state(f.project.id)).planBaseline, 'baseline persisted');
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '保存' && b.disabled));
     const saved = await state(f.project.id);
     assert.deepEqual(saved.tasks, before.tasks); assert.deepEqual(saved.dependencies, before.dependencies);
     assert.equal((await api(`/projects/${f.project.id}/baseline-history`)).length, 1);
-    await click('显示固定基线');
+    await click('基线');
+    const visible = '[aria-label="基线对照"] .chart-baseline-visibility input';
+    if (!await page.$eval(visible, el => el.checked)) await page.click(visible);
+    await click('关闭基线对照');
+    await page.waitForSelector(`[data-baseline-bar="${f.ids.d}"][data-baseline-source="fixed"]`);
     await page.screenshot({ path: path.join(output, `${precision}-baseline.png`), fullPage: true });
     await open(f); assert.match(await text(cell(f.ids.d, 'baselineFinish')), /^0/);
     console.log(`PASS ${precision}: slack, draft baseline, undo/redo, explicit save and reopen`);
@@ -137,39 +142,52 @@ async function main() {
     assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
     assert.equal((await api(`/projects/${f.project.id}/baseline-history`)).length, 2);
     // This browser still has the old baseline; saving a local edit must stop.
-    await renameLocal(f.ids.a, '旧页面修改');
+    await renameTask(page, f.ids.a, '旧页面修改');
     const dialogCount = dialogs.length;
-    await click('保存'); await until(() => dialogs.length > dialogCount, 'stale page conflict');
-    assert.match(dialogs.at(-1), /固定基线.*后台修改/);
+    const remotePlan = await state(f.project.id);
+    await click('保存'); await click('确认并保存');
+    const conflict = '[role=dialog][aria-label="核对后台变更"]';
+    await page.waitForSelector(conflict);
+    assert.match(await text(conflict), /基线/);
+    assert.equal(dialogs.length, dialogCount);
+    await click('返回草稿');
+    assert.deepEqual(await state(f.project.id), remotePlan);
     assert.equal((await state(f.project.id)).tasks.find(t => t.id === f.ids.a).name, 'A');
     assert.ok((await text(cell(f.ids.a, 'name'))).includes('旧页面修改'));
     console.log(`PASS ${precision}: immutable baseline, source validation, concurrency and stale browser guard`);
 
     // Invalid automatic schedule opens the actionable panel before writing.
     await api(`/tasks/${f.project.id}`, 'PUT', [{ id: f.ids.d, start_date: f.at(2), end_date: f.at(3), duration: f.unit }]);
-    await open(f); await fill('input[placeholder^="搜索任务"]', 'A');
+    await open(f); await page.click('.workspace-filter > button');
+    await fill('[aria-label="筛选任务名称"]', 'A'); await click('关闭筛选器');
     await page.waitForSelector(cell(f.ids.d, 'name'), { hidden: true });
     await click('排程检查');
     await page.waitForSelector('[data-schedule-issue="dependency"]');
-    assert.match(await text('[aria-label="排程检查"]'), /D.*前置.*C/);
+    assert.match(await text('[role=dialog][aria-label="排程检查"]'), /D.*前置.*C/);
     await page.screenshot({ path: path.join(output, `${precision}-conflicts.png`), fullPage: true });
     await click('编辑任务'); await page.waitForSelector('[role=dialog][aria-label="编辑任务"]'); await click('取消');
     await click('排程检查'); await click('定位任务');
-    await page.waitForSelector('[aria-label="排程检查"]', { hidden: true });
+    await page.waitForSelector('[role=dialog][aria-label="排程检查"]', { hidden: true });
     await page.waitForSelector(cell(f.ids.d, 'name'));
-    await renameLocal(f.ids.a, '本地待保存');
+    await click('返回筛选结果');
+    await page.waitForSelector(cell(f.ids.d, 'name'), { hidden: true });
+    await page.click('.workspace-filter > button');
+    await fill('[aria-label="筛选任务名称"]', ''); await click('关闭筛选器');
+    await page.waitForSelector(cell(f.ids.d, 'name'));
+    await renameTask(page, f.ids.a, '本地待保存');
     const checkpoint = await state(f.project.id);
-    await click('保存'); await page.waitForSelector('[aria-label="排程检查"]');
+    await click('保存'); await page.waitForSelector('[role=dialog][aria-label="排程检查"]');
     assert.deepEqual(await state(f.project.id), checkpoint);
     await click('撤销上一步'); await click('关闭排程检查');
     assert.match(await text(cell(f.ids.a, 'name')), /A/);
     // Manual scheduling remains valid; exceeding a deadline only warns.
     await api(`/tasks/${f.project.id}`, 'PUT', [{ id: f.ids.d, auto_schedule: false, deadline: f.at(2) }]);
     await open(f); await click('排程检查');
-    assert.equal(await page.$$eval('[data-schedule-issue="dependency"]', els => els.length), 0);
+    assert.equal(await page.$$eval('[data-schedule-issue="dependency"]', els => els.length), 1);
+    assert.match(await text('[role=dialog][aria-label="排程检查"]'), /0 项冲突/);
     await page.waitForSelector('[data-schedule-issue="deadline"]');
     await click('关闭排程检查');
-    await renameLocal(f.ids.a, '提醒不阻止保存'); await click('保存');
+    await renameTask(page, f.ids.a, '提醒不阻止保存'); await click('保存'); await click('确认并保存');
     await until(async () => (await state(f.project.id)).tasks.find(t => t.id === f.ids.a).name === '提醒不阻止保存', 'warning-only save');
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '保存' && b.disabled));
     const pinned = (await state(f.project.id)).planBaseline;
@@ -178,30 +196,29 @@ async function main() {
     const retryState = await state(f.project.id);
     await request(`/projects/${f.project.id}`, 'PUT', { plan_baseline: pinned }, 200, retryState.revision);
     assert.equal((await api(`/projects/${f.project.id}/baseline-history`)).length, 2);
-    console.log(`PASS ${precision}: actionable conflicts, blocked save, manual skip, warning-only save, source deletion`);
+    console.log(`PASS ${precision}: actionable conflicts, blocked save, manual dependency warning, warning-only save, source deletion`);
   }
   const stable = await fixture('minute');
   await api(`/projects/${stable.project.id}`, 'PUT', { planning_status: 'stable' });
-  await open(stable); await click('历史版本');
+  await open(stable); await click('基线');
   await page.waitForSelector(`select[aria-label="基线来源版本"] option[value="${stable.version.id}"]`);
   await page.select('select[aria-label="基线来源版本"]', stable.version.id);
   await fill('input[aria-label="基线设定原因"]', '稳定态批准，保存同时覆盖同日版本');
-  await click('应用基线到草稿');
-  await page.waitForFunction(() => document.querySelector('[aria-label="固定项目基线"]')?.textContent.includes('待保存'));
-  await click('历史版本'); await click('确认变更');
+  await applyBaseline();
+  await click('保存');
   await page.waitForSelector('[aria-label="变更审核"]');
   assert.match(await text('[aria-label="变更审核"]'), /固定基线/);
   await click('确认并保存');
   await until(async () => !!(await state(stable.project.id)).planBaseline, 'stable baseline saved');
   await page.waitForSelector('[aria-label="变更审核"]', { hidden: true });
   // The review closes when submission starts; wait for authoritative readback, not merely the first committed request.
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '确认变更' && b.disabled));
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === '保存' && b.disabled));
   const stableSaved = await state(stable.project.id);
   assert.equal(stableSaved.planBaseline.sourceVersionId, stable.version.id);
   assert.equal((await api(`/projects/${stable.project.id}/baseline-history`)).length, 1);
   const rewritten = await api(`/versions/${stable.project.id}?id=${stable.version.id}`);
   assert.equal(rewritten.snapshot.plan_baseline.id, stableSaved.planBaseline.id);
-  await open(stable); await click('历史版本');
+  await open(stable); await click('基线');
   await page.waitForFunction(() => document.querySelector('[aria-label="固定项目基线"]')?.textContent.includes('稳定态批准'));
   await page.$eval('[aria-label="固定项目基线"] details', el => { el.open = true; });
   await page.waitForFunction(() => document.querySelector('[aria-label="固定项目基线"] details')?.textContent.includes('稳定态批准'));

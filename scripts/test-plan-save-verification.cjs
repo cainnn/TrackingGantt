@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { planTaskDeletion } = require('../.test-dist/lib/taskDeletion.js');
 const { findPlanSaveMismatches } = require('../.test-dist/lib/planSaveVerification.js');
+const { showColumns } = require('./schedule-browser-helpers.cjs');
 const base = process.argv[2] || 'http://127.0.0.1:3147';
 const login = process.env.SAVE_TEST_ROOT || 'admin', password = process.env.SAVE_TEST_PASSWORD || 'admin123';
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gantt-save-verification-'));
@@ -22,10 +23,10 @@ const api = async (...args) => (await request(...args)).value;
 const state = id => api(`/tasks/${id}?save_state=1`);
 async function fixture(precision, label) {
   const unit = precision === 'day' ? 1440 : 60;
-  const epoch = Date.UTC(2030, 0, 1, precision === 'minute' ? 9 : 0, precision === 'minute' ? 15 : 0);
+  const epoch = Date.UTC(2020, 0, 1, precision === 'minute' ? 9 : 0);
   const at = offset => new Date(epoch + offset * unit * 60000).toISOString().slice(0, 19);
   const project = await api('/projects', 'POST', { name: `保存校验-${label}-${precision}-${randomUUID().slice(0, 8)}`,
-    start_date: '2030-01-01', status_date: '2030-01-01', time_granularity: precision, use_template: false }, 201);
+    start_date: '2020-01-01', status_date: '2020-01-01', time_granularity: precision, use_template: false }, 201);
   projects.push(project.id);
   const ids = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(key => [key, randomUUID()]));
   const times = { a: [0, 1], b: [0, 2], c: [0, 3], d: [3, 4], e: [4, 5], f: [5, 6], g: [6, 7] };
@@ -42,12 +43,12 @@ async function fixture(precision, label) {
   return { project, ids, at, unit };
 }
 function expectedDeletion(before, id) {
-  const plan = planTaskDeletion(before.tasks, before.dependencies, [id], { deletionDate: '2029-01-01' });
+  const plan = planTaskDeletion(before.tasks, before.dependencies, [id], { deletionDate: '2019-01-01' });
   return { ...before, tasks: plan.tasks, dependencies: plan.dependencies, plan };
 }
 async function click(label) {
-  const handle = await page.evaluateHandle(label => [...document.querySelectorAll('button')].find(button => button.getClientRects().length
-    && (button.textContent.trim() === label || button.title === label)), label);
+  const handle = await page.waitForFunction(label => [...document.querySelectorAll('button')].find(button => !button.disabled && button.getClientRects().length
+    && (button.textContent.trim() === label || button.title === label || button.getAttribute('aria-label') === label)), {}, label);
   assert.ok(handle.asElement(), `Missing button ${label}`);
   await page.evaluate(() => { window.__saveClickCount = 0; window.__saveClickProbe = () => window.__saveClickCount++;
     document.addEventListener('click', window.__saveClickProbe, true); });
@@ -72,6 +73,7 @@ async function open(f) {
   await page.waitForSelector(`a[href="/projects/${f.project.id}"]`);
   await page.$eval(`a[href="/projects/${f.project.id}"]`, link => link.click());
   await page.waitForSelector(cell(f.ids.c, 'name'));
+  await showColumns(page, ['开始时间']);
 }
 async function removeC(f) {
   await page.click(cell(f.ids.c, 'name'));
@@ -100,19 +102,22 @@ async function main() {
     assert.match(stale.error, /后台计划已/);
     assert.equal((await state(f.project.id)).revision, latest.revision);
     const dep = latest.dependencies.find(dep => dep.from_task_id === f.ids.a);
-    await request(`/dependencies/${f.project.id}`, 'PUT', { id: dep.id, lag: 10 }, 200, latest.revision);
+    const invalid = await request(`/dependencies/${f.project.id}`, 'PUT', { id: dep.id, lag: 10 }, 400, latest.revision);
+    assert.match(invalid.error, /整数小时/);
+    assert.equal((await state(f.project.id)).revision, latest.revision);
+    await request(`/dependencies/${f.project.id}`, 'PUT', { id: dep.id, lag: 60 }, 200, latest.revision);
     await request(`/tasks/${f.project.id}`, 'PUT', [{ id: f.ids.e, note: '旧图上的修改' }], 409, latest.revision);
     const graph = await state(f.project.id);
     const stable = await request(`/projects/${f.project.id}`, 'PUT', { planning_status: 'stable' }, 200, graph.revision);
-    const line = { id: randomUUID(), name: '校验线', line_date: '2030-01-02', color: '#ff0000', visible: true };
+    const line = { id: randomUUID(), name: '校验线', line_date: '2020-01-02', color: '#ff0000', visible: true };
     await request(`/project-lines/${f.project.id}`, 'POST', line, 409, graph.revision);
     const createdLine = await request(`/project-lines/${f.project.id}`, 'POST', line, 201, stable.revision);
     await request(`/project-lines/${f.project.id}`, 'PUT', { ...line, name: '不应覆盖' }, 409, stable.revision);
     const changedLine = await request(`/project-lines/${f.project.id}`, 'PUT', { ...line, name: '已校验修改' }, 200, createdLine.revision);
     const removedLine = await request(`/project-lines/${f.project.id}`, 'DELETE', { id: line.id }, 200, changedLine.revision);
-    await request(`/versions/${f.project.id}`, 'POST', { use_database_snapshot: true, status_date: '2030-01-01' }, 409, graph.revision);
+    await request(`/versions/${f.project.id}`, 'POST', { use_database_snapshot: true, status_date: '2020-01-01' }, 409, graph.revision);
     assert.equal((await api(`/versions/${f.project.id}?list=1`)).length, 0);
-    const version = await request(`/versions/${f.project.id}`, 'POST', { use_database_snapshot: true, status_date: '2030-01-01' }, 201, removedLine.revision);
+    const version = await request(`/versions/${f.project.id}`, 'POST', { use_database_snapshot: true, status_date: '2020-01-01' }, 201, removedLine.revision);
     assert.equal(version.revision, removedLine.revision);
     const middle = randomUUID(), manual = randomUUID();
     await api(`/tasks/${f.project.id}`, 'POST', [
@@ -149,7 +154,7 @@ async function main() {
   page.on('pageerror', error => errors.push(error.message));
   await open(f); await removeC(f);
   assert.deepEqual(findPlanSaveMismatches(before, await state(f.project.id)), []);
-  await click('保存');
+  await click('保存'); await click('确认并保存');
   await page.waitForFunction(() => document.querySelector('[data-action=save-plan]')?.disabled && !document.querySelector('[data-action=save-plan]').textContent.includes('保存中'));
   assert.deepEqual(findPlanSaveMismatches(target, await state(f.project.id)), []);
   await open({ ...f, ids: { ...f.ids, c: f.ids.d } });
@@ -160,7 +165,7 @@ async function main() {
   await open(conflict); await removeC(conflict);
   await api(`/tasks/${conflict.project.id}`, 'PUT', [{ id: conflict.ids.c, name: '另一个人保存的新名称' }]);
   const remote = await state(conflict.project.id), count = dialogs.length;
-  await click('保存');
+  await click('保存'); await click('确认并保存');
   await page.waitForSelector('[role=dialog][aria-label="核对后台变更"]');
   await page.waitForFunction(() => !document.querySelector('[data-action=save-plan]').disabled && !document.querySelector('[data-action=save-plan]').textContent.includes('保存中'));
   assert.equal(dialogs.length, count, 'preflight conflict opens review instead of a blocking alert');
@@ -185,13 +190,13 @@ async function main() {
     } else await req.continue();
   });
   const mismatchCount = dialogs.length;
-  await click('保存');
+  await click('保存'); await click('确认并保存');
   await waitUntil(() => dialogs.length > mismatchCount, 'readback mismatch notification');
   await page.waitForFunction(() => !document.querySelector('[data-action=save-plan]').disabled && !document.querySelector('[data-action=save-plan]').textContent.includes('保存中'));
   assert.equal(injected, true);
   assert.ok(dialogs.slice(mismatchCount).some(message => message.includes('保存结果核对未通过')));
   assert.ok(findPlanSaveMismatches(mismatchTarget, await state(mismatch.project.id)).some(issue => issue.includes('「F」')));
-  await click('保存');
+  await click('保存'); await click('确认并保存');
   await page.waitForFunction(() => document.querySelector('[data-action=save-plan]')?.disabled && !document.querySelector('[data-action=save-plan]').textContent.includes('保存中'));
   assert.deepEqual(findPlanSaveMismatches(mismatchTarget, await state(mismatch.project.id)), []);
   assert.deepEqual(errors, []);
