@@ -104,15 +104,11 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
     :span&&!target.task.is_milestone?workingDays(span.start,span.end)*standardAvailability.hoursPerDay:0
   const suggested=automatic?capacity:!selected.length?meta?.effortHours??capacity:0
   const enrollmentTask={automatic,hours:round(Math.min(100000,Math.max(0,suggested)))}
-  const [windowSize,resize]=useState(()=>({width:window.innerWidth,height:window.innerHeight}))
-  useEffect(()=>{
-    const resized=()=>resize({width:window.innerWidth,height:window.innerHeight})
-    window.addEventListener('resize',resized)
-    return()=>window.removeEventListener('resize',resized)
-  },[])
-  const top=Math.max(8,Math.min(target.bottom+2,windowSize.height-610))
+  // Keep position and width in the same layout pass when the viewport narrows.
+  const top = `clamp(8px, ${target.bottom + 2}px, 100dvh - 610px)`
+  const left = `clamp(8px, ${target.left}px, 100vw - 570px)`
   return createPortal(<div ref={dialog} className="allocation-picker" role="dialog" aria-label={'分配人员 · '+target.task.name}
-    style={{top,left:Math.max(8,Math.min(target.left,windowSize.width-570)),maxHeight:windowSize.height-top-8}}>
+    style={{top, left, maxHeight: `calc(100dvh - ${top} - 8px)`}}>
     <div className="view-heading"><strong>人员 · {target.task.name}</strong><button aria-label="关闭分配面板" disabled={busy} onClick={onClose}>×</button></div>
     {receipt?<section className="allocation-receipt">
       <EnrollmentNotice result={receipt} assigned/>
