@@ -28,7 +28,7 @@ import { labelDraftStep } from '@/store/draftHistory'
 import { authFetch } from '@/lib/client/authFetch'
 import { markDirty, setEditDescription } from '@/store/slices/tasksSlice'
 import { CONSTRAINT_TYPES, CONSTRAINT_NEEDS_DATE } from './constants'
-import { runFullCascade, snapTaskUpdatesToDayLevel, wouldCreateCycle } from '@/lib/clientScheduling'
+import { cascadeTaskEdits, runFullCascade, snapTaskUpdatesToDayLevel, wouldCreateCycle } from '@/lib/clientScheduling'
 import { uuid } from '@/lib/uuid'
 import { planDependencyRemoval } from '@/lib/dependencyRemoval'
 import YmdDateInput from '@/components/YmdDateInput'
@@ -542,13 +542,14 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     }
     setTab(next)
   }
-  const planEdits = !fieldsOnly && (
-    name!==task.name || note!==(task.note??'') || isMilestone!==task.is_milestone ||
+  const scheduleEdits = isMilestone!==task.is_milestone ||
     startDate!==(task.start_date??'').slice(0,dtSlice) || endDate!==(task.end_date??'').slice(0,dtSlice) ||
-    durationIn!==durationText(task) || reported!==String(task.percent_done??0) ||
-    deadline!==(task.deadline??'').slice(0,dtSlice) || constraintType!==(task.constraint_type??'asap') ||
+    durationIn!==durationText(task) || constraintType!==(task.constraint_type??'asap') ||
     constraintDate!==(task.constraint_date??'').slice(0,dtSlice) || manualSchedule!==(task.auto_schedule===false) ||
-    rollup!==!!task.rollup || inactive!==!!task.inactive ||
+    inactive!==!!task.inactive
+  const planEdits = !fieldsOnly && (
+    scheduleEdits || name!==task.name || note!==(task.note??'') || reported!==String(task.percent_done??0) ||
+    deadline!==(task.deadline??'').slice(0,dtSlice) || rollup!==!!task.rollup ||
     [...incomingDeps,...outgoingDeps].some(dep=>
       (activeEdits[dep.id]??dep.active??true)!==(dep.active??true) ||
       (lagEdits[dep.id]!=null && Math.round(lagEdits[dep.id]*lagMul)!==(dep.lag??0)))
@@ -659,8 +660,8 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     }
     const nextTasks = allTasks.map(t => t.id === task.id ? updated : t)
     if (depsChanged) recascadeAndUpdate(nextDeps, nextTasks)
-    else {
-      const cascadedRaw = runFullCascade(nextTasks, deps, scheduleOptions)
+    else if (scheduleEdits) {
+      const cascadedRaw = cascadeTaskEdits(allTasks, nextTasks, deps, scheduleOptions)
       const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
       if (cascaded.length > 0) {
         dispatch(updateTasks(cascaded))

@@ -191,8 +191,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     computeProjectProgressPercent(displayedTasks, progressStatusDate, progressMode, activeSettings, waitingTaskIds(viewWorkspace.taskMeta)),
     [viewSnapshot, displayedTasks, progressStatusDate, progressMode, activeSettings, viewWorkspace.taskMeta])
   const scheduleOptions = useMemo(() => ({ isMinute, settings: activeSettings, workspace: viewWorkspace,
+    statusDate: ordinary || viewSnapshot ? null : progressStatusDate,
     members:viewSnapshot?undefined:workspace.members }),
-    [isMinute, activeSettings, viewWorkspace, viewSnapshot, workspace.members])
+    [isMinute, activeSettings, ordinary, progressStatusDate, viewWorkspace, viewSnapshot, workspace.members])
   // ── Gantt UI state ─────────────────────────────────────────────────────
   const [colW,              setColW]              = useState(28)
   const [searchQuery,       setSearchQuery]       = useState('')

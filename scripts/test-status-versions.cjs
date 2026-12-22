@@ -16,7 +16,7 @@ async function api(path, body, options = {}) {
   const { token = admin, method = body ? 'POST' : 'GET', status, revision } = options
   const response = await fetch(new URL('/api' + path, base), { method,
     signal: AbortSignal.timeout(45000),
-    headers: { 'Content-Type': 'application/json', 'x-gantt-confirmed-save': '1',
+    headers: { 'Content-Type': 'application/json', ...(!options.direct && { 'x-gantt-confirmed-save': '1' }),
       ...(token && { Authorization: 'Bearer ' + token }), ...(revision && { 'x-gantt-plan-revision': revision }) },
     ...(body && { body: JSON.stringify(body) }),
   })
@@ -36,6 +36,12 @@ async function person(role) {
 const state = id => api('/tasks/' + id + '?save_state=1')
 const endpoint = id => '/projects/' + id + '/status-versions'
 const read = id => api(endpoint(id) + '?prepare=1')
+function assertSchedule(plan, task) {
+  const actual = plan.tasks.find(t => t.id === task.id)
+  for (const key of ['start_date','end_date','duration','auto_schedule']) {
+    assert.equal(actual[key], task[key], task.name + ' should keep its ' + key)
+  }
+}
 const bodyFor = (s, checks, extra = {}) => ({ id: randomUUID(), statusDate: s.plan.statusDate, progressMode: s.plan.progressMode,
   workspaceRevision: s.workspaceRevision, latestId: s.latestId, note: '截至本期核对', checks, ...extra })
 
@@ -63,6 +69,43 @@ async function makeProject(hourly = false, manual = false, token = admin) {
 }
 
 async function verifyApi() {
+  for (const hourly of [false, true]) {
+    const { id, b, c, at, unit } = await makeProject(hourly)
+    // A second dependent starts after an intentional idle interval. No
+    // project-wide alignment should erase it while correcting or annotating B.
+    const tail = { ...c, id:randomUUID(), task_code:'5', order_index:4, name:'保留联调空档',
+      start_date:at(15), end_date:at(17) }
+    await api('/tasks/' + id, [tail])
+    await api('/dependencies/' + id, { from_task_id:c.id, to_task_id:tail.id, type:2, lag:0 })
+    const original = await state(id)
+    const successors = plan => plan.tasks.filter(task => task.id === c.id || task.id === tail.id)
+    const link = plan => plan.dependencies.find(dep => dep.from_task_id === b.id)
+    assert.equal(successors(original).length, 2)
+    for (const amount of [2, 7]) {
+      const edit = { id:b.id, end_date:at(1 + amount), duration:amount * unit }
+      await api('/tasks/' + id, [edit], { method:'PUT', direct:true })
+      const saved = await state(id)
+      assertSchedule(saved, { ...b, ...edit })
+      assert.deepEqual(successors(saved), successors(original))
+      assert.ok(link(saved).retained_schedule)
+      await api('/tasks/' + id, [{ id:b.id, note:'补记第' + amount + '次核对' }], { method:'PUT', direct:true })
+      assert.deepEqual(successors(await state(id)), successors(original))
+    }
+    await api('/dependencies/' + id, { id:link(original).id, lag:2 * unit }, { method:'PUT', direct:true })
+    const relinked = await state(id)
+    assert.equal(link(relinked).retained_schedule, null)
+    assertSchedule(relinked, { ...c, start_date:at(10), end_date:at(12) })
+    assertSchedule(relinked, { ...tail, start_date:at(12), end_date:at(14) })
+    assert.deepEqual(relinked.planBaseline, original.planBaseline)
+    // An editor's confirmed batch is still checked against the original
+    // finish. A future task does not qualify even if the request asks for it.
+    await api('/tasks/' + id, [{ id:b.id, end_date:at(9), duration:8 * unit, _preserveSuccessors:true }], { method:'PUT' })
+    assert.equal(link(await state(id)).retained_schedule, null)
+    await api('/projects/' + id, { progress_mode:'manual', status_date:at(9) }, { method:'PUT' })
+    await api('/tasks/' + id, [{ id:b.id, end_date:at(10), duration:9 * unit, _preserveSuccessors:true }], { method:'PUT' })
+    assert.equal(link(await state(id)).retained_schedule, null)
+    console.log('PASS direct ' + (hourly ? 'hour' : 'day') + ' correction, unrelated note and explicit lag change')
+  }
   const owner = await person('admin')
   const viewer = await person('view')
   const { id, path, a, b, c, d, at, baseline, unit } = await makeProject(false, false)
@@ -112,7 +155,8 @@ async function verifyApi() {
   const first = await api(path, valid, { revision, token: owner.token, status: 201 })
   assert.equal(first.version.number, 1)
   assert.equal(first.version.author, owner.username)
-  assert.equal(first.version.summary.shifted, 1)
+  assert.equal(first.version.summary.shifted, 0)
+  assertSchedule(first.plan, c)
   assert.equal(first.version.summary.unfinished, 1)
   const replay = await api(path, valid, { revision, token: owner.token, status: 200 })
   assert.equal(replay.version.id, first.version.id)
@@ -124,7 +168,8 @@ async function verifyApi() {
   assert.equal(frozen.snapshot.dependencies.length, 1)
   assert.equal(frozen.snapshot.records.find(r => r.taskId === b.id).check.note, '运输延后')
   assert.equal(frozen.snapshot.tasks.find(t => t.id === b.id).end_date, at(8))
-  assert.equal(frozen.snapshot.tasks.find(t => t.id === c.id).start_date, at(9))
+  assertSchedule(frozen.snapshot, c)
+  assert.equal(frozen.snapshot.records.find(r => r.taskId === c.id).moved, false)
   assert.equal(frozen.snapshot.tasks.find(t => t.id === c.id).duration, 2 * unit)
   assert.equal(first.plan.tasks.find(t => t.id === b.id).percent_done, 30)
   const meta = (await api(workspace)).taskMeta
@@ -177,7 +222,7 @@ async function verifyApi() {
   assert.equal(saved.plan.tasks.find(t => t.id === h.b.id).end_date, h.at(9))
   assert.equal(saved.plan.tasks.find(t => t.id === h.d.id).start_date, h.at(7))
   assert.equal(saved.plan.tasks.find(t => t.id === h.d.id).duration, 0)
-  assert.equal(saved.plan.tasks.find(t => t.id === h.c.id).start_date, h.at(10))
+  assertSchedule(saved.plan, h.c)
   assert.equal(saved.version.summary.hourly, true)
   assert.equal(saved.version.summary.mode, 'manual')
   console.log('PASS cross-project access, manual percentages, hourly cutoff, remaining work, milestone and successor')
@@ -302,6 +347,131 @@ async function verifyUi({ id, viewer, owner }) {
   const p = await makeProject()
   await api('/users/projects', { projectId: p.id, userId: owner.id })
   await signIn({ username: login, password })
+  // Both directions can otherwise trigger ASAP alignment. Verify the actual
+  // saved plan, then edit the lag to explicitly release the held dates.
+  for (const hourly of [false, true]) {
+    const sample = await makeProject(hourly)
+    const { b, c, at, unit } = sample
+    const original = await state(sample.id)
+    const duration = '[data-task-cell="' + b.id + '"][data-col="duration"]'
+    const wizard = '[role="dialog"][aria-labelledby="planning-wizard-title"]'
+    const edit = async amount => {
+      if (!await page.$(duration)) {
+        await page.click('[aria-label="添加或隐藏任务列"]')
+        const box = await page.waitForFunction(() => [...document.querySelectorAll('.task-column-menu label')]
+          .find(label=>label.textContent.trim()==='持续时间')?.querySelector('input'))
+        if (!await box.evaluate(e=>e.checked)) await box.asElement().click()
+        await page.click('[aria-label="关闭任务显示列"]')
+      }
+      await page.waitForSelector(duration)
+      await page.click(duration, {clickCount:2})
+      await page.waitForSelector(duration + ' input')
+      await value(duration + ' input', String(amount))
+      await page.focus(duration + ' input')
+      await page.keyboard.press('Enter')
+      await page.waitForSelector(duration + ' input', {hidden:true})
+      await frames()
+    }
+    const commit = async (amount, cutoff = original.statusDate) => {
+      await page.click('[data-action=save-plan]:enabled')
+      await action('确认并保存')
+      await page.waitForFunction(() => {
+        const save = document.querySelector('[data-action=save-plan]')
+        return save?.disabled && !save.textContent.includes('保存中')
+      })
+      const saved = await state(sample.id)
+      assertSchedule(saved, { ...b, end_date:at(1+amount), duration:amount*unit })
+      assertSchedule(saved, c)
+      assert.equal(saved.dependencies[0].lag, unit)
+      assert.ok(saved.dependencies[0].retained_schedule)
+      assert.deepEqual(saved.planBaseline, original.planBaseline)
+      assert.equal(saved.statusDate, cutoff)
+      await open(sample.id)
+    }
+    await open(sample.id)
+    // Resize with the pointer and check the successor directly on the chart.
+    const bar = task => '[data-task-bar="' + task.id + '"] [data-link-body]'
+    const span = task => page.$eval(bar(task), el => [el.getAttribute('x'), el.getAttribute('width')].map(Number))
+    await page.waitForSelector(bar(b))
+    for (let step = 0; step < 12 && (await span(b))[1] < 48; step++) {
+      await page.click('button[aria-label="放大时间轴"]')
+      await frames()
+    }
+    await page.$eval(bar(b),el=>el.scrollIntoView({block:'nearest',inline:'center'}))
+    await frames()
+    const pos = await page.$eval(bar(b),el=>{
+      const r=el.getBoundingClientRect()
+      return { x:r.right-9, y:r.y+r.height/2, unit:r.width/3 }
+    })
+    assert.ok(pos.unit >= 15, 'the resize area must be wide enough to hit')
+    const prior = await span(b), successor = await span(c)
+    await page.mouse.move(pos.x,pos.y)
+    await page.mouse.down()
+    await page.mouse.move(pos.x-pos.unit,pos.y,{steps:8})
+    await frames()
+    await page.mouse.up()
+    await page.waitForSelector('[data-action=save-plan]:enabled')
+    assert.ok(Math.abs((await span(b))[1] - prior[1]*2/3) < 1, 'drag must shorten the source by one unit')
+    assert.deepEqual(await span(c),successor)
+    await page.click('button[title^="撤销"]')
+    await page.waitForSelector('[data-action=save-plan]:disabled')
+    assert.deepEqual(await span(b),prior)
+
+    const modal = '[role=dialog][aria-label="编辑任务"]'
+    await page.click('[data-task-cell="' + b.id + '"][data-col=name]')
+    await page.click('button[title="编辑任务"]')
+    await page.waitForSelector(modal+' #task-duration')
+    await value(modal+' #task-duration','7')
+    await action('保存',modal)
+    await page.waitForSelector(wizard)
+    assert.match(await page.$eval('[data-planning-conflict=dependency]',el=>el.textContent), /提醒.*保留原起止日期和工期/)
+    await action('取消操作',wizard)
+    await page.waitForSelector('[data-action=save-plan]:disabled')
+    assert.deepEqual(await span(c),successor)
+    assert.equal((await state(sample.id)).revision,original.revision)
+    console.log('PASS '+(hourly?'hour':'day')+' bar resize, unchanged successor, undo, task detail warning and cancel')
+
+    await edit(2)
+    assert.equal(await page.$(wizard),null)
+    await commit(2)
+    await edit(7)
+    await page.waitForSelector(wizard)
+    const warning = await page.$eval('[data-planning-conflict=dependency]', el=>el.textContent)
+    assert.match(warning,/提醒.*保留原起止日期和工期/)
+    assert.doesNotMatch(warning,/保存前需解决/)
+    await action('取消操作',wizard)
+    await page.waitForSelector('[data-action=save-plan]:disabled')
+    await edit(7)
+    await page.waitForSelector(wizard)
+    await page.click(wizard+' input[value=keep]')
+    await action('确定',wizard)
+    await page.waitForSelector('[data-action=save-plan]:enabled')
+    await page.click('button[title^="撤销"]')
+    await page.waitForSelector('[data-action=save-plan]:disabled')
+    await page.click('button[title^="重做"]')
+    await page.waitForSelector('[data-action=save-plan]:enabled')
+    assert.equal(await page.$(wizard),null)
+    await commit(7)
+    // Bring the extended task up to the status line and calibrate it again
+    // in the same save. Reloading must retain the reviewed dependency.
+    for (let i=0; i<3; i++) {
+      await page.$eval('[data-status-date-handle=body]',line=>line.focus())
+      await page.keyboard.press('ArrowRight')
+      await frames()
+    }
+    await edit(8)
+    await page.waitForSelector(wizard)
+    assert.match(await page.$eval('[data-planning-conflict=dependency]',el=>el.textContent), /提醒.*保留原起止日期和工期/)
+    await page.click(wizard+' input[value=keep]')
+    await action('确定',wizard)
+    await commit(8, at(8))
+    const held = await state(sample.id)
+    await api('/dependencies/'+sample.id,{id:held.dependencies[0].id,lag:unit*2},{method:'PUT'})
+    const relinked = await state(sample.id)
+    assert.equal(relinked.dependencies[0].retained_schedule,null)
+    assert.equal(relinked.dependencies[0].lag,unit*2)
+    console.log('PASS '+(hourly?'hour':'day')+' inline shortening and extension, warning, cancel, undo/redo, reload, baseline and lag change')
+  }
   await open(p.id)
   await action('人员', '.project-view-nav')
   const permission = 'select[aria-label="' + owner.username + '的项目权限"]'
@@ -353,7 +523,8 @@ async function verifyUi({ id, viewer, owner }) {
   await page.click(preview)
   await page.waitForSelector(save)
   assert.equal((await page.$$('[data-status-record]')).length, 2)
-  assert.match(await page.$eval(dialog, e => e.innerText), /关联顺延/)
+  assert.match(await page.$eval('.sv-warning', e => e.innerText), /机房安装.*设备到货.*保留后续任务的原排期/)
+  assert.match(await page.$eval('[data-status-record="' + p.c.id + '"]', e => e.innerText), /保留原排期/)
   assert.equal((await state(p.id)).tasks.find(t => t.id === p.b.id).end_date, p.at(4))
   await shot('preview')
   await page.click(save)
@@ -363,7 +534,7 @@ async function verifyUi({ id, viewer, owner }) {
   const plan = await state(p.id)
   assert.equal(plan.statusDate, p.at(6))
   assert.equal(plan.tasks.find(t => t.id === p.b.id).end_date, p.at(9))
-  assert.equal(plan.tasks.find(t => t.id === p.c.id).start_date, p.at(10))
+  assertSchedule(plan, p.c)
   assert.deepEqual(plan.planBaseline, p.baseline)
   await close()
   await page.reload()
@@ -399,6 +570,7 @@ async function verifyUi({ id, viewer, owner }) {
   await action('确认并保存')
   await page.waitForSelector(input, { visible: true })
   assert.equal((await state(p.id)).tasks.find(t => t.id === p.c.id).name, '机房安装（含布线）')
+  assertSchedule(await state(p.id), p.c)
   assert.equal((await api(p.path)).length, 1)
   await page.click(preview)
   await page.waitForSelector(save)
@@ -572,8 +744,9 @@ async function verifyUi({ id, viewer, owner }) {
   const rowText = await page.$eval(row, e => e.innerText)
   assert.match(rowText, /等待前置/)
   assert.match(rowText, /0%/)
-  assert.ok(rowText.includes(chain.at(8).slice(0,10)))
-  assert.ok(rowText.includes(chain.at(11).slice(0,10)))
+  assert.match(rowText, /保留原排期/)
+  assert.ok(rowText.includes(chain.b.start_date.slice(0,10)))
+  assert.ok(rowText.includes(chain.b.end_date.slice(0,10)))
   await shot('fs-waiting')
   await page.select('[aria-label="核对范围"]', 'unfinished')
   assert.equal((await page.$$('[data-status-task]')).length, 3)
@@ -594,13 +767,13 @@ async function verifyUi({ id, viewer, owner }) {
   const detail = await api(chain.path + '?id=' + chainFinal.latestId)
   assert.equal(detail.summary.deferred, 2)
   assert.equal(detail.summary.unfinished, 3)
-  assert.equal(detail.summary.shifted, 3)
+  assert.equal(detail.summary.shifted, 0)
   assert.equal(detail.summary.completed, 0)
-  for (const [task, start, end] of [[chain.b, 8, 11], [chain.c, 12, 14], [chain.d, 11, 11]]) {
-    const actual = chainFinal.plan.tasks.find(t => t.id === task.id)
-    assert.equal(actual.start_date, chain.at(start))
-    assert.equal(actual.end_date, chain.at(end))
+  for (const task of [chain.b, chain.c, chain.d]) {
+    assertSchedule(chainFinal.plan, task)
+    assertSchedule(detail.snapshot, task)
     const record = detail.snapshot.records.find(r => r.taskId === task.id)
+    assert.equal(record.moved, false)
     assert.equal(record.stage, 'open')
     assert.equal(record.percent, 0)
     assert.equal(record.check, undefined)
@@ -632,10 +805,11 @@ async function verifyUi({ id, viewer, owner }) {
     { method: 'PATCH', token: owner.token, status })
   for (const stage of ['in_progress', 'done', 'closed']) await updateStage(stage, chainFinal.workspaceRevision, 409)
   assert.equal((await api(ws)).revision, chainFinal.workspaceRevision)
-  const confirmed = bodyFor(chainFinal, [{ taskId: chain.a.id, completed: true }], { statusDate: chain.at(8) })
+  const confirmed = bodyFor(chainFinal, [chain.a, chain.b, chain.c, chain.d].map(t=>({taskId:t.id,completed:true})), { statusDate: chain.at(8) })
   await api(chain.path, confirmed, { revision: chainFinal.plan.revision, token: owner.token, status: 201 })
   const released = await read(chain.id)
-  await updateStage('in_progress', released.workspaceRevision, 200)
+  await updateStage('in_progress', released.workspaceRevision, 409)
+  await updateStage('done', released.workspaceRevision, 200)
   await setCutoff(15)
   await open(chain.id)
   await action('看板', '.project-view-nav')
@@ -652,7 +826,7 @@ async function verifyUi({ id, viewer, owner }) {
   await page.waitForSelector('[aria-label="设备到货看板分组"]:disabled')
   assert.equal(await page.$eval('[aria-label="设备到货看板分组"]', e => e.value), 'open')
   assert.deepEqual(await api(chain.path + '?id=' + chainFinal.latestId), detail)
-  console.log('PASS blocked FS confirmations withdrawn, estimates propagate to both branches, milestone, board and history')
+  console.log('PASS FS gates propagate across both branches while dates, durations and milestone stay fixed in plan and history')
   console.log('PASS board, list and API reject premature transitions and release after the predecessor finishes')
 
   const h = await makeProject(true, true)
@@ -702,6 +876,7 @@ async function verifyUi({ id, viewer, owner }) {
   assert.equal(hourly.statusDate, h.at(6))
   assert.equal(hourly.tasks.find(t => t.id === h.b.id).percent_done, 61)
   assert.equal(hourly.tasks.find(t => t.id === h.b.id).end_date, h.at(10))
+  assertSchedule(hourly, h.c)
   await close()
   await page.waitForSelector('.project-shell[data-project-fullscreen]')
   await page.click('[data-action=toggle-fullscreen]')

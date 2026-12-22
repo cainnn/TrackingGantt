@@ -13,6 +13,9 @@ import { toDateTimeStr } from '../lib/clientTime'
 import { normalizePlanningStatus } from '../lib/planningStatus'
 import { earliestTaskStart } from '../lib/projectStart'
 import { getNewScheduleConflicts, type ScheduleConflict } from '../lib/scheduleConflicts'
+import { draftCalibrationLinks } from '../lib/statusCalibration'
+import { isHourlyProject } from '../lib/projectPrecision'
+import { progressDate } from '../lib/projectProgress'
 
 export interface DraftSnapshot {
   planBaseline?: PlanBaseline | null
@@ -173,6 +176,17 @@ function reduceDraftState(state: DraftRootState | undefined, action: UnknownActi
     const after = snapshotDraft(next)
     if (draftsEqual(action.payload.before, after)) return next
     const { selectedIdsBefore, ...description } = action.payload
+    // Bind the warning to this edit so cancel, undo and redo restore both
+    // the dates and the exact dependency conditions that were reviewed.
+    const { before, directTaskIds } = description
+    if (directTaskIds?.length && after.progressMode === 'auto' && after.statusDate) {
+      const cutoff = progressDate(after.statusDate, isHourlyProject(next.project.currentProject?.time_granularity))
+      const links = draftCalibrationLinks(before, after, directTaskIds, cutoff)
+      if (links !== after.dependencies) {
+        after.dependencies = links
+        next = { ...next, tasks: { ...next.tasks, dependencies: after.dependencies } }
+      }
+    }
     const step = { ...description, after }
     const conflicts = getNewScheduleConflicts(step.before, after)
     if (conflicts.length) {

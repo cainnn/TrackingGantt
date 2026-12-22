@@ -42,11 +42,13 @@ import { markDirty, setEditDescription } from '@/store/slices/tasksSlice'
 import { authFetch } from '@/lib/client/authFetch'
 import {
   runFullCascade,
+  cascadeTaskEdits,
   rollupSummaryTasks,
   snapTaskUpdatesToDayLevel,
   wouldCreateCycle,
 } from '@/lib/clientScheduling'
 import { computeTaskProgress, ganttProgressOverrides, progressDate } from '@/lib/projectProgress'
+import { calibrationEdits } from '@/lib/statusCalibration'
 import { buildTaskScheduleEdit, defaultTaskSchedule, durationInputValue, hasPastStartDate, normalizeScheduleDate, scheduleDurationMinutes, resizeTaskSchedule } from '@/lib/clientTaskEdit'
 import { addMinutesStr, parseLocal, toDateTimeStr } from '@/lib/clientTime'
 import { uuid } from '@/lib/uuid'
@@ -1150,12 +1152,13 @@ export default function GanttChart({
 
 
   const withSummaryRollupPreview = useCallback((map: Record<string, Task>): Record<string, Task> => {
+    const correction = calibrationEdits(tasks, Object.values(map), scheduleOptions.statusDate)
     const fullPreview = tasks.map(t => map[t.id] ?? t)
-    for (const summaryTask of rollupSummaryTasks(fullPreview)) {
+    for (const summaryTask of rollupSummaryTasks(fullPreview, correction?.ancestors)) {
       map[summaryTask.id] = summaryTask
     }
     return map
-  }, [tasks])
+  }, [tasks, scheduleOptions.statusDate])
 
   const rowWindow = viewportRange(slots.length, ROW_H, viewport.top, viewport.height, 6)
   const viewportSlots = useMemo(() => rangeIndices(rowWindow).map(i => slots[i]), [slots, rowWindow.start, rowWindow.end])
@@ -1996,7 +1999,7 @@ export default function GanttChart({
 
 
     const nextTasks = tasks.map(t => t.id === updated.id ? updated : t)
-    const cascadedRaw = runFullCascade(nextTasks, deps, scheduleOptions).filter(t => t.id !== updated.id)
+    const cascadedRaw = cascadeTaskEdits(tasks, nextTasks, deps, scheduleOptions).filter(t => t.id !== updated.id)
     const cascaded = isMinute ? cascadedRaw : snapTaskUpdatesToDayLevel(cascadedRaw, nextTasks, deps)
     dispatch(labelDraftStep({ label: '修改任务单元格', directTaskIds: [orig.id] }))
     dispatch(updateTasks([updated, ...cascaded]))
@@ -2517,9 +2520,10 @@ export default function GanttChart({
 
     const toMilestone = !t.is_milestone
     const updated = { ...t, ...defaultTaskSchedule(t.start_date, isMinute, toMilestone, activeSettings), is_milestone: toMilestone }
-    const cascaded = runFullCascade(tasks.map(task => task.id === taskId ? updated : task), deps, scheduleOptions)
+    const cascaded = cascadeTaskEdits(tasks, tasks.map(task => task.id === taskId ? updated : task), deps, scheduleOptions)
     const merged = new Map([[taskId, updated], ...cascaded.map(task => [task.id, task] as const)])
     const updates = isMinute ? [...merged.values()] : snapTaskUpdatesToDayLevel([...merged.values()], tasks, deps)
+    dispatch(labelDraftStep({ label: toMilestone ? '转为里程碑' : '转为普通任务', directTaskIds: [taskId] }))
     dispatch(updateTasks(updates))
     dispatch(markDirty(updates.map(task => task.id)))
   }, [activeSettings, scheduleOptions, dispatch, tasks, deps, isMinute])

@@ -81,7 +81,7 @@ function ConflictDialog({ pending, isMinute, onResolve }: {
           <label className="flex cursor-pointer items-start gap-2"><input type="radio" name="schedule-choice" value="keep" checked={choice === 'keep'} onChange={() => setChoice('keep')} className="mt-1" />
             <span>继续，保留到草稿<span className="ml-2 text-xs text-gray-500">（可整步撤销）</span></span></label>
         </fieldset>
-        <p className="text-xs text-gray-500">{blocking ? '仍有冲突时不能保存；保留后可通过“排程检查”定位并修改任务。' : '这些提醒不阻止保存；手动任务日期由你决定，系统不会自动调整。'}</p>
+        <p className="text-xs text-gray-500">{blocking ? '仍有冲突时不能保存。保留后可通过“排程检查”定位并修改任务。' : '这些提醒不阻止保存。请核对任务日期和依赖关系后再继续。'}</p>
         <div className="flex justify-end gap-2"><button type="button" onClick={() => onResolve('cancel')} className="rounded border border-gray-300 bg-white px-4 py-2 hover:bg-gray-100">取消操作</button>
           <button type="button" onClick={() => onResolve(choice)} className="rounded bg-blue-600 px-5 py-2 text-white hover:bg-blue-700">确定</button></div>
       </div>

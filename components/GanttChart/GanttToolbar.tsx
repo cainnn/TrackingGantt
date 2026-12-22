@@ -63,6 +63,7 @@ import { runFullCascade } from '@/lib/clientScheduling'
 import { buildSaveDiff, type SaveBaseline } from '@/lib/clientSave'
 import { findPlanSaveConflicts, findPlanSaveMismatches } from '@/lib/planSaveVerification'
 import { findPlanScheduleConflicts } from '@/lib/planScheduleValidation'
+import { calibrationEdits, retainedSchedule } from '@/lib/statusCalibration'
 import { planUnlinkedTaskStarts } from '@/lib/unlinkedTaskSchedule'
 import { getNowYmdHm, getTodayYmd } from '@/lib/statusDatePolicy'
 import { newRootTask } from '@/lib/newRootTask'
@@ -964,6 +965,17 @@ export default function GanttToolbar({
         if (!r.ok || !result.ok) throw new Error(result.error ?? '项目设置保存失败')
       }
 
+      // Store the reviewed cutoff before the task batch, so the server can
+      // verify corrections even when the status date changed in this draft.
+      if (sd !== saveBaseStatusDate || submittedPlanningStatus !== saveBasePlanningStatus || submittedProgressMode !== (persisted.progressMode ?? 'auto')) {
+        const r = await saveFetch(`/api/projects/${projectId}`, {
+          method: 'PUT',
+          headers: saveHeaders,
+          body: JSON.stringify({ status_date: sd, progress_mode: submittedProgressMode, planning_status: submittedPlanningStatus }),
+        })
+        if (!r.ok) throw new Error(`保存项目状态失败 (${r.status})`)
+      }
+
       // Definitions must exist before tasks reference them, after validation.
       if (!customFieldsEqual(saveBaseCustomFields, submittedCustomFields)) {
         const r = await saveFetch(`/api/projects/${projectId}`, { method: 'PUT',
@@ -1027,6 +1039,9 @@ export default function GanttToolbar({
       }
       // 更新任务
       if (diff.tasksToUpdate.length > 0) {
+        const byId = new Map(finalTasks.map(t => [t.id, t]))
+        const retained = new Set(submittedDeps.filter(d => retainedSchedule(d,
+          byId.get(d.from_task_id), byId.get(d.to_task_id))).map(d => d.from_task_id))
         const payload = diff.tasksToUpdate.map(t => ({
           id: t.id, name: t.name, start_date: t.start_date, end_date: t.end_date,
           duration: t.duration, duration_unit: t.duration_unit, percent_done: t.percent_done, parent_id: t.parent_id,
@@ -1037,6 +1052,7 @@ export default function GanttToolbar({
           rollup: t.rollup, inactive: t.inactive, project_boundary: t.project_boundary,
           baseline_end_date: t.baseline_end_date, task_code: t.task_code,
           imported:t.imported, _reason: reasonByTaskId[t.id],
+          ...(retained.has(t.id) && { _preserveSuccessors: true }),
         }))
         const r = await saveFetch(`/api/tasks/${projectId}`, {
           method: 'PUT', headers: saveHeaders,
@@ -1079,17 +1095,6 @@ export default function GanttToolbar({
           body: JSON.stringify({ id: dep.id, type: dep.type, lag: dep.lag, active: dep.active ?? true, _reason: dependencyReasons[dep.id]?.trim() }),
         })
         if (!r.ok) throw new Error(`更新依赖失败 (${r.status})`)
-      }
-
-      // 2.5 状态日期若有变更，先把它持久化到 projects 表
-      //     （版本快照只写 project_versions.status_date，不会同步 projects.status_date）
-      if (sd !== saveBaseStatusDate || submittedPlanningStatus !== saveBasePlanningStatus || submittedProgressMode !== (persisted.progressMode ?? 'auto')) {
-        const r = await saveFetch(`/api/projects/${projectId}`, {
-          method: 'PUT',
-          headers: saveHeaders,
-          body: JSON.stringify({ status_date: sd, progress_mode: submittedProgressMode, planning_status: submittedPlanningStatus }),
-        })
-        if (!r.ok) throw new Error(`保存项目状态失败 (${r.status})`)
       }
 
       // Project lines use client IDs so a lost reply can be retried safely.
@@ -1179,8 +1184,9 @@ export default function GanttToolbar({
       setScheduleIssuesOpen(true); return
     }
     const source = snapshotDraft(state)
-    const proposal = planUnlinkedTaskStarts(source.tasks, source.dependencies, scheduleOptions)
-    if (proposal.updatedTasks.length) {
+    const correction = state.draft.baseline && calibrationEdits(state.draft.baseline.tasks, source.tasks, scheduleOptions.statusDate)
+    const proposal = correction ? null : planUnlinkedTaskStarts(source.tasks, source.dependencies, scheduleOptions)
+    if (proposal?.updatedTasks.length) {
       if (!preserveReasons) { setReasons({}); setDependencyReasons({}); setCustomFieldsReason('') }
       setStartAlignment({ source, proposal }); return
     }
