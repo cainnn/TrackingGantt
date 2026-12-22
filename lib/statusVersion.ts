@@ -3,11 +3,12 @@ import type { SaveBaseline } from './clientSave'
 import { toDateTimeStr } from './clientTime'
 import { isUuid } from './projectAccessPolicy'
 import { invalidScheduleField } from './projectPrecision'
-import { computeProjectProgressPercent, computeSummaryProgressMap, computeTaskProgress, dueAt, progressDate, progressWindow, validReportedPercent } from './projectProgress'
+import { computeProjectProgressPercent, ganttProgressOverrides, computeTaskProgress, dueAt, progressDate, progressWindow, validReportedPercent } from './projectProgress'
 import { reportedStage, type BoardStage, type WorkspaceData } from './projectWorkspace'
 import { activeScheduleTasks } from './scheduleAnalysis'
-import { StatusInputError, forecastFinish, scheduleStatusTasks, statusCutoff, type StatusDriver } from './statusScheduling'
-import { getNewScheduleConflicts } from './scheduleConflicts'
+import { StatusInputError, forecastFinish, scheduleStatusTasks, statusCutoff, waitingForPredecessors, type StatusDriver } from './statusScheduling'
+import { getNewScheduleConflicts, retainedSuccessorConflict } from './scheduleConflicts'
+import { datesChanged } from './statusCalibration'
 
 export { StatusInputError, forecastFinish, statusCutoff, statusDateLabel } from './statusScheduling'
 
@@ -176,13 +177,17 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
   const unfinished = due.length - request.checks.filter(c => c.completed).length
   const deferred = due.filter(t => drivers.get(t.id)?.deferred).length
   const dependencies = plan.dependencies
+  const changed = new Set(tasks.filter(task => datesChanged(initial.get(task.id)!, task)).map(task => task.id))
   const conflicts = getNewScheduleConflicts(plan, { tasks, dependencies, projectSettings: plan.projectSettings })
-  const blocking = conflicts.filter(c => c.severity === 'error' || (c.kind === 'constraint' && drivers.has(c.taskId)))
+  const blocking = conflicts.filter(c => !retainedSuccessorConflict(c, changed) &&
+    (c.severity === 'error' || (c.kind === 'constraint' && changed.has(c.taskId))))
   if (blocking.length) throw new StatusInputError(blocking.slice(0, 4).map(c => c.message).join('。') + '。请调整任务填报或先处理排程冲突。')
-  const warnings = conflicts.map(c => c.message)
+  const warnings = conflicts.map(c => retainedSuccessorConflict(c, changed) ? c.message + '，已保留后续任务的原排期。' : c.message)
   const at = progressDate(date, hourly)
-  const beforeSummaries = computeSummaryProgressMap(plan.tasks, at, mode, plan.projectSettings)
-  const summaries = computeSummaryProgressMap(tasks, at, mode, plan.projectSettings)
+  const beforeWaiting = mode === 'auto' ? waitingForPredecessors(plan.tasks, dependencies, at, hourly).keys() : []
+  const waiting = new Set(drivers.keys())
+  const beforeSummaries = ganttProgressOverrides(plan.tasks, at, mode, plan.projectSettings, beforeWaiting)
+  const summaries = ganttProgressOverrides(tasks, at, mode, plan.projectSettings, waiting)
   let completed = 0, total = 0, shifted = 0
   const records = tasks.map((task): StatusRecord => {
     const before = initial.get(task.id)!
@@ -190,7 +195,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
     const driver = drivers.get(task.id)
     const kind = !active.has(task.id) ? 'inactive' : parents.has(task.id) ? 'summary' : task.is_milestone ? 'milestone' : 'task'
     const beforeStart = toDateTimeStr(before.start_date), beforeEnd = toDateTimeStr(before.end_date)
-    const moved = beforeStart !== toDateTimeStr(task.start_date) || beforeEnd !== toDateTimeStr(task.end_date)
+    const moved = changed.has(task.id)
     if (moved) {
       const problem = invalidScheduleField({ ...task }, { ...before })
       if (problem) throw new StatusInputError('「' + task.name + '」' + problem)
@@ -215,7 +220,7 @@ export function buildStatusProposal(source: StatusSource, request: StatusRequest
       assignees: source.assignees?.[task.id] ?? (task.assignee ? [task.assignee] : []), percent, stage, check, moved, ...(driver && { driver }) }
   })
   return { tasks, records, stages, warnings, summary: {
-    hourly, mode, progress: computeProjectProgressPercent(tasks, at, mode, plan.projectSettings), total, completed,
+    hourly, mode, progress: computeProjectProgressPercent(tasks, at, mode, plan.projectSettings, waiting), total, completed,
     due: due.length, unfinished, shifted, ...(deferred && { deferred }), baselineName: plan.planBaseline?.sourceVersionName ?? null,
   } }
 }

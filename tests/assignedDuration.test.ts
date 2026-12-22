@@ -59,9 +59,35 @@ test('only the assignment and derived ancestors change, leaving unrelated stale 
   assert.equal(change.updates[2].end_date,change.review.end)
 })
 
-test('an active FF link holds finish, hidden FS links cannot be overwritten or identified in errors',()=>{
+test('due calibration can shorten or extend a task without changing any successor, including a summary link',()=>{
+  const child={...task,parent_id:'group'}
+  const parent={...task,id:'group'}
+  const other={...task,id:'next',name:'后续施工',start_date:task.end_date,end_date:'2026-12-14T00:00:00'}
+  const last={...other,id:'last',start_date:other.end_date,end_date:'2026-12-16T00:00:00'}
+  const tasks=[parent,child,other,last]
+  const original=structuredClone(tasks)
+  for (const from_task_id of ['group','mine']) {
+    const dependencies=[{...dep,from_task_id},{...dep,id:'chain',from_task_id:other.id,to_task_id:last.id}]
+    for (const [value,end,count] of [['1','11',0],['5','15',1]] as const) {
+      const result=review(tasks,value,{dependencies})
+      assert.deepEqual(result.updates.map(t=>t.id),['mine','group'])
+      assert.ok(result.updates.every(t=>t.end_date==='2026-12-'+end+'T00:00:00'))
+      assert.equal(result.review.successorConflicts??0,count)
+      assert.deepEqual(tasks,original)
+    }
+  }
+})
+
+test('the original cutoff decides eligibility and incoming constraints still apply',()=>{
   const other={...task,id:'next',name:'HIDDEN',start_date:task.end_date,end_date:'2026-12-14T00:00:00'}
-  assert.throws(()=>review([task,other],'5',{dependencies:[dep]}),err=>err instanceof Error&&err.message.includes('依赖')&&!err.message.includes('HIDDEN'))
+  for (const statusDate of ['2026-12-11',null])
+    assert.throws(()=>review([task,other],'5',{statusDate,dependencies:[dep]}),err=>err instanceof Error&&err.message.includes('依赖')&&!err.message.includes('HIDDEN'))
+  const hourly={...plan,tasks:[task,other],projectSettings:{...projectSettings(),durationStep:'hour' as const},dependencies:[dep]}
+  assert.throws(()=>reviewAssignedDuration({...hourly,statusDate:'2026-12-11T23:00:00'},task.id,true,'50'),/依赖/)
+  assert.equal(reviewAssignedDuration(hourly,task.id,true,'50').review.successorConflicts,1)
+  const earlier={...task,id:'prior',start_date:'2026-12-08T00:00:00',end_date:task.start_date}
+  const locked={...task,constraint_type:'mustfinishon',constraint_date:task.end_date}
+  assert.throws(()=>review([locked,earlier],'4',{dependencies:[{...dep,from_task_id:earlier.id,to_task_id:task.id}]}),/依赖/)
   const linked=review([task,{...other,end_date:task.end_date}],'3',{dependencies:[{...dep,from_task_id:'next',to_task_id:'mine',type:3}]})
   assert.equal(linked.review.end,task.end_date)
   assert.equal(linked.review.start,'2026-12-09T00:00:00')

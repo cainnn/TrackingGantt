@@ -188,7 +188,7 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
       </select>}
       <ProgressModeSwitch context="review" value={mode} disabled={busy} onChange={changeMode} />
       <span className="sv-mode-help" aria-live="polite">{manual ? '仅保存状态日期版本时，需要核对到期任务并为未完成项填写剩余工期和进度。' :
-        (hourly ? '截至所选整点' : '截至状态日期（含当天）') + '到期的任务自动完成。只需为未完成的任务填写剩余工期。'}</span>
+        (hourly ? '截至所选整点' : '截至状态日期（含当天）') + '到期的任务默认完成。请为未完成项填写剩余工期。'}后续任务的起止日期和工期保持不变。</span>
     </div>
     {retry && mode === retry.request.progressMode && date === cutoff && <div role="status" className="sv-warning">
       已读取最新数据，保留了 {retained.length} 项核对结果。请重新核实有变动的任务。
@@ -198,18 +198,18 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
         <option value="all">全部到期 {all.length}</option>
         <option value="pending">{manual ? '待处理' : '待估时'} {pending}</option>
         <option value="unfinished">未完成 {incomplete}</option>
-        {!manual && <option value="deferred">随前置顺延 {deferredCount}</option>}
+        {!manual && <option value="deferred">等待前置 {deferredCount}</option>}
       </select>
       <input type="search" aria-label="搜索核对任务" placeholder="搜索任务或分配人员" value={query}
         onChange={e => { setQuery(e.target.value); setPage(0) }} />
       <PageButtons size={rows.length} index={pageIndex} change={setPage} />
       <span className="sv-spacer" />
       {unanswered.length > 0 && <button type="button" className="sv-text" data-action="confirm-status-pending"
-        disabled={!!query || filter === 'unfinished' || filter === 'deferred' || !!schedule?.error} title="确认所有可核实的待处理项，跳过已选未完成和随前置顺延的任务。"
+        disabled={!!query || filter === 'unfinished' || filter === 'deferred' || !!schedule?.error} title="确认所有可核实的待处理项，跳过已选未完成和等待前置的任务。"
         onClick={confirmPending}>确认其余 {unanswered.length} 项已完成</button>}
     </div>
     {deferredCount > 0 && <div className="sv-driven" role="status">
-      {deferredCount} 项随前置顺延至状态日期之后，沿用原工期，无需重复确认或估时。
+      {deferredCount} 项到期任务仍在等待前置，保留原排期和工期，无需重复确认或估时。
     </div>}
     <div className="sv-scroll" key={mode + date + pageIndex}>
       {!!rows.length && <table className="sv-table sv-review-table">
@@ -235,7 +235,7 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
               driver && '前置「' + driver.predecessors.join('、') + '」',
             ].filter(Boolean).join(' · ')} /></td>
             <td data-title="原完成日期">{statusDateLabel(task.end_date, hourly)}</td>
-            <td data-title="核实结果">{deferred ? <span className="sv-pill" data-kind="moved">{driver?.waiting ? '等待前置' : '关联顺延'}</span> :
+            <td data-title="核实结果">{deferred ? <span className="sv-pill" data-kind="moved">等待前置</span> :
               <select aria-label={'核实 ' + task.name} value={entry.choice} data-choice={entry.choice}
               onChange={e => update({ choice: e.target.value as Entry['choice'] })}>
               {manual && <option value="">待核实</option>}<option value="yes">已完成</option><option value="no">未完成</option>
@@ -244,9 +244,9 @@ export function StatusReview({ source, mode: initialMode, initialDate, busy, set
               aria-label={'剩余工期 ' + task.name} value={entry.remaining} onChange={e => update({ remaining: e.target.value })} />{unit}</label> : '—'}</td>
             <td data-title="进度">{late && manual ? <label className="sv-quantity"><input type="number" min="0" max="99" step="1" placeholder="0–99"
               aria-label={'实际进度 ' + task.name} value={entry.progress} onChange={e => update({ progress: e.target.value })} />%</label> : progress}</td>
-            <td data-title="预计完成" data-collapse={!late && !driver || undefined} className={late || driver ? 'sv-updated' : ''}>
+            <td data-title="预计完成" data-collapse={!late && !driver || undefined} className={late ? 'sv-updated' : ''}>
               {tentative && driver ? '待前置估时' : entry.choice || driver ? statusDateLabel(end, hourly) : '—'}
-              {driver && !tentative && adjusted && <small className="sv-sub">起 {statusDateLabel(adjusted.start_date, hourly)}</small>}
+              {driver && !tentative && <small className="sv-sub">保留原排期 · 起 {statusDateLabel(task.start_date, hourly)}</small>}
             </td>
             <td data-title="延期说明" data-collapse={!late || undefined}>{late ? <input type="text" maxLength={500} placeholder="选填" value={entry.note}
               aria-label={'延期说明 ' + task.name} onChange={e => update({ note: e.target.value })} /> : '—'}</td>

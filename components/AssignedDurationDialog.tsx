@@ -80,13 +80,14 @@ export default function AssignedDurationDialog({task,projectName,statusDate,hour
           <label>实际工期（{unit}）<input ref={field} type="number" required min="0.000001" step="any" inputMode="decimal"
             disabled={busy} value={value} onChange={e=>{setValue(e.target.value);setReview(null);setError('')}}/></label>
         </div>
-        <small>按项目工作日历计算。保存后，任务的计划工期与实施工期一致，状态日期和固定基线保持不变。</small>
+        <small>按项目工作日历计算。只调整本任务和上级汇总，后续任务的起止日期和工期、状态日期及固定基线保持不变。</small>
         {review && !stale && <div className="duration-preview" role="status">
           <div><strong>调整后</strong><strong>{review.value} {unit}</strong></div>
           <div><span>开始</span><span>{when(task.start_date)}{when(task.start_date)!==when(review.start) && ' → '+when(review.start)}</span></div>
           <div><span>结束</span><span>{when(task.end_date)}{when(task.end_date)!==when(review.end) && ' → '+when(review.end)}</span></div>
           <div><span>完成比例</span><span>{review.percent}%{review.waiting?' · 等待前置任务':''}</span></div>
           {review.pastDeadline && <p>调整后的结束时间晚于截止日期。</p>}
+          {!!review.successorConflicts && <p>有 {review.successorConflicts} 条后续依赖与新日期冲突。保存会保留后续任务的原排期，请与项目编辑者核对。</p>}
         </div>}
         <label>修改说明（可选）<input type="text" maxLength={500} disabled={busy} value={reason}
           placeholder="例如，现场验收多用了一天" onChange={e=>setReason(e.target.value)}/></label>

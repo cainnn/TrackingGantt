@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { body, id, InputError, projectScope, teamApi } from '@/lib/server/teamApi'
 import { lockPlan, readPlanState } from '@/lib/server/planRevision'
+import { persistCalibration } from '@/lib/server/statusCalibration'
 import { isHourlyProject } from '@/lib/projectPrecision'
 import { DurationError, durationBasis, reviewAssignedDuration } from '@/lib/assignedDuration'
 import { canAdjustAssignedDuration, explicitlyAssigned } from '@/lib/projectRights'
@@ -52,6 +53,8 @@ export async function POST(req: NextRequest, {params}: {params: Promise<{id:stri
     if (changed.rowCount !== updates.length) throw new InputError('计划已变化，请刷新后重新核对。',409)
     const before = new Map(plan.tasks.map(t => [t.id,t]))
     const cutoff = progressWindow(progressDate(plan.statusDate,hourly))
+    await persistCalibration(db, projectId, plan.tasks, updates, plan.dependencies,
+      dueAt(task.end_date, cutoff) ? undefined : new Set())
     const events: LifecycleInput[] = [], retro: LifecycleInput[] = []
     for (const t of updates) {
       const old = before.get(t.id)!

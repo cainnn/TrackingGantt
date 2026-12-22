@@ -128,8 +128,8 @@ export function computeSummaryProgressMap(tasks: Task[], statusDate?: string | n
 }
 
 /** A task waiting for a predecessor still contributes to its group's total
- * work, but an old finish date cannot mark it as completed. Applies only
- * to the live chart and its export, never a frozen status review. */
+ * work, but an old finish date cannot mark it as completed. Freeze the
+ * same calculation when creating a status version. */
 export function ganttProgressOverrides(tasks: Task[], at: string | null, mode: ProgressMode,
   settings: ProjectSettings | null | undefined, waitingIds: Iterable<string>) {
   const waiting = mode === 'auto' ? new Set(waitingIds) : undefined

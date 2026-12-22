@@ -3,15 +3,15 @@ import type { SaveBaseline } from './clientSave'
 import { toDateTimeStr } from './clientTime'
 import { invalidScheduleField } from './projectPrecision'
 import { projectSettings, type ProjectSettings } from './projectSettings'
-import { computeTaskProgress, progressDate } from './projectProgress'
+import { computeTaskProgress, dueAt, progressDate, progressWindow } from './projectProgress'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
-import { getNewScheduleConflicts } from './scheduleConflicts'
+import { getNewScheduleConflicts, retainedSuccessorConflict } from './scheduleConflicts'
 import { waitingForPredecessors } from './statusScheduling'
 import { civilSpan, durationValue, parseWorkDuration, spanForWork } from './workCalendar'
 
 export type DurationReview = {
   start: string; end: string; value: string; percent: number; waiting: boolean; pastDeadline: boolean
-  confirmation: string
+  confirmation: string; successorConflicts?: number
 }
 export class DurationError extends Error {}
 
@@ -78,14 +78,21 @@ export function reviewAssignedDuration(plan: SaveBaseline, taskId: string, hourl
     byId.set(id, summary)
   }
   const next = tasks.map(t => byId.get(t.id) ?? t)
-  if (getNewScheduleConflicts(plan, {...plan, tasks:next}).some(c => c.kind !== 'deadline'))
-    throw new DurationError('该工期会与依赖关系或日期限制冲突。请联系项目编辑者核对关联排期。')
   const status = progressDate(plan.statusDate, hourly)
+  const calibrating = dueAt(task.end_date, progressWindow(status))
+  const changed = new Set(updates.map(t => t.id))
+  let successorConflicts = 0
+  for (const issue of getNewScheduleConflicts(plan, {...plan, tasks:next})) {
+    if (issue.kind === 'deadline') continue
+    if (calibrating && retainedSuccessorConflict(issue, changed)) successorConflicts++
+    else throw new DurationError('该工期会与依赖关系或日期限制冲突。请联系项目编辑者核对关联排期。')
+  }
   const waiting = waitingForPredecessors(next, dependencies, status, hourly).has(taskId)
   const review: Omit<DurationReview,'confirmation'> = {
     start:span.start_date, end:span.end_date, value:durationValue(target, settings),
     percent:waiting ? 0 : computeTaskProgress(target,status,'auto',settings),
     waiting, pastDeadline:!!target.deadline && span.end_date > toDateTimeStr(target.deadline)!,
+    ...(successorConflicts && {successorConflicts}),
   }
   return { review, updates }
 }

@@ -12,6 +12,7 @@ import {
 } from '../statusVersion'
 import { addLifecycleBatch, type LifecycleInput } from '../taskLifecycle'
 import { readPlanState } from './planRevision'
+import { persistCalibration } from './statusCalibration'
 import { withResourceNames } from './taskResourceAssignments'
 
 export class StatusVersionError extends Error {
@@ -127,6 +128,7 @@ async function applyStatus(client: PoolClient, id: string, userId: string, sourc
       FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, start_date timestamp, end_date timestamp, duration integer, percent_done integer)
       WHERE t.project_id = $1 AND t.id = x.id AND NOT t.is_deleted`, [id, JSON.stringify(updates)])
     if (result.rowCount !== updates.length) throw new StatusVersionError('任务已变更，请重新核对', 409)
+    await persistCalibration(client, id, source.plan.tasks, proposal.tasks, source.plan.dependencies)
   }
   if (stageChanged) {
     await client.query(`INSERT INTO project_workspace(project_id, revision, task_meta) VALUES ($1, 1, $2::jsonb)

@@ -52,7 +52,7 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
   const rows = useMemo(() => snapshot.records.filter(r => {
     const task = byId.get(r.taskId)
     if (!task || !matchTask(task, r.assignees, query)) return false
-    if (filter === 'changes') return r.moved || r.beforePercent !== r.percent || !!r.previousStage
+    if (filter === 'changes') return r.moved || r.beforePercent !== r.percent || !!r.previousStage || !!r.driver?.waiting
     if (filter === 'due') return !!r.check || !!r.driver?.deferred
     if (filter === 'deferred') return !!r.driver?.deferred
     if (filter === 'unfinished') return r.check?.completed === false || !!r.driver?.deferred
@@ -66,8 +66,8 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
       <span>{mode === 'manual' ? '普通模式' : '状态日期模式'}</span>
       <span>完成 <b>{completed} / {total}</b></span>
       <span>到期未完成 <b>{unfinished}</b></span>
-      {!!summary.deferred && <span>其中随前置顺延 <b>{summary.deferred}</b></span>}
-      <span>关联顺延 <b>{shifted}</b></span>
+      {!!summary.deferred && <span>{shifted ? '其中随前置顺延' : '其中等待前置'} <b>{summary.deferred}</b></span>}
+      {shifted > 0 && <span>关联顺延 <b>{shifted}</b></span>}
       <span>基线 <strong>{summary.baselineName || '未设置'}</strong></span>
     </div>
     <div className="sv-tools">
@@ -75,8 +75,8 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
         <option value="all">全部任务（含摘要）</option>
         <option value="due">本次到期</option>
         <option value="unfinished">到期未完成</option>
-        {!!summary.deferred && <option value="deferred">到期后随前置顺延</option>}
-        <option value="changes">排期或进度有变动</option>
+        {!!summary.deferred && <option value="deferred">{shifted ? '到期后随前置顺延' : '到期仍等待前置'}</option>}
+        <option value="changes">排期或进度变动、等待前置</option>
       </select>
       <input type="search" placeholder="搜索任务或分配人员" aria-label="搜索版本任务" value={query}
         onChange={e => { setQuery(e.target.value); setPage(0) }} />
@@ -101,6 +101,7 @@ export function StatusVersionTable({ summary, snapshot, preview = false }: {
             <td data-title="剩余工期" data-collapse={!r.check?.remaining || undefined}>{r.check?.remaining ? r.check.remaining + (hourly ? ' 小时' : ' 天') : '—'}</td>
             <td data-title="核对前完成">{date(r.beforeEnd)}{changedStart && <small className="sv-sub">起 {date(r.beforeStart)}</small>}</td>
             <td data-title="更新后完成" className={r.moved ? 'sv-updated' : ''}>{date(task.end_date)}
+              {r.driver?.waiting && !r.moved && <small className="sv-sub">保留原排期</small>}
               {changedStart && <small className="sv-sub">起 {date(task.start_date)}</small>}</td>
             {snapshot.planBaseline && <td data-title="基线完成">{date(original.get(task.id))}</td>}
           </tr>

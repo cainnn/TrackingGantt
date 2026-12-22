@@ -2,7 +2,6 @@ import type { Dependency, ProgressMode, Task } from '../types'
 import { MIN_PER_DAY, MIN_PER_HOUR, toDateTimeStr } from './clientTime'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
 import type { StatusCheck, StatusSource } from './statusVersion'
-import { moveToWork, startForFinish } from './effort'
 import { spanForWork, workdayMinutes } from './workCalendar'
 import type { WorkCalendar } from './projectSettings'
 import { progressDate, progressWindow } from './projectProgress'
@@ -38,7 +37,7 @@ export function forecastFinish(date: string, remaining: number, hourly: boolean,
 }
 
 export interface StatusDriver {
-  /** Immediate predecessors that set the new minimum date, frozen with the review. */
+  /** Immediate predecessors preventing progress at the cutoff, frozen with the review. */
   predecessors: string[]
   waiting: boolean
   deferred: boolean
@@ -133,7 +132,6 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
   checks: Map<string, StatusCheck>, editing = false) {
   const { hourly } = source
   const settings = source.plan.projectSettings
-  const options = { isMinute: hourly, settings, workspace: source.workspace }
   const auto = mode === 'auto'
   const unit = hourly ? MIN_PER_HOUR : MIN_PER_DAY
   const cutoff = reviewMinute(statusCutoff(date, hourly), hourly)!
@@ -141,6 +139,7 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
   const parents = new Set(tasks.flatMap(t => t.parent_id ? [t.parent_id] : []))
   const drivers = new Map<string, StatusDriver>()
   const tentative = new Set<string>()
+  const incomplete = new Set<string>()
   const original = new Map(source.plan.tasks.map(t => [t.id, t]))
   const byId = new Map(tasks.map(t => [t.id, t]))
   const active = new Set(activeScheduleTasks(tasks).map(t => t.id))
@@ -164,7 +163,10 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
     children.get(t.parent_id)!.push(t)
     link(t.id, t.parent_id)
   }
-  for (const d of settings?.autoSchedule === false ? [] : source.plan.dependencies) {
+  for (const d of source.plan.dependencies) {
+    // Turning off automatic scheduling leaves FS progress gates active, as
+    // in the live board and chart, without moving any planned dates.
+    if (settings?.autoSchedule === false && (!auto || (d.type ?? 2) !== 2)) continue
     if (d.active === false || !active.has(d.to_task_id) || !active.has(d.from_task_id) || parents.has(d.to_task_id)) continue
     const to = byId.get(d.to_task_id)!
     if (isParent(d.from_task_id, to, byId)) continue
@@ -189,8 +191,8 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
     const check = checks.get(task.id)
     const start = scheduleMinute(task.start_date), end = scheduleMinute(task.end_date)
     const completed = check?.completed ?? (auto ? end != null && end <= cutoff : task.percent_done === 100)
-    const begin: Bound = { at: -Infinity, names: [], tentative: false }
-    const finish: Bound = { at: -Infinity, names: [], tentative: false }
+    let begin = -Infinity, finish = -Infinity
+    const gate: Bound = { at: -Infinity, names: [], tentative: false }
     for (const d of incoming.get(task.id) ?? []) {
       const from = byId.get(d.from_task_id)!
       const before = original.get(d.from_task_id)!
@@ -213,43 +215,30 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
         }
         if (task.auto_schedule === false || completed) continue
       }
-      // In auto tracking a finish-to-start link is a lower bound, even if
-      // the original plan had an overlap or the board still says "done".
-      if (!(auto && fs) && (task.auto_schedule === false || (oldTime != null && time <= oldTime))) continue
-      include(type & 1 ? finish : begin, required, from.name, tentative.has(from.id))
+      // Waiting is independent of the planned dates. Propagate an unreleased
+      // FS chain through a task whose original end is already in the past.
+      if (auto && fs && (required > cutoff || ((d.lag ?? 0) >= 0 && incomplete.has(from.id)))) {
+        include(gate, required, from.name, tentative.has(from.id))
+      }
+      // Bounds apply only to an explicit estimate on this task. A predecessor
+      // change alone never authorizes moving or resizing a successor.
+      if (settings?.autoSchedule === false || !check || check.completed || (!(auto && fs) &&
+          (task.auto_schedule === false || (oldTime != null && time <= oldTime)))) continue
+      if (type & 1) finish = Math.max(finish, required)
+      else begin = Math.max(begin, required)
     }
 
+    if (gate.names.length) {
+      const deferred = end != null && end <= cutoff
+      const predecessors = [...new Set(gate.names)]
+      if (deferred && start == null) throw new StatusInputError('「' + task.name + '」需等待前置「' + predecessors.join('、') + '」，请先补齐任务起止日期。')
+      drivers.set(task.id, { predecessors, waiting: true, deferred })
+      if (gate.tentative) tentative.add(task.id)
+      if (deferred && check?.completed && !editing) {
+        throw new StatusInputError('「' + task.name + '」需等待前置「' + predecessors.join('、') + '」完成并满足间隔，不能确认完成。')
+      }
+    }
     let startAfter = start, finishAfter = end
-    if (start != null && end != null) {
-      const pushStart = begin.at - start, pushFinish = finish.at - end
-      const delta = Math.max(0, pushStart, pushFinish)
-      startAfter = start + delta
-      finishAfter = end + delta
-      if (delta && settings) {
-        const nextStart = pushFinish > pushStart ? startForFinish(task, stamp(finish.at), options) : stamp(startAfter)
-        const span = nextStart && moveToWork(task, stamp(Math.max(scheduleMinute(nextStart)!, begin.at)), options)
-        if (!span) throw new StatusInputError('「' + task.name + '」无法按工作日历顺延，请核对工作时段、资源工作日和每日容量。')
-        startAfter = scheduleMinute(span.start_date)!
-        finishAfter = scheduleMinute(span.end_date)!
-      }
-      const deferred = auto && end <= cutoff && finishAfter > cutoff
-      const waiting = begin.at > cutoff
-      // A second review on the same date still needs to show what is
-      // blocking a task, even when its dates are already correctly aligned.
-      if (auto && (delta > 0 || waiting || (finish.at > cutoff && completed))) {
-        const bounds = !delta ? [waiting ? begin : finish]
-          : [begin, finish].filter(b => b.at - (b === begin ? start : end) === delta)
-        const predecessors = [...new Set(bounds.flatMap(b => b.names))]
-        drivers.set(task.id, { predecessors, waiting, deferred })
-        if (bounds.some(b => b.tentative)) tentative.add(task.id)
-        if (deferred && check?.completed && !editing) {
-          throw new StatusInputError('「' + task.name + '」受前置「' + predecessors.join('、') + '」影响，已顺延到状态日期之后，不能确认完成。')
-        }
-      }
-    } else if (begin.at > cutoff && (completed || (end != null && end <= cutoff))) {
-      throw new StatusInputError('「' + task.name + '」需等待前置「' + begin.names.join('、') + '」，请先补齐任务起止日期。')
-    }
-
     if (check && !auto) task.percent_done = check.completed ? 100 : check.percent!
     if (check && !check.completed && !(editing && drivers.get(task.id)?.deferred)) {
       let remaining = check.remaining!
@@ -260,15 +249,21 @@ export function scheduleStatusTasks(source: StatusSource, date: string, mode: Pr
       const estimate = scheduleMinute(forecastFinish(date, remaining, hourly, settings?.calendar))!
       // A delayed start carries only the estimated work into the new window.
       if (task.is_milestone) {
-        startAfter = finishAfter = Math.max(estimate, begin.at, finish.at)
+        startAfter = finishAfter = Math.max(estimate, begin, finish)
       } else {
-        startAfter = Math.max(start ?? scheduleMinute(date)!, begin.at)
+        startAfter = Math.max(start ?? scheduleMinute(date)!, begin)
         const forecast = settings ? spanForWork(stamp(startAfter), remaining * (hourly ? 60 : workdayMinutes(settings.calendar)), settings.calendar, hourly) : null
-        finishAfter = Math.max(estimate, forecast ? scheduleMinute(forecast.end_date)! : startAfter + remaining * unit, finish.at)
+        finishAfter = Math.max(estimate, forecast ? scheduleMinute(forecast.end_date)! : startAfter + remaining * unit, finish)
       }
     }
     if (startAfter != null && finishAfter != null && (startAfter !== start || finishAfter !== end)) {
       Object.assign(task, { start_date: stamp(startAfter), end_date: stamp(finishAfter), duration: finishAfter - startAfter })
+    }
+    if (active.has(task.id) && (drivers.has(task.id) || (group
+        ? group.some(child => incomplete.has(child.id))
+        : finishAfter == null || finishAfter > cutoff))) {
+      incomplete.add(task.id)
+      if (group?.some(child => tentative.has(child.id))) tentative.add(task.id)
     }
     for (const id of edges.get(task.id) ?? []) {
       degree.set(id, degree.get(id)! - 1)
