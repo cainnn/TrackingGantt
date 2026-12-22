@@ -220,7 +220,7 @@ async function verifyUI({url,api,limited,advanced,commenter,day,project,second,o
     await member.waitForSelector('.task-participation .join-task.project-guide-highlight')
     await member.click('.project-guide .guide-primary')
     const instructions=await member.$eval('.project-guide p',e=>e.innerText)
-    assert.match(instructions,/校正计划工期.*预览调整.*确认并保存工期.*状态日期保持不变/)
+    assert.match(instructions,/校正计划工期.*预览调整.*确认并保存工期.*状态日期和后续任务排期保持不变/)
     assert.doesNotMatch(instructions,/保存进度/)
     await shot(member,'duration-guide')
     await member.keyboard.press('Escape')
