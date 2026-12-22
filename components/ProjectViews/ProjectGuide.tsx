@@ -72,7 +72,7 @@ function participantSteps({view,participant,manual}:GuideProps, logs:boolean):St
   ]
   const steps:Step[] = [
     ['找到分配给我的任务', '左侧「我的任务」汇总各项目的分配。在当前项目点「分配给我」选择任务。' +
-      (participant==='limited'?'你只会看到分配给本账号的任务。':'在筛选器中勾选「只看分配给我的任务」，也可以查看或评论其他任务。'),
+      (participant==='limited'?'你可以查看全部任务。其他人的任务为只读，可在筛选器中勾选「只看分配给我的任务」。':'在筛选器中勾选「只看分配给我的任务」，也可以查看或评论其他任务。'),
       '.task-participation > div:first-child'],
     ['打开任务协作', (view==='gantt'?'双击任务名或任务条，或选中任务名后按 Shift + Enter。':'')+
       '在「任务协作」中切换任务，点「在甘特图中定位」查看排期。', actions],
@@ -130,7 +130,7 @@ export default function ProjectGuide({view, participant, manual}:GuideProps) {
         {view === 'gantt' && <button onClick={() => open('general', 'video')}><span className="guide-preview guide-play" aria-hidden="true">▶</span><span>视频 <small>2:13</small></span></button>}
         <button onClick={() => open('general', 'tour')}><span className="guide-preview guide-tour" aria-hidden="true">{personal ? participant==='commenter'?'任务评论':'我的任务' : '如何使用'}</span><span>分步教程 <small>{general.length} 步</small></span></button>
       </div>}
-      {mode === 'menu' && view === 'gantt' && participant !== 'limited' && <div className="critical-guide">
+      {mode === 'menu' && view === 'gantt' && <div className="critical-guide">
         <strong>关键路径</strong>
         <button onClick={() => open('critical', 'video')} aria-label="观看关键路径视频">视频 1:09</button>
         <button onClick={() => open('critical', 'tour')} aria-label="关键路径分步教程">教程 {criticalSteps.length} 步</button>

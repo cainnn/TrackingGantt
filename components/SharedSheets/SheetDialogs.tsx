@@ -40,7 +40,7 @@ function Scope({value,onChange}:{value:Audience;onChange:(v:Audience)=>void}){
     <select value={value} onChange={e=>onChange(e.target.value as Audience)}>
       <option value="project">项目内共享</option><option value="selected">仅指定成员</option>
     </select>
-    <small>{value==='project'?'项目编辑者可编辑，其他有完整项目访问权的成员及项目查看账号可查看。受限成员需单独授权。':
+    <small>{value==='project'?'项目编辑者可编辑。受限成员需单独授权，其他项目成员及项目查看账号可查看。':
       '工作簿创建者和项目管理员可以管理整本工作簿。其他人员只有获得单独授权后才能访问。'}</small>
   </label>
 }

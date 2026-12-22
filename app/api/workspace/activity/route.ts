@@ -3,7 +3,7 @@ import { requireBenefit } from '@/lib/server/benefits'
 import type { NextRequest } from 'next/server'
 import { teamApi, body, InputError, id, label, projectScope } from '@/lib/server/teamApi'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
-import { checkParticipation, visibleTaskSql } from '@/lib/server/scopedProject'
+import { checkParticipation, visibleActivitySql } from '@/lib/server/scopedProject'
 import { isCalendarDate } from '@/lib/taskDateFilter'
 
 const maxFile = 5 * 1024 * 1024
@@ -14,7 +14,7 @@ export function GET(req: NextRequest) {
     if (download) {
       const access=projectAccessSql(user,3,'scoped')
       const result=await db.query(`SELECT e.file_name,e.content FROM workspace_entries e JOIN projects p ON p.id=e.project_id
-        WHERE e.id=$1 AND e.kind='file' AND (${access.sql}) AND ${visibleTaskSql(user,2,'e.task_id')}`,[id(download),user.userId,...access.values])
+        WHERE e.id=$1 AND e.kind='file' AND (${access.sql}) AND ${visibleActivitySql(user,2,'e.task_id')}`,[id(download),user.userId,...access.values])
       if (!result.rowCount) throw new InputError('附件不存在',404)
       const file=result.rows[0]
       return new Response(new Uint8Array(file.content),{headers:{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff',
@@ -34,7 +34,7 @@ export function GET(req: NextRequest) {
       AND ($4::date IS NULL OR e.entry_date>=$4) AND ($5::date IS NULL OR e.entry_date<=$5)
       AND ($6='' OR strpos(lower(concat_ws(' ',e.file_name,e.note,t.name,p.name,u.username)),lower($6))>0)
       AND ($7='' OR right(lower(e.file_name),length($7)+1)='.'||$7)
-      AND ($8::uuid IS NULL OR e.task_id=$8) AND ${visibleTaskSql(user,2,'e.task_id')}`
+      AND ($8::uuid IS NULL OR e.task_id=$8) AND ${visibleActivitySql(user,2,'e.task_id')}`
     const values=[kind,user.userId,project?id(project):null,from,to,search,ext,task?id(task):null,...access.values]
     const group=params.get('group')
     if(group && kind==='time'){

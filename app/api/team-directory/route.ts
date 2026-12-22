@@ -28,7 +28,7 @@ export function GET(req:NextRequest) {
       return {mailReady,members:candidates.rows.map(({id,username,displayName,viewer,owner,pending})=>({id,username,...(displayName&&{displayName}),...(pending&&{pending:true}),...(viewer&&{viewer:true}),...(owner&&{workspaceOwner:true})}))}
     }
     if(!project&&!manager) throw new InputError('工作区目录仅向工作区管理员开放',403)
-    const members=project ? (await projectMembers(db,project,manage)).filter(m=>scope?.project_right!=='limited'||m.id===user.userId)
+    const members=project ? (await projectMembers(db,project,manage))
       .map(({activationCreator,...m})=>({...m,...(m.pending&&manage&&{canActivate:manager||activationCreator===user.userId})})) :
       (await db.query(`SELECT u.id,u.username,u.display_name AS "displayName",u.email,m.role,u.pending_activation AS pending,(u.must_change_password OR u.assigned_initial_password) AS "firstLogin",
       u.role='administrator' AS super,NULL AS access,m.workload_calendar AS calendar,m.workload_revision AS "calendarRevision"

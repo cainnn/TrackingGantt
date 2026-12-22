@@ -7,7 +7,7 @@ export type BoardGroup = 'stage' | 'priority' | 'assignee'
 type OutlineNode = Pick<Task, 'id' | 'name' | 'parent_id' | 'is_deleted'>
 type Position = Pick<Task, 'name' | 'start_date' | 'end_date'>
 
-// Use only the visible tree. A limited member may have no parent records at all.
+// A filtered view can omit parent records.
 export function boardPaths(tasks: readonly OutlineNode[]) {
   const nodes = new Map(tasks.filter(task => !task.is_deleted).map(task => [task.id, task]))
   const paths = new Map<string, string>()

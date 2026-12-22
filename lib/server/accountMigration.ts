@@ -176,7 +176,7 @@ function describe(context:Inventory,request:TransferRequest,rows:Item[],effects:
       break
     case 'tasks':
       summary='将'+project+'的 '+total+' 项未完成任务转给 '+target!.username
-      notes.push(rows[0].project.targetGrant?'接收人保留原项目权限。':'接收人将作为受限成员加入，只能看到分配给本人的任务。')
+      notes.push(rows[0].project.targetGrant?'接收人保留原项目权限。':'接收人将作为受限成员加入，可查看全部任务，仅能在本人任务上协作。')
       break
     case 'merge':
       summary='将 '+source.username+' 的 '+rows.length+' 个项目和 '+total+' 项未完成任务合并到 '+target!.username

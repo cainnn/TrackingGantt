@@ -6,7 +6,8 @@ import type {Task,ProgressMode} from '@/types'
 import {DURATION_STEPS,projectSettings,type ProjectSettings} from '@/lib/projectSettings'
 import {durationValue} from '@/lib/workCalendar'
 import AssignedDurationDialog from '../AssignedDurationDialog'
-import {acceptsStage,BOARD_STAGES,boardStage,leafTasks,workspaceProgress,type BoardStage,type WorkspaceData} from '@/lib/projectWorkspace'
+import {acceptsStage,assignedNames,BOARD_STAGES,boardStage,leafTasks,workspaceProgress,type BoardStage,type WorkspaceData} from '@/lib/projectWorkspace'
+import TaskDependencySummary from '../GanttChart/TaskDependencySummary'
 import {PROJECT_RIGHTS,explicitlyAssigned,mayParticipate,type ProjectRight} from '@/lib/projectRights'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 import {downloadWorkspaceFile,postTeam,teamRequest} from '@/lib/client/teamRequest'
@@ -37,11 +38,12 @@ export default function TaskParticipation(props:Props) {
   const numbering=useMemo(()=>buildTaskOutline(tasks).numbers,[tasks])
   const options=useMemo(()=>leafTasks(tasks).map(task=>({
     task,assigned:explicitlyAssigned(workspace.taskMeta[task.id],userId),
-  })).filter(item=>right!=='limited'||item.assigned),[right,tasks,userId,workspace])
+  })),[tasks,userId,workspace])
   const mine=options.filter(t=>t.assigned)
   const visible=mineOnly?mine:options
   const active=open?visible.find(t=>t.task.id===choice):options.find(t=>t.task.id===selected)??mine[0]??options[0]
   const canReport=!!active&&mayParticipate({project_right:right},'progress',active.assigned)
+  const canDiscuss=!!active&&mayParticipate({project_right:right},'message',active.assigned)
   const visibleTab=canReport&&(canLog||tab!=='time')?tab:'message'
   const canAdjust=canReport&&props.progressMode==='auto'&&active?.task.start_date&&active.task.end_date&&
     !active.task.is_milestone&&!active.task.inactive
@@ -68,14 +70,14 @@ export default function TaskParticipation(props:Props) {
       {right==='commenter'?<span>可查看任务并评论</span>:mine.length?
         <button type="button" className="assigned-switch" disabled={busy} onClick={()=>show(true)} aria-haspopup="dialog">分配给我 {mine.length} 项</button>:
         <span>暂未分配任务</span>}
-      {notice?<span role="status">{notice}</span>:<small>{right==='limited'?'仅显示分配给你的任务':right==='advanced'?'可汇报自己的任务，评论全部任务':''}</small>}
+      {notice?<span role="status">{notice}</span>:<small>{right==='limited'?'可查看全部任务，仅在本人任务上协作':right==='advanced'?'可汇报自己的任务，评论全部任务':''}</small>}
     </div>
     <button type="button" className="join-task" onClick={()=>show()} disabled={!active||busy} aria-haspopup="dialog">
       {right==='commenter'?'任务评论':'任务协作'}
     </button>
     {open&&<dialog ref={dialog} className="task-participant-dialog" aria-labelledby="collaboration-heading" role="dialog"
       onCancel={e=>{e.preventDefault();if(!busy)setOpen(false)}}>
-      <header><h2 id="collaboration-heading">{right==='commenter'?'任务评论':'任务协作'}</h2>
+      <header><h2 id="collaboration-heading">{right==='commenter'?'任务评论':active&&!canDiscuss?'任务详情 · 只读':'任务协作'}</h2>
         <button type="button" aria-label="关闭任务协作" disabled={busy} onClick={()=>setOpen(false)}>×</button>
       </header>
       {!active?<p>当前没有可参与的任务。</p>:<>
@@ -85,7 +87,7 @@ export default function TaskParticipation(props:Props) {
             onClick={()=>{setOpen(false);props.onLocate(active.task.id)}}>在甘特图中定位</button>
         </div>
         <label className="choose-task"><span className="sr-only">任务</span>
-          <select value={active.task.id} disabled={busy} onChange={e=>{setChoice(e.target.value);setTab('message')}}>
+          <select value={active.task.id} disabled={busy} onChange={e=>{setChoice(e.target.value);setTab('message');setAdjusting(false)}}>
             {visible.map(({task,assigned})=><option key={task.id} value={task.id}>
               {numbering.get(task.id)?numbering.get(task.id)+' · ':''}{task.name}{assigned?'（分配给我）':''}
             </option>)}
@@ -95,12 +97,19 @@ export default function TaskParticipation(props:Props) {
           <span>开始 {active.task.start_date?.slice(0,props.hourly?16:10).replace('T',' ')||'待排期'}</span>
           <span>结束 {active.task.end_date?.slice(0,props.hourly?16:10).replace('T',' ')||'待排期'}</span>
         </div>
+        {!canReport&&<div className="assignment-summary">
+          <strong>完成 {workspaceProgress(active.task,workspace.taskMeta,props.statusDate,props.progressMode,props.settings)}%</strong>
+          <span>负责人　{assignedNames(active.task,workspace.taskMeta[active.task.id]).join('、')||'未分配'}</span>
+          {active.task.note&&<p className="whitespace-pre-wrap">{active.task.note}</p>}
+        </div>}
+        <TaskDependencySummary key={active.task.id} id={active.task.id} onClose={()=>setOpen(false)}/>
         {canAdjust&&<section className="assignment-duration" aria-label="计划与实施工期">
           <div>计划与实施工期<strong>{durationValue(active.task,config)||'—'} {DURATION_STEPS[config.durationStep]}</strong></div>
           <button type="button" disabled={busy} className="duration-open" onClick={()=>setAdjusting(true)}>校正计划工期</button>
         </section>}
         {canReport&&<ProgressEditor key={'progress:'+active.task.id} {...props} task={active.task}/>}
         {!canReport&&right==='advanced'&&<p className="directory-note">该任务由其他成员负责，你可以在这里评论。</p>}
+        {!canDiscuss?<p className="directory-note">此任务未分配给你。你可以查看排期和进度，在本人任务上参与协作。</p>:<>
         <div className="collaboration-tabs" aria-label="任务记录">
           {(Object.keys(labels) as Activity[]).filter(k=>k==='message'||(canReport&&(canLog||k!=='time'))).map(k=>
             <button key={k} type="button" aria-pressed={visibleTab===k} onClick={()=>setTab(k)}>{labels[k]}</button>)}
@@ -108,6 +117,7 @@ export default function TaskParticipation(props:Props) {
         {visibleTab==='message'?<Conversation inline key={'comments:'+active.task.id} thread={{project_id:project,project_name:props.projectName,
           task_id:active.task.id,name:active.task.name,parent_name:null}} userId={userId} readOnly={false} onChange={notifyRead}/>:
           <TaskEntries key={visibleTab+active.task.id} project={project} task={active.task.id} kind={visibleTab}/>}
+        </>}
       </>}
     </dialog>}
     {open&&canAdjust&&active&&adjusting&&<AssignedDurationDialog key={active.task.id} projectName={props.projectName}

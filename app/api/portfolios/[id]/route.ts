@@ -23,7 +23,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const grants = projectAccessModeSql(auth.value,access.values.length+2)
     const projects = (await client.query(`SELECT p.*, w.task_meta, w.resources, ${grants.sql} FROM portfolio_projects pp JOIN projects p ON p.id=pp.project_id LEFT JOIN project_workspace w ON w.project_id=p.id WHERE pp.portfolio_id=$1 AND (${access.sql}) ORDER BY p.name`, [id, ...access.values,...grants.values])).rows
     const tasks = (await client.query('SELECT * FROM tasks WHERE project_id=ANY($1::uuid[]) AND is_deleted=false ORDER BY project_id,order_index', [projects.map(p => p.id)])).rows
-    for(const p of projects)p.task_meta=visibleMeta(p.task_meta??{},p,auth.value.userId)
+    for(const p of projects)p.task_meta=visibleMeta(p.task_meta??{},p)
     await annotateAssignmentStatus(client,projects,new Set<string>(tasks.map(t=>t.id)))
     const allocations = await attachLoadData(client,auth.value,projects)
     await client.query('COMMIT')

@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { body, id, InputError, projectScope, teamApi } from '@/lib/server/teamApi'
-import { assignedTaskIds, visibleTaskSql } from '@/lib/server/scopedProject'
+import { assignedTaskIds, visibleActivitySql } from '@/lib/server/scopedProject'
 import { canViewAllProjects, projectAccessSql } from '@/lib/projectAccessPolicy'
 
 export function GET(req:NextRequest) {
@@ -13,12 +13,12 @@ export function GET(req:NextRequest) {
       const access=projectAccessSql(user,2,'scoped')
       const found=await db.query(`SELECT EXISTS(SELECT 1 FROM workspace_entries e JOIN projects p ON p.id=e.project_id
         LEFT JOIN tasks t ON t.id=e.task_id WHERE e.kind='message' AND e.user_id IS DISTINCT FROM $1
-        AND (e.task_id IS NULL OR NOT t.is_deleted) AND (${access.sql}) AND ${visibleTaskSql(user,1,'e.task_id')}
+        AND (e.task_id IS NULL OR NOT t.is_deleted) AND (${access.sql}) AND ${visibleActivitySql(user,1,'e.task_id')}
         AND NOT EXISTS(SELECT 1 FROM workspace_comment_reads r WHERE r.entry_id=e.id AND r.user_id=$1)) AS unread`,[user.userId,...access.values])
       const notices=await db.query(`SELECT count(*)::int AS total FROM task_assignment_notices n JOIN projects p ON p.id=n.project_id
         JOIN tasks t ON t.id=n.task_id AND t.project_id=p.id AND NOT t.is_deleted
         WHERE n.user_id=$1 AND n.read_at IS NULL AND (${access.sql})
-          AND ${visibleTaskSql(user,1,'n.task_id')}`,[user.userId,...access.values])
+          AND ${visibleActivitySql(user,1,'n.task_id')}`,[user.userId,...access.values])
       return {...found.rows[0],assignments:notices.rows[0].total}
     }
     if (params.has('thread')) {
@@ -49,7 +49,7 @@ export function GET(req:NextRequest) {
         bool_or(strpos(lower(e.note),lower($4::text))>0) AS matched
       FROM workspace_entries e JOIN scope p ON p.id=e.project_id
       LEFT JOIN workspace_comment_reads r ON r.entry_id=e.id AND r.user_id=$2
-      WHERE e.kind='message' AND ${visibleTaskSql(user,2,'e.task_id')} GROUP BY e.project_id,e.task_id
+      WHERE e.kind='message' AND ${visibleActivitySql(user,2,'e.task_id')} GROUP BY e.project_id,e.task_id
     ), threads AS (
       SELECT p.id AS project_id,p.name AS project_name,t.id AS task_id,t.name,CASE WHEN NOT p.limited THEN parent.name END AS parent_name,t.created_at,
         CASE WHEN (w.task_meta->t.id::text) ? 'people' THEN (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$2::text))
@@ -78,7 +78,7 @@ export function POST(req:NextRequest) {
       const access=projectAccessSql(user,3,'scoped')
       await db.query(`UPDATE task_assignment_notices n SET read_at=now() FROM projects p
         WHERE p.id=n.project_id AND n.user_id=$1 AND n.task_id=ANY($2::uuid[]) AND n.read_at IS NULL AND (${access.sql})
-          AND ${visibleTaskSql(user,1,'n.task_id')}`,
+          AND ${visibleActivitySql(user,1,'n.task_id')}`,
         [user.userId,tasks,...access.values])
       return true
     }
@@ -88,7 +88,7 @@ export function POST(req:NextRequest) {
     const access=projectAccessSql(user,5,'scoped')
     await db.query(`INSERT INTO workspace_comment_reads(entry_id,user_id)
       SELECT e.id,$1 FROM workspace_entries e JOIN projects p ON p.id=e.project_id
-      WHERE e.kind='message' AND (${access.sql}) AND ${visibleTaskSql(user,1,'e.task_id')} AND (cardinality($2::uuid[])=0 OR p.id=ANY($2))
+      WHERE e.kind='message' AND (${access.sql}) AND ${visibleActivitySql(user,1,'e.task_id')} AND (cardinality($2::uuid[])=0 OR p.id=ANY($2))
         AND ($3 OR e.id=ANY($4::uuid[])) ON CONFLICT DO NOTHING`,[user.userId,projectIds,data.action==='readAll',entries,...access.values])
     return true
   },true)

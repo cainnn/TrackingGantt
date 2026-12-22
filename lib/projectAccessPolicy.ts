@@ -18,7 +18,8 @@ export function managesWorkspace(user: WorkspaceIdentity) {
 
 // All callers alias projects as p. A creator receives an explicit membership
 // on creation. A revoked membership cannot be replaced by a name or assignment.
-// Use scoped only when every task-bearing result also filters limited members.
+// All project members read the same plan. Scoped operations check participation
+// separately, using the current assignment and the requested action.
 // Manage matches managesProjectPeople, including the legacy edit grant.
 export function projectAccessSql(
   auth: JwtPayload, parameter = 1, visibility: 'full' | 'scoped' | 'manage' = 'full',
@@ -41,6 +42,6 @@ export function projectAccessSql(
   const member = `$${parameter+1}::uuid`
   const grant = visibility === 'manage'
     ? ` AND pm.access_mode='edit' AND (pm.project_right='admin' OR (pm.project_right IS NULL${managesWorkspace(auth) ? '' : ' AND p.user_id='+member}))`
-    : visibility === 'full' ? " AND pm.project_right IS DISTINCT FROM 'limited'" : ''
+    : ''
   return {sql:`${scope} AND EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=${member}${grant})`, values:[auth.teamId,auth.userId]}
 }

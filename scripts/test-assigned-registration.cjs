@@ -228,6 +228,7 @@ async function run(){
   assert.equal(session.user.teamId,team)
   const starterTasks=await api(session,'/workspace/overview?view=mine')
   assert.deepEqual(starterTasks.tasks.map(t=>t.id).sort(),jobs.slice(0,2).sort())
+  assert.deepEqual((await api(session,'/tasks/'+a)).tasks,(await api(owner,'/tasks/'+a)).tasks)
   await api(session,'/projects/'+hidden,null,404)
   const changeEndpoint='/auth/password'
   const values={currentPassword,newPassword:randomUUID()}
@@ -267,7 +268,7 @@ async function run(){
   assert.deepEqual(mine.tasks.map(t=>t.id).sort(),jobs.slice(0,2).sort())
   assert.ok(!JSON.stringify(mine).includes(jobs[2]))
   await api(actor,'/projects/'+hidden,null,404)
-  await preview(actor,a,404)
+  await preview(actor,a,403)
   const knownActor=await login('zhangsi',password)
   await preview(knownActor,a,403)
   const fromB=await preview(owner,b)

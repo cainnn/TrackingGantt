@@ -73,7 +73,7 @@ export default function AssignedRegistration({project,onClose,onChanged}:Props){
         <span>关联任务 <b>{receipt?.linked??taskCount}</b></span>
       </div>
       <p>{receipt?'新成员可用初始密码直接登录，在「账户设置」自行修改。已有账号沿用原密码和原项目权限。':
-        '按已保存的末级任务去重。新加入项目的成员只能查看自己的任务，已有成员的密码和权限不变。'}</p>
+        '按已保存的末级任务去重。新成员可查看全部任务，仅能在本人任务上协作，已有成员的密码和权限不变。'}</p>
       {!receipt&&rows.some(r=>r.action==='confirm')&&<p className="ar-warn">仅拼音相同的账号未预选，确认是同一人后再勾选。</p>}
     </section>}
     <div className="ar-list" ref={list}>

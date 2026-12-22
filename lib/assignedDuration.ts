@@ -34,7 +34,7 @@ export function reviewAssignedDuration(plan: SaveBaseline, taskId: string, hourl
   const work = typeof input === 'string' && /^\d{1,10}(?:\.\d{1,6})?$/.test(input)
     ? parseWorkDuration(input, settings, hourly) : null
   if (work == null) throw new DurationError('请填写大于零、可换算为完整' + (hourly ? '小时' : '工作日') + '的工期。')
-  // Keep a constrained finish fixed, including FF / SF links outside a limited member's view.
+  // Keep a constrained finish fixed, including active FF / SF links.
   const reverse = task.constraint_type === 'mustfinishon' && !!task.constraint_date ||
     settings.autoSchedule && task.auto_schedule !== false && dependencies.some(d =>
       d.to_task_id === taskId && d.active !== false && (d.type === 1 || d.type === 3))

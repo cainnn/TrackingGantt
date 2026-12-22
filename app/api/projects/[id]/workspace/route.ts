@@ -1,4 +1,3 @@
-import { annotateAssignmentStatus } from '@/lib/server/assignmentStatus'
 import { allowed, requireBenefit, omitBudget } from '@/lib/server/benefits'
 import { NextRequest, NextResponse } from 'next/server'
 import pool from '@/lib/db'
@@ -39,11 +38,10 @@ export async function GET(req: NextRequest, { params }: Params) {
     const project = (await getAccessibleProject(id, auth.value, 'scoped')).rows[0]
     if (!project) return NextResponse.json(failure('项目不存在或无权访问', 404), { status: 404 })
     const state = (await pool.query('SELECT * FROM project_workspace WHERE project_id=$1', [id])).rows[0]
-    const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).filter(m=>project.project_right!=='limited'||m.id===auth.value.userId).map(allocationMember)
-    const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project,auth.value.userId)
-    if (project.project_right==='limited') await annotateAssignmentStatus(pool,[{...project,task_meta:taskMeta}],new Set(Object.keys(taskMeta)))
+    const members = auth.value.shareProjectId ? [] : (await projectMembers(pool,id)).map(allocationMember)
+    const taskMeta = visibleMeta(await withResourceNames(pool,id,state?.task_meta ?? {}),project)
     if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
-    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: project.project_right==='limited'?[]:state?.resources ?? [], health: project.health_status ?? 'none', members }))
+    return NextResponse.json(success({ revision: state?.revision ?? 0, taskMeta, resources: state?.resources ?? [], health: project.health_status ?? 'none', members }))
   } catch (error) { console.error('Load project workspace failed:', error); return NextResponse.json(failure('加载工作区失败，请确认数据库迁移已执行', 500), { status: 500 }) }
 }
 export async function PATCH(req: NextRequest, { params }: Params) {
@@ -147,7 +145,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           const waiting = waitingForPredecessors(tasks.rows, links.rows, cutoff, hourly).get(body.taskId)
           if (waiting) {
             await client.query('ROLLBACK')
-            return NextResponse.json(failure(project.project_right==='limited'?'请等待前置任务完成并满足间隔后，再更新状态。':'请等待前置「' + waiting.join('、') + '」完成并满足间隔后，再更新后续任务状态。', 409), { status: 409 })
+            return NextResponse.json(failure('请等待前置「' + waiting.join('、') + '」完成并满足间隔后，再更新后续任务状态。', 409), { status: 409 })
           }
         }
       }
@@ -198,11 +196,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (body.action === 'health') await client.query('UPDATE projects SET health_status=$2 WHERE id=$1', [id, body.health])
     const updated = (await client.query(`UPDATE project_workspace SET revision=revision+1, task_meta=$2::jsonb, resources=$3::jsonb, updated_at=NOW() WHERE project_id=$1 RETURNING *`, [id, JSON.stringify(current.task_meta), JSON.stringify(resources ?? current.resources)])).rows[0]
     const health = (await client.query('SELECT health_status FROM projects WHERE id=$1', [id])).rows[0].health_status
-    const taskMeta=visibleMeta(await withResourceNames(client,id,updated.task_meta),project,auth.value.userId)
+    const taskMeta=visibleMeta(await withResourceNames(client,id,updated.task_meta),project)
     if(auth.value.shareProjectId || !allowed(auth.value,'budget'))omitBudget(taskMeta)
-    if (project.project_right==='limited') await annotateAssignmentStatus(client,[{...project,task_meta:taskMeta}],new Set(Object.keys(taskMeta)))
     await client.query('COMMIT')
-    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: project.project_right==='limited'?[]:updated.resources, health, progress, ...(enrollment&&{enrollment,members}) }),{headers:{'Cache-Control':'private, no-store'}})
+    return NextResponse.json(success({ revision: updated.revision, taskMeta, resources: updated.resources, health, progress, ...(enrollment&&{enrollment,members}) }),{headers:{'Cache-Control':'private, no-store'}})
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {})
     if (isViewerAssignmentError(error)) return NextResponse.json(failure(viewerAssignmentError,409),{status:409})

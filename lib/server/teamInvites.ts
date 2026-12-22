@@ -11,8 +11,7 @@ type PendingInvite = {
   access_mode:string; project_right:ProjectRight|null
 }
 
-// Keep the same workspace ceiling as a direct grant. Never turn a request for
-// limited access into read access to the entire project.
+// Apply the same workspace ceiling to invitations and direct project grants.
 async function recipientAllowed(db:Pick<PoolClient,'query'>,team:string,email:string,mode:string,right:ProjectRight|null) {
   if(mode==='view' && right===null) return true
   const member=await db.query(`SELECT 1 FROM team_members tm JOIN users u ON u.id=tm.user_id

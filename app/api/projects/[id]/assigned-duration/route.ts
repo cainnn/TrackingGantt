@@ -39,8 +39,7 @@ export async function POST(req: NextRequest, {params}: {params: Promise<{id:stri
       throw error
     }
     const {review,updates} = proposal
-    // Bind the review to the actor and current saved plan. Neither the full plan,
-    // dependency names, nor even ancestor IDs are returned to limited members.
+    // Bind this task's preview to the actor and current saved plan.
     const confirmation = createHash('sha256').update(JSON.stringify([
       projectId,user.userId,taskId,plan.revision,input.value,review,
     ])).digest('hex')

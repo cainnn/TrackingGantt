@@ -1,5 +1,4 @@
 import { isHourlyProject } from '../../../../../lib/projectPrecision'
-import { assignedRows, assignedTaskIds } from '@/lib/server/scopedProject'
 import { isUuid } from '@/lib/projectAccessPolicy'
 import { getAccessibleProject } from '@/lib/projectAccess'
 import { NextRequest, NextResponse } from 'next/server'
@@ -17,18 +16,9 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const { projectId, taskId } = await params
 
-  const proj = await getAccessibleProject(projectId, auth.value,'scoped')
+  const proj = await getAccessibleProject(projectId, auth.value)
   if (!proj.rows.length || !isUuid(taskId))
     return NextResponse.json(failure('Not found', 404), { status: 404 })
-
-  if (proj.rows[0].project_right==='limited') {
-    const allowed=await assignedTaskIds(pool,projectId,auth.value.userId)
-    if (!allowed.has(taskId)) return NextResponse.json(failure('Task not found',404),{status:404})
-    // Change history can name a hidden predecessor or former parent.
-    const rows=await pool.query('SELECT * FROM tasks WHERE id=$1 AND project_id=$2 AND NOT is_deleted',[taskId,projectId])
-    if(!rows.rowCount) return NextResponse.json(failure('Task not found',404),{status:404})
-    return NextResponse.json(success({task:assignedRows(rows.rows,allowed)[0],lifecycle:[]}),{headers:{'Cache-Control':'private, no-store'}})
-  }
 
   const [taskRes, lifecycleRes] = await Promise.all([
     pool.query('SELECT * FROM tasks WHERE id = $1 AND project_id = $2', [taskId, projectId]),

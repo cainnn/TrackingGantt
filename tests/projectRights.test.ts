@@ -34,11 +34,16 @@ test('matching display names or virtual resources is not a grant', () => {
   assert.equal(explicitlyAssigned(undefined,'member'),false)
 })
 
-test('whole project queries exclude restricted membership by default', () => {
+test('the entire plan is readable through membership regardless of task assignments or project role', () => {
   const user={userId:'a',username:'a',role:'admin' as const,teamId:'b'}
-  assert.match(projectAccessSql(user).sql,/project_right IS DISTINCT FROM 'limited'/)
   const scoped=projectAccessSql(user,3,'scoped')
+  assert.deepEqual(projectAccessSql(user,3),scoped)
+  assert.doesNotMatch(scoped.sql,/project_right|access_mode|task_meta/)
+  assert.match(scoped.sql,/p\.archived_at IS NULL AND p\.team_id = \$3::uuid/)
+  assert.match(scoped.sql,/project_memberships pm WHERE pm\.project_id=p\.id/)
   assert.match(scoped.sql,/pm.user_id=\$4::uuid/)
+  assert.deepEqual(projectAccessSql({...user,role:'view'},3),scoped)
+  assert.match(projectAccessSql(user,3,'manage').sql,/access_mode='edit'/)
   assert.deepEqual(scoped.values,['b','a'])
   assert.equal(projectAccessSql({...user,teamId:undefined}).sql,'FALSE')
 })

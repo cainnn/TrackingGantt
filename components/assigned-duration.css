@@ -43,4 +43,6 @@
 }
 
 .task-participation .assignment-dates { display:flex; gap:4px 16px; flex-wrap:wrap; font-size:13px; color:#52657a; font-variant-numeric:tabular-nums }
+.task-participation .assignment-summary { display:grid; gap:6px; padding:12px; border-radius:7px; background:#f5f8fc; color:#405772; overflow-wrap:anywhere }
+.task-participation .assignment-summary strong { font-size:16px; color:#153d70 }
 .view-readonly-detail .open-assignment { background:#1565bd; border-color:#1565bd; color:white; padding:6px 12px; border-radius:5px }

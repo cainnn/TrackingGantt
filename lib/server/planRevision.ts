@@ -13,7 +13,7 @@ export class PlanSaveConflict extends Error {
 export async function readPlanState(client: PoolClient, projectId: string): Promise<SaveBaseline & { revision: string }> {
   // One PostgreSQL client executes queries serially; keep the same transaction
   // snapshot without queueing simultaneous query calls on that connection.
-  const tasks = await client.query('SELECT * FROM tasks WHERE project_id = $1 AND is_deleted = false ORDER BY order_index', [projectId])
+  const tasks = await client.query('SELECT * FROM tasks WHERE project_id = $1 AND is_deleted = false ORDER BY order_index,id', [projectId])
   const dependencies = await client.query(`SELECT d.* FROM dependencies d JOIN tasks f ON f.id = d.from_task_id AND f.is_deleted = false
     JOIN tasks t ON t.id = d.to_task_id AND t.is_deleted = false WHERE d.project_id = $1
     ORDER BY d.created_at, d.id`, [projectId])

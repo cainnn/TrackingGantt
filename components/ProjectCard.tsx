@@ -89,7 +89,6 @@ export default function ProjectCard({ project, starred, readOnly, canManage, sel
 
   const user=useAppSelector(s=>s.auth.user)
   const limited=project.project_right==='limited'
-  const progressLabel=limited?'本人任务进度':'项目进度'
   const progress = project.progress ?? 0
   const hourly = isHourlyProject(project.time_granularity)
   const displayDate = (date?: string | null) => date?.slice(0, hourly ? 16 : 10).replace('T', ' ') || '—'
@@ -126,16 +125,16 @@ export default function ProjectCard({ project, starred, readOnly, canManage, sel
       </div>
       {user && <div className="project-card-access" data-limited={limited}>
         <span>{projectRoleLabel(user,project)}</span>
-        {limited && <small>{project.assigned_task_count?'仅显示分配给我的 '+project.assigned_task_count+' 项任务':'暂无分配给我的任务'}</small>}
+        {limited && <small>全部任务可见 · 分配给我 {project.assigned_task_count ?? 0} 项</small>}
       </div>}
       <dl className="project-period">
         <div><dt>开始{hourly && <span>小时级</span>}</dt>
-          <dd data-project-start={project.id} title={limited?'本人任务的最早开始时间':'自动取未删除任务的最早开始时间'}>{displayDate(project.start_date)}</dd>
+          <dd data-project-start={project.id} title="自动取未删除任务的最早开始时间">{displayDate(project.start_date)}</dd>
         </div>
         <div><dt>预计完成</dt><dd>{displayDate(project.estimated_end_date)}</dd></div>
       </dl>
-      <div className="card-progress-label">{progressLabel}<strong>{limited&&!project.assigned_task_count?'—':progress+'%'}</strong></div>
-      <div className="workspace-progress-track" role="progressbar" aria-label={progressLabel} aria-valuenow={progress} aria-valuetext={limited&&!project.assigned_task_count?'暂无任务':undefined} aria-valuemin={0} aria-valuemax={100}>
+      <div className="card-progress-label">项目进度<strong>{progress}%</strong></div>
+      <div className="workspace-progress-track" role="progressbar" aria-label="项目进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
         <i style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} />
       </div>
       <ProjectCardHealth value={project.health_status} disabled={!!readOnly || project.project_access === 'view' || healthSaving}

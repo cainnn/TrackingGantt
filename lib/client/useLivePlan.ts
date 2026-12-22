@@ -77,10 +77,6 @@ export function useLivePlan(projectId: string, enabled: boolean, blocked: boolea
           const data = await response.json()
           if (!response.ok || !data.ok || !Array.isArray(data.value?.tasks) || !Array.isArray(data.value?.dependencies)
             || !Array.isArray(data.value?.lines) || !/^[a-f0-9]{64}$/.test(data.value?.revision ?? '')) throw new Error('无法获取更新')
-          if (current?.project_right==='limited') {
-            const visible = new Set<string>(data.value.tasks.map((t:{id:string})=>t.id))
-            if (source.tasks.some(t=>!visible.has(t.id))) return suspend('changed')
-          }
           cached = { plan: data.value, source }
         }
         if (closed) return

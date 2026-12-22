@@ -96,7 +96,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const { tasks, dependencies, selectedIds, viewSnapshot } = useAppSelector(s => s.tasks)
   // 浏览历史版本时强制只读，防止误操作
   const right=currentProject?.id===projectId?currentProject.project_right:null
-  const limited=right==='limited'
   const isViewOnly = currentProject?.project_access === 'view' || user?.role === 'view' || !!viewSnapshot
   // 浏览历史版本时，状态日期跟随被浏览版本（影响延期检测、当前线、进度计算）
   const effectiveStatusDate = useMemo(() => {
@@ -590,7 +589,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       </header>
       <div className="project-view-bar">
         <nav ref={viewNav} className="project-view-nav scrollbar-hide" aria-label="项目视图">
-          {Object.entries(PROJECT_VIEWS).filter(([key])=>(showSheets||key!=='sheets')&&(!limited||!['workload','dashboard'].includes(key))).map(([key, label]) => (
+          {Object.entries(PROJECT_VIEWS).filter(([key])=>showSheets||key!=='sheets').map(([key, label]) => (
             <button key={key} type="button" aria-current={workspaceView === key ? 'page' : undefined}
               onClick={() => setWorkspaceView(key as ProjectView)}>
               {label.length===4?<span className="project-view-long-name">{label}</span>:label}{((key==='workload'&&!loadEnabled)||(key==='calendar'&&!calendarEnabled))&&<WorkspaceIcon name="lock" size={12}/>}
@@ -616,6 +615,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </button>
         <ProjectGuide key={workspaceView+'-'+participant} view={workspaceView} participant={participant} manual={ordinary} />
       </div>
+      <TaskDetailWorkspace.Provider value={{
+        meta: viewWorkspace.taskMeta, busy: workspace.saving || workspace.loading, error: workspace.error,
+        save: !isViewOnly && !layouts.readOnly && !layouts.loading && workspace.ready ? workspace.save : undefined,
+        allocate: setAllocation, locations, locate: locateTask,
+        preview: workspaceView==='gantt' ? previewTask : undefined,
+      }}>
       {participant&&workspaceView!=='sheets'&&
         <TaskParticipation openRef={participation} key={projectId+participant} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={participant}
           hourly={isMinute} onLocate={locateTask}
@@ -638,7 +643,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               <>正在查看历史版本「<span className="font-semibold">{viewSnapshot.versionName}</span>」（只读，不影响当前工作状态）</>}
           </span>
           <div className="flex items-center gap-2">
-            {user?.role !== 'view' && !viewSnapshot.statusReview && (
+            {currentProject?.project_access === 'edit' && user?.role !== 'view' && !viewSnapshot.statusReview && (
               <button
                 onClick={() => setRestoreReview(true)}
                 disabled={draftChanged || draftHistory.saving || draftHistory.uncertain}
@@ -672,12 +677,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {layouts.error && <div role="alert" className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
         <span>{layouts.error}</span><button type="button" disabled={layouts.loading || layouts.saving} className="text-blue-600" onClick={layouts.reload}>重新加载布局</button>
       </div>}
-      <TaskDetailWorkspace.Provider value={{
-        meta: viewWorkspace.taskMeta, busy: workspace.saving || workspace.loading, error: workspace.error,
-        save: !isViewOnly && !layouts.readOnly && !layouts.loading && workspace.ready ? workspace.save : undefined,
-        allocate: setAllocation, locations, locate: locateTask,
-        preview: workspaceView==='gantt' ? previewTask : undefined,
-      }}>
       <div hidden={(workspaceView==='people'||workspaceView==='sheets')&&!draftChanged}>
       {loadedBaseline?.projectId === projectId && currentProject?.id === projectId && <GanttToolbar
         key={`${projectId}-${baselineRevision}`}
@@ -793,7 +792,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           />
         )}
       </div>
-      {!limited && workspaceView === 'gantt' && loadedBaseline?.projectId === projectId && <div className="gantt-load-switch">
+      {workspaceView === 'gantt' && loadedBaseline?.projectId === projectId && <div className="gantt-load-switch">
         {loadEnabled&&<button type="button" aria-expanded={loadDrawer} onClick={() => setLoadDrawer(v => !v)}>
           {loadDrawer ? '收起工作负载' : '展开工作负载'} {loadDrawer ? '⌄' : '⌃'}
         </button>}

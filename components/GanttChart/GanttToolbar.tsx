@@ -266,8 +266,7 @@ export default function GanttToolbar({
   const user = useAppSelector(s => s.auth.user)
   const [statusOpen, setStatusOpen] = useState(false)
   const returnToStatus = useRef(false)
-  const restrictedTasks=currentProject?.project_right==='limited'
-  const statusAllowed = !!user && !!currentProject && !shared && !viewSnapshot && !restrictedTasks
+  const statusAllowed = !!user && !!currentProject && !shared && !viewSnapshot
   const canSaveStatus = statusAllowed && !readOnly && canRecordStatus(user, currentProject)
   const openStatus = () => { dispatch(flushDraftStep()); setStatusOpen(true) }
   const [baselinePanelOpen, setBaselinePanelOpen] = useState(false)
@@ -561,13 +560,12 @@ export default function GanttToolbar({
   }, [])
   // Opening a project only reads versions; the first version is created by confirmation.
   useEffect(() => {
-    if(restrictedTasks){dispatch(setVersions([]));return}
     let cancelled = false
     authFetch(`/api/versions/${projectId}?list=1`).then(r => r.json()).then(d => {
       if (!cancelled && d.ok && Array.isArray(d.value)) dispatch(setVersions(d.value))
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [projectId, dispatch,restrictedTasks])
+  }, [projectId, dispatch])
 
   const [importOpen, setImportOpen] = useState(false)
   const selectableFields = useMemo(() => {
@@ -1350,7 +1348,7 @@ export default function GanttToolbar({
       {overdueButton}
       {!compact && <>
         {criticalPathButton}
-        {!shared && !restrictedTasks && onShowBaseline && <ChartBaselineButton active={comparing} content={baselineContent}/>}
+        {!shared && onShowBaseline && <ChartBaselineButton active={comparing} content={baselineContent}/>}
         <Ic title="排程检查" onClick={() => setScheduleIssuesOpen(true)}>
           <svg aria-hidden="true" viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 4V2H3v13h4M5.5 5h3M5.5 8H7m6.5 5.5 3 3m-2-6A3.5 3.5 0 1 1 7.5 10.5a3.5 3.5 0 0 1 7 0"/>
@@ -1496,7 +1494,7 @@ export default function GanttToolbar({
               onClick={() => setLinesOpen(v => !v)}>项目线管理</button>}
             {statusAllowed && <button type="button" data-action="status-versions-menu" disabled={history.saving}
               onClick={openStatus}>状态日期版本</button>}
-            {!shared && !restrictedTasks && <>
+            {!shared && <>
               <button type="button" data-keep-open aria-expanded={baselinePanelOpen}
                 onClick={() => setBaselinePanelOpen(v => !v)} title="设定或更换项目的固定基线">基线设置</button>
               {baselinePanelOpen && <div data-keep-open>{baselineContent(() => setBaselinePanelOpen(false))}</div>}
@@ -1538,7 +1536,7 @@ export default function GanttToolbar({
 
       {/* The toolbar owns the draft and renders its controls beside the project views. */}
       {historyHost && createPortal(statusVersionButton, historyHost)}
-      {!viewSnapshot && !secondaryView && !shared && !restrictedTasks && <>
+      {!viewSnapshot && !secondaryView && !shared && <>
         {compareOpen && <BaselineComparisonPanel projectId={projectId} versions={versions} tasks={tasks}
           isMinute={!!isMinute} readOnly={readOnly} onClose={() => setCompareOpen(false)}
           onLocate={id => { setCompareOpen(false); dispatch(setSelectedIds([id])); onFocusTask(id) }}

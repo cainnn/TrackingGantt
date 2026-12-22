@@ -39,7 +39,7 @@ async function handle(req: NextRequest, { params }: Params, writing: boolean) {
     const value = prepare ? (await prepareStatus(client, id, hourly)).source : await readStatusVersions(client, id, versionId)
     if(versionId && !prepare && value.snapshot?.workspace?.taskMeta) {
       const workspace=value.snapshot.workspace
-      workspace.taskMeta=visibleMeta(workspace.taskMeta,project,auth.value.userId)
+      workspace.taskMeta=visibleMeta(workspace.taskMeta,project)
     }
     await client.query('COMMIT')
     return NextResponse.json(success(value), { headers: privateHeaders })
