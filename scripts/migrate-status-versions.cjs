@@ -1,4 +1,4 @@
-// Incremental deployment on an existing workspace. No existing table is updated.
+// Incremental, repeatable deployment. Existing schedule values are unchanged.
 const { Pool } = require('pg')
 const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
@@ -10,7 +10,7 @@ async function migrate() {
     user: DB_USER || 'postgres', database: DB_NAME, password: DB_PASSWORD || '' })
   try {
     await pool.query(readFileSync(join(__dirname, 'migrate-status-versions.sql'), 'utf8'))
-    console.log('Status version table ready')
+    console.log('Status versions and retained dependency schedules ready')
   } finally { await pool.end() }
 }
 

@@ -2,6 +2,7 @@ import type { Task, Dependency } from '../types'
 import { addMinutesStr, toDateTimeStr } from './clientTime'
 import { activeScheduleTasks } from './scheduleAnalysis'
 import { buildTaskRepair } from './clientTaskRepair'
+import { retainedSchedule } from './statusCalibration'
 
 export interface ScheduleIssue {
   id: string
@@ -46,9 +47,13 @@ export function getPlanScheduleIssues(tasks: Task[], dependencies: Dependency[],
     const source = toDateTimeStr(type & 2 ? from.end_date : from.start_date)
     const actual = toDateTimeStr(type & 1 ? to.end_date : to.start_date)
     const required = addMinutesStr(source, dep.lag ?? 0)
-    if (actual && required && actual < required) issues.push({ id: `dependency:${dep.id}`, kind: 'dependency', severity: to.auto_schedule === false ? 'warning' : 'error', taskId: to.id, relatedTaskId: from.id, dependencyId: dep.id,
-      message: `「${to.name}」的${type & 1 ? '完成' : '开始'}日期不满足前置「${from.name}」及间隔要求`,
-      detail: `${['SS', 'SF', 'FS', 'FF'][type]}，间隔 ${dep.lag ?? 0} 分钟；要求不早于 ${required.replace('T', ' ')}，当前为 ${actual.replace('T', ' ')}。请核对依赖和日期限制。` })
+    if (actual && required && actual < required) {
+      const retained = retainedSchedule(dep, from, to)
+      issues.push({ id: `dependency:${dep.id}`, kind: 'dependency', severity: retained || to.auto_schedule === false ? 'warning' : 'error', taskId: to.id, relatedTaskId: from.id, dependencyId: dep.id,
+        message: `「${to.name}」的${type & 1 ? '完成' : '开始'}日期不满足前置「${from.name}」及间隔要求`,
+        detail: `${['SS', 'SF', 'FS', 'FF'][type]}，间隔 ${dep.lag ?? 0} 分钟，要求不早于 ${required.replace('T', ' ')}，当前为 ${actual.replace('T', ' ')}。` +
+          (retained ? '状态日期校准已保留后续任务原排期，此项仅提醒。' : '请核对依赖和日期限制。') })
+    }
   }
   for (const task of byId.values()) {
     if (summaries.has(task.id)) continue

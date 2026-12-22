@@ -7,6 +7,8 @@ import { scheduleMinute } from './scheduleAnalysis'
 import { calendarDay, civilTime, movedWork, spanForWork, workdayMinutes, workingMinutes, type ScheduleSpan } from './workCalendar'
 
 export interface ScheduleOptions {
+  /** Live status-mode cutoff, normalized to a date or an exact hour. */
+  statusDate?: string | null
   members?: LoadMember[]
   isMinute?: boolean
   settings?: ProjectSettings | null

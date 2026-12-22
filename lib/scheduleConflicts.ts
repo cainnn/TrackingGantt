@@ -1,11 +1,19 @@
 import type { Task, Dependency } from '../types'
 import { getPlanScheduleIssues, type ScheduleIssue } from './planScheduleValidation'
 import { scheduleMinute } from './scheduleAnalysis'
+import { retainedSchedule } from './statusCalibration'
 
 export interface ScheduleConflict extends ScheduleIssue {
   cause: string
   suggestion: string
   differenceMinutes: number | null
+}
+
+/** Calibration may leave an overlap on an untouched successor. A violation
+ * on a task being edited, or a change to a hard constraint, still blocks. */
+export function retainedSuccessorConflict(issue: ScheduleIssue, changed: ReadonlySet<string>) {
+  return issue.kind === 'dependency' && !!issue.relatedTaskId &&
+    changed.has(issue.relatedTaskId) && !changed.has(issue.taskId)
 }
 type Plan = { tasks: Task[]; dependencies: Dependency[]; projectSettings?: import('./projectSettings').ProjectSettings | null }
 const constraintNames: Record<string, string> = {
@@ -44,6 +52,10 @@ function inspect(plan: Plan) {
           : '后续任务的日期早于前置关系及间隔所要求的日期。'
       suggestion = task.auto_schedule === false ? '调整手动任务日期，或改为自动排程；也可核对前置关系和间隔。'
         : '调整前置任务的日期或工期，放宽后续任务的日期限制，或核对依赖类型和间隔。'
+      if (retainedSchedule(dep, from, task)) {
+        cause = '本次校准只调整到期任务和上级汇总，后续任务保留原起止日期和工期。'
+        suggestion = '请核对依赖和间隔。确认保留原排期后可以保存。'
+      }
     } else if (issue.kind === 'constraint' && task) {
       const actual = task.constraint_type?.startsWith('finish') || task.constraint_type === 'mustfinishon' ? end : start
       if (actual != null && constraint != null) differenceMinutes = Math.abs(actual - constraint)

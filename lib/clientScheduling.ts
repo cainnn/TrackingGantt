@@ -11,6 +11,7 @@ import { subdayDependencyTasks } from './dependencyPrecision'
 import { moveToWork, startForFinish, type ScheduleOptions } from './effort'
 import { isFullWeek } from './workCalendar'
 import { scheduleDurationMinutes } from './clientTaskEdit'
+import { calibrationEdits, retainedSchedule, schedulingInputsChanged } from './statusCalibration'
 
 // 调度内部使用分钟级时间戳；保留旧函数名以减少改动面，但语义改为分钟。
 const toTimeStr = toDateTimeStr
@@ -180,7 +181,7 @@ interface TaskState {
   original_end_date: string | null
 }
 
-export function rollupSummaryTasks(allTasks: Task[]): Task[] {
+export function rollupSummaryTasks(allTasks: Task[], affected?: ReadonlySet<string>): Task[] {
   const taskMap = new Map<string, Task>()
   const childrenByParent = new Map<string, string[]>()
 
@@ -195,7 +196,7 @@ export function rollupSummaryTasks(allTasks: Task[]): Task[] {
     childrenByParent.get(task.parent_id)!.push(task.id)
   }
 
-  const summaryIds = [...childrenByParent.keys()].filter(id => taskMap.has(id))
+  const summaryIds = [...childrenByParent.keys()].filter(id => taskMap.has(id) && (!affected || affected.has(id)))
   const depthOf = (id: string): number => {
     let depth = 0
     let cur = taskMap.get(id)
@@ -244,6 +245,14 @@ export function rollupSummaryTasks(allTasks: Task[]): Task[] {
   }
 
   return updates
+}
+
+/** Date and duration edits on due tasks correct the past. Keep all other
+ * rows fixed, including indirect successors and unrelated future work. */
+export function cascadeTaskEdits(before: Task[], next: Task[], deps: Dependency[], options: ScheduleOptions) {
+  if (before.length === next.length && !next.some((task,i) => schedulingInputsChanged(before[i],task))) return []
+  const calibration = calibrationEdits(before, next, options.statusDate)
+  return calibration ? rollupSummaryTasks(next, calibration.ancestors) : runFullCascade(next, deps, options)
 }
 
 /**
@@ -351,9 +360,17 @@ export function runFullCascade(
       const fromFinish = (end: string | null, floor = true) =>
         task && end ? startForFinish(task, end, options, floor) : addMinutes(end, -dur)
       let maxRequired: string | null = null
+      let retained = false
       for (const dep of toDepList) {
         const from = taskMap.get(dep.from_task_id)
         if (!from?.start_date || !from?.end_date) continue
+        // A retained edge prevents collapse. Other predecessors can still
+        // impose a new start, which invalidates the original date pair.
+        if (retainedSchedule(dep, from, to)) {
+          retained = true
+          if (!maxRequired || to.start_date > maxRequired) maxRequired = to.start_date
+          continue
+        }
         const lag = toScheduleLag(dep.lag)
         const depType = dep.type ?? 2
         let rs: string | null = null
@@ -386,7 +403,7 @@ export function runFullCascade(
           }
         }
       }
-      if (!newStart) continue
+      if (!newStart || (retained && newStart === to.start_date)) continue
       if (task) {
         const span = moveToWork(task, newStart, options)
         if (!span || (span.start_date === to.start_date && span.end_date === to.end_date && span.duration === to.duration)) continue

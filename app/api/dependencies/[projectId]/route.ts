@@ -220,7 +220,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
       `UPDATE dependencies
        SET type = COALESCE($1, type),
            lag  = COALESCE($2, lag),
-           active = COALESCE($5, active)
+           active = COALESCE($5, active),
+           retained_schedule = CASE WHEN (type,lag,active) IS DISTINCT FROM
+             (COALESCE($1,type),COALESCE($2,lag),COALESCE($5,active)) THEN NULL ELSE retained_schedule END
        WHERE id = $3 AND project_id = $4 RETURNING *`,
       [type ?? null, lag ?? null, id, projectId, active ?? null]
     )

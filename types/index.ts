@@ -124,6 +124,8 @@ export interface Dependency {
   type: number
   lag: number
   active?: boolean
+  /** Server-maintained dates and link settings accepted during a calibration. */
+  retained_schedule?: string | null
 }
 
 export interface CreateTaskInput {

@@ -1,3 +1,7 @@
+-- A corrected predecessor may legitimately leave a gap or overlap. Keep
+-- the exact relationship and dates that were reviewed, not a general waiver.
+ALTER TABLE dependencies ADD COLUMN IF NOT EXISTS retained_schedule text;
+
 -- Separate from replaceable project_versions and from the fixed plan baseline.
 -- A retry uses the same id. A new review of the same cutoff gets a new number.
 CREATE TABLE IF NOT EXISTS project_status_versions (

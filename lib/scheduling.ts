@@ -4,6 +4,7 @@
  * 所有后端 route 共用此模块，避免逻辑分叉。
  */
 import { isHourlyProject } from './projectPrecision'
+import { retainedSchedule } from './statusCalibration'
 import { subdayDependencyTasks } from './dependencyPrecision'
 import type { PoolClient } from 'pg'
 
@@ -11,6 +12,7 @@ import type { PoolClient } from 'pg'
 export type TaskLike = { id: string; [key: string]: unknown }
 
 export type DepRow = {
+  retained_schedule?: string | null
   dep_id: string
   from_task_id: string
   to_task_id: string
@@ -106,7 +108,7 @@ export async function cascadeDependencies(
   const toScheduleLag = (lag: number | null | undefined): number => lag ?? 0
 
   const depsRes = await client.query(
-    `SELECT d.id as dep_id, d.from_task_id, d.to_task_id, d.type, d.lag, COALESCE(d.active, true) AS active FROM dependencies d
+    `SELECT d.id as dep_id, d.from_task_id, d.to_task_id, d.type, d.lag, d.retained_schedule, COALESCE(d.active, true) AS active FROM dependencies d
      JOIN tasks ft ON ft.id = d.from_task_id AND ft.is_deleted = false
      JOIN tasks tt ON tt.id = d.to_task_id AND tt.is_deleted = false
      WHERE d.project_id = $1`,
@@ -204,6 +206,10 @@ export async function cascadeDependencies(
       for (const dep of toDepList) {
         const from = taskMap.get(dep.from_task_id)
         if (!from?.start_date || !from?.end_date) continue
+        if (retainedSchedule(dep, from, to)) {
+          if (!maxRequired || toStart > maxRequired) maxRequired = toStart
+          continue
+        }
 
         const lag = toScheduleLag(dep.lag)
         const depType = dep.type ?? 2

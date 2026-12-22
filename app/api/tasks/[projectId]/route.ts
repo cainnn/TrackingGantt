@@ -4,6 +4,8 @@ import { applyImportedDetails } from '@/lib/server/importWorkspace'
 import { InputError } from '@/lib/server/teamApi'
 import {isViewerAssignmentError,viewerAssignmentError} from '@/lib/projectViewer'
 import { validReportedPercent } from '@/lib/projectProgress'
+import { calibrationEdits, datesChanged, schedulingInputsChanged } from '@/lib/statusCalibration'
+import { persistCalibration } from '@/lib/server/statusCalibration'
 import { isHourlyProject, invalidScheduleField } from '../../../../lib/projectPrecision'
 import { projectGrantKey, PROJECT_SCOPE_HEADER, workspaceKey, WORKSPACE_HEADER } from '@/lib/projectVisibility'
 import { getAccessibleProject, hasProjectAccess } from '@/lib/projectAccess'
@@ -405,6 +407,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     return NextResponse.json(failure('数据库连接池繁忙，请稍后重试', 503), { status: 503 })
   }
   const updated: TaskLike[] = []
+  const directUpdates: Task[] = []
   let revisionHeaders = {}
   try {
     await client.query('BEGIN')
@@ -412,7 +415,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     // 查询项目的 status_date 用于判定"历史修改"，并取粒度用于日志单位
     const projRes = await client.query(
-      'SELECT status_date, time_granularity, custom_fields FROM projects WHERE id = $1',
+      'SELECT status_date, progress_mode, time_granularity, custom_fields FROM projects WHERE id = $1',
       [projectId],
     )
     const projIsMinute = isHourlyProject(projRes.rows[0]?.time_granularity)
@@ -604,6 +607,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       if (!r.rows[0]) continue
       const cur = r.rows[0]
       updated.push(cur)
+      directUpdates.push(cur)
 
       // ── 审计：判定是否为"历史任务"回溯修改 ─────────────────────────────
       const oldEndRaw = toDateStr(old.end_date as string)
@@ -789,8 +793,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
     // ── Batch insert all lifecycle events ─────────────────────────────────
     await addLifecycleBatch(client, lifecycleEvents)
 
-    // FS 依赖自动级联：确保后继任务开始日期 >= 前置任务结束日期 + lag
-    const cascadedIds = submittedPlan ? [] : await cascadeDependencies(client, projectId)
+    // A direct historical edit follows the same policy as an editor preview.
+    // Only its own ancestor chain may change, even when the project has
+    // unrelated stale dates or sub-day values.
+    const correction = projRes.rows[0]?.progress_mode === 'auto'
+      ? calibrationEdits(existingRows.rows, directUpdates, auditStatusDate, submittedPlan ? 'save' : 'gesture') : null
+    const cascade = !submittedPlan && !correction &&
+      directUpdates.some(t => schedulingInputsChanged(oldMap.get(t.id) as Task, t))
+    const cascadedIds = cascade ? await cascadeDependencies(client, projectId) : []
     if (cascadedIds.length > 0) {
       const ph = cascadedIds.map((_, i) => `$${i + 2}`).join(',')
       const cascadedRows = await client.query(
@@ -803,7 +813,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
 
     // 更新摘要任务的时间范围：摘要任务的起止时间应该与所有子任务的范围一致
-    const summaryUpdated = submittedPlan ? [] : await updateSummaryTasksDates(client, projectId)
+    const summaryUpdated = cascade ? await updateSummaryTasksDates(client, projectId) : []
     if (summaryUpdated.length > 0) {
       summaryUpdated.forEach(r => {
         if (!updated.some((u: TaskLike) => u.id === r.id)) updated.push(r)
@@ -811,7 +821,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
 
     // 天级项目：把级联/摘要算出的非整天时间统一 snap 到 00:00
-    const snappedIds = submittedPlan ? [] : await snapTasksToDayLevel(client, projectId)
+    const snappedIds = cascade ? await snapTasksToDayLevel(client, projectId) : []
     if (snappedIds.length > 0) {
       const ph = snappedIds.map((_, i) => `$${i + 2}`).join(',')
       const snappedRows = await client.query(
@@ -845,12 +855,28 @@ export async function PUT(req: NextRequest, { params }: Params) {
     // Cascading and summary recalculation may update a row already present in
     // `updated`; return its final database value instead of the pre-cascade copy.
     const updatedIds = [...new Set(updated.map((task: TaskLike) => task.id))]
+    let dateEdits: Task[] = []
     if (updatedIds.length > 0) {
-      const finalRows = await client.query(
+      const finalRows = await client.query<Task & TaskLike>(
         'SELECT * FROM tasks WHERE project_id = $1 AND id = ANY($2::uuid[]) AND is_deleted = false',
         [projectId, updatedIds],
       )
       updated.splice(0, updated.length, ...finalRows.rows)
+      dateEdits = finalRows.rows.filter(t => datesChanged(oldMap.get(t.id) as Task, t))
+    }
+
+    if (dateEdits.length) {
+      // Recheck the original finish against the project's saved cutoff. A
+      // client flag alone must never exempt a future task or a manual plan.
+      const eligible = new Set([...correction?.corrected ?? [], ...correction?.ancestors ?? []])
+      const sources = submittedPlan
+        ? new Set(taskInputs.filter(t => t._preserveSuccessors === true && eligible.has(t.id)).map(t => t.id))
+        : eligible
+      const links = await client.query<Dependency>(`SELECT * FROM dependencies WHERE project_id=$1 AND
+        (from_task_id=ANY($2::uuid[]) OR (retained_schedule IS NOT NULL AND
+          (from_task_id=ANY($3::uuid[]) OR to_task_id=ANY($3::uuid[]))))`,
+      [projectId, [...sources], dateEdits.map(t => t.id)])
+      if (links.rowCount) await persistCalibration(client, projectId, existingRows.rows, dateEdits, links.rows, sources)
     }
 
     // 审计日志批量插入

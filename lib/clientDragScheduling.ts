@@ -1,6 +1,7 @@
 import type { Task, Dependency } from '../types'
 import type { ScheduleOptions } from './effort'
-import { runFullCascade } from './clientScheduling'
+import { rollupSummaryTasks, runFullCascade } from './clientScheduling'
+import { calibrationEdits } from './statusCalibration'
 
 /** Cascade a bar gesture through its successors, without moving manual tasks.
  * Directly dragged tasks (including children of a dragged summary) retain their
@@ -14,6 +15,12 @@ export function cascadeDragSuccessors(
   options: ScheduleOptions = {},
 ): Record<string, Task> {
   const updates = { ...directUpdates }
+  const correction = calibrationEdits(tasks, Object.values(directUpdates), options.statusDate)
+  if (correction) {
+    const next = tasks.map(t => directUpdates[t.id] ?? t)
+    for (const parent of rollupSummaryTasks(next, correction.ancestors)) updates[parent.id] = parent
+    return updates
+  }
   const byId = new Map(tasks.filter(t => !t.is_deleted).map(task => [task.id, directUpdates[task.id] ?? task]))
   const inactive = (id: string) => {
     const seen = new Set<string>()

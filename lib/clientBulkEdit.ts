@@ -1,6 +1,6 @@
 import type { Task, Dependency } from '../types'
 import { addMinutesStr, alignHour, diffMinutesStr } from './clientTime'
-import { runFullCascade } from './clientScheduling'
+import { cascadeTaskEdits } from './clientScheduling'
 import { moveToWork, type ScheduleOptions } from './effort'
 import { hasPastStartDate } from './clientTaskEdit'
 
@@ -54,6 +54,6 @@ export function buildBulkEdit(tasks: Task[], deps: Dependency[], ids: string[], 
     if (JSON.stringify(updated) !== JSON.stringify(t)) updates.set(t.id, updated)
   }
   const next = tasks.map(t => updates.get(t.id) ?? t)
-  for (const t of runFullCascade(next, deps, { ...options, isMinute })) updates.set(t.id, t)
+  for (const t of cascadeTaskEdits(tasks, next, deps, { ...options, isMinute })) updates.set(t.id, t)
   return [...updates.values()]
 }

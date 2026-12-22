@@ -2,7 +2,7 @@ import type { Task, Dependency } from '../types'
 import { canEditTaskStart, canEditTaskEnd, buildTaskScheduleEdit, normalizeScheduleDate, scheduleDurationMinutes } from './clientTaskEdit'
 import type { ScheduleOptions } from './effort'
 import { durationValue, minutesPerStep, parseWorkDuration } from './workCalendar'
-import { runFullCascade } from './clientScheduling'
+import { cascadeTaskEdits, runFullCascade } from './clientScheduling'
 import { CONSTRAINT_TYPES, CONSTRAINT_NEEDS_DATE } from '../components/GanttChart/constants'
 import { parseDateInput } from './clientDateInput'
 
@@ -173,7 +173,10 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
     editedIds.push(task.id)
   }
   const next = tasks.map(t => byId.get(t.id)!)
-  for (const task of runFullCascade(next, nextDeps, { ...options, isMinute })) byId.set(task.id, task)
+  const lagChanged = nextDeps.some((link,i) => link.lag !== deps[i].lag)
+  const updates = lagChanged ? runFullCascade(next, nextDeps, { ...options, isMinute })
+    : cascadeTaskEdits(tasks, next, nextDeps, { ...options, isMinute })
+  for (const task of updates) byId.set(task.id, task)
   return { tasks: tasks.map(t => byId.get(t.id)!), dependencies: nextDeps, editedIds,
     selection: { start: { taskId: rowIds[startRow], col: columns[startCol] }, end: { taskId: rowIds[startRow + grid.length - 1], col: columns[startCol + Math.max(...grid.map(row => row.length)) - 1] } } }
 }
