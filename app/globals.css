@@ -474,6 +474,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   .project-folder-link { width:26px; height:26px; }
 }
 .task-row-shortcuts { display:flex; width:0; flex:none; overflow:hidden; visibility:hidden; }
+[data-task-row][aria-selected=true] .task-row-insert { width:auto; visibility:visible }
+.task-row-shortcuts.task-row-insert button { color:#125bbd; padding:3px; margin-inline:2px }
+[data-task-row][aria-selected=true] [data-task-drag-handle][aria-disabled=false] svg { visibility:visible; fill:#2465b7 }
 [data-task-row]:hover .task-row-shortcuts,[data-task-row]:focus-within .task-row-shortcuts { width:auto; visibility:visible; }
 .task-row-shortcuts button { padding:2px; border-radius:3px; color:#647078; }
 .task-row-shortcuts button:hover { background:#dfeaf4; color:#165da5; }

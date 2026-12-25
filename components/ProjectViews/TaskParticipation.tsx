@@ -2,6 +2,7 @@
 import { useBenefit } from '@/lib/client/useBenefit'
 import {useEffect,useImperativeHandle,useMemo,useRef,useState,type Ref} from 'react'
 import {buildTaskOutline} from '@/lib/taskOutline'
+import type {PersonalActions, PersonalLocation} from '@/lib/personalTaskPlacement'
 import type {Task,ProgressMode} from '@/types'
 import {durationSettings,type ProjectSettings} from '@/lib/projectSettings'
 import {durationValue} from '@/lib/workCalendar'
@@ -16,8 +17,10 @@ import {downloadWorkspaceFile,postTeam,teamRequest} from '@/lib/client/teamReque
 import type {WorkspacePatch} from '@/lib/client/useWorkspace'
 import {Conversation} from '../TeamWorkspace/Discussions'
 
+export type ParticipationHandle=Omit<PersonalActions,'userId'>&{open:(id:string)=>void}
 type Props={
-  openRef:Ref<{open:(id:string)=>void}>
+  openRef:Ref<ParticipationHandle>
+  gantt:boolean; revision?:string
   hourly:boolean; onLocate:(id:string)=>void; onPlanSaved:()=>void
   project:string; projectName:string; userId:string; right:ProjectRight; tasks:Task[]; selected?:string
   workspace:WorkspaceData; progressMode:ProgressMode; statusDate:string|null; settings?:ProjectSettings|null
@@ -32,7 +35,8 @@ export default function TaskParticipation(props:Props) {
   const [open,setOpen]=useState(false),[choice,setChoice]=useState('')
   const [mineOnly,setMineOnly]=useState(false)
   const [adjusting,setAdjusting]=useState(false)
-  const [creating,setCreating]=useState(false)
+  const [creating,setCreating]=useState<PersonalLocation|null>(null)
+  const moving=useRef(false)
   const [created,setCreated]=useState('')
   const [notice,setNotice]=useState('')
   const config=durationSettings(props.settings,true)
@@ -58,7 +62,37 @@ export default function TaskParticipation(props:Props) {
   const canAdjust=canReport&&props.progressMode==='auto'&&active?.task.start_date&&active.task.end_date&&
     !active.task.is_milestone&&!active.task.inactive
   const when=(value:string|null)=>value?.slice(0,props.hourly||value.slice(11,16)>'00:00'?16:10).replace('T',' ')||'待排期'
-  useImperativeHandle(props.openRef,()=>({open(id:string){show(false,id)}}))
+  const create:PersonalActions['create']=(id,where)=>{
+    if(!canCreate||busy||moving.current)return
+    const anchor=id?tasks.find(t=>t.id===id):null
+    const parentId=where==='inside'?id:anchor?.parent_id
+    const parent=parentId?tasks.find(t=>t.id===parentId):null
+    if(id&&!anchor || parentId&&!parent) {setNotice('任务位置已变化，请刷新后再试。');return}
+    const reference=(t:Task)=>({id:t.id,name:t.name,number:numbering.get(t.id)??''})
+    setNotice('')
+    setCreating({
+      parent:parent?{...reference(parent),summary:tasks.some(t=>t.parent_id===parent.id)}:null,
+      ...(anchor&&where!=='inside'?{anchor:reference(anchor),side:where}:{}),
+      start:anchor?.start_date,
+    })
+  }
+  const move:PersonalActions['move']=async move=>{
+    if(!canCreate||busy||moving.current)return
+    moving.current=true
+    setNotice('正在保存任务位置…')
+    try {
+      const saved=await teamRequest<{count:number;number?:string}>('/api/projects/'+project+'/personal-tasks',{
+        method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...move,revision:props.revision}),
+      })
+      setNotice(saved.count>1?'已移动 '+saved.count+' 项任务':saved.number?'任务已移至 '+saved.number:'位置未变化')
+    } catch(error) {
+      setNotice((error as Error).message)
+    } finally {
+      moving.current=false
+      props.onPlanSaved()
+    }
+  }
+  useImperativeHandle(props.openRef,()=>({open(id:string){show(false,id)},create,move}))
   function show(personal=false,id?:string) {
     const item=id?options.find(t=>t.task.id===id):personal&&!active?.assigned?mine[0]:active
     if(!item)return
@@ -81,17 +115,17 @@ export default function TaskParticipation(props:Props) {
       {right==='commenter'?<span>可查看任务并评论</span>:mine.length?
         <button type="button" className="assigned-switch" disabled={busy} onClick={()=>show(true)} aria-haspopup="dialog">分配给我 {mine.length} 项</button>:
         <span>暂未分配任务</span>}
-      {notice?<span role="status">{notice}</span>:<small>{right==='limited'?'可查看全部任务，给自己新增任务并协作':right==='advanced'?'可给自己新增任务，评论全部任务':''}</small>}
+      {notice?<span role="status">{notice}</span>:<small>{canCreate&&props.gantt?'选中任务点「＋」新增，可拖动本人的任务行':right==='limited'?'可查看全部任务，给自己新增任务并协作':right==='advanced'?'可给自己新增任务，评论全部任务':''}</small>}
     </div>
-    {canCreate&&<button type="button" className="personal-task-add" aria-haspopup="dialog" disabled={busy}
-      onClick={()=>{setNotice('');setCreating(true)}}><WorkspaceIcon name="plus" size={15}/>新增任务</button>}
+    {canCreate&&!props.gantt&&<button type="button" className="personal-task-add" aria-haspopup="dialog" disabled={busy}
+      onClick={()=>create(selected??null,'after')}><WorkspaceIcon name="plus" size={15}/>新增任务</button>}
     <button type="button" className="join-task" onClick={()=>show()} disabled={!active||busy} aria-haspopup="dialog">
       {right==='commenter'?'任务评论':'任务协作'}
     </button>
     {canCreate&&creating&&<PersonalTaskDialog projects={[{id:project,name:props.projectName,project_settings:props.settings,
       time_granularity:props.hourly?'hour':'day',status_date:props.statusDate,progress_mode:props.progressMode}]}
-      onClose={()=>setCreating(false)} onCreated={task=>{
-        setCreating(false);setCreated(task.id);setNotice('已新增任务并分配给你');props.onPlanSaved()
+      initialLocation={creating} onClose={()=>setCreating(null)} onCreated={task=>{
+        setCreating(null);setCreated(task.id);setNotice('已新增任务并分配给你');props.onPlanSaved()
       }}/>}
     {open&&<dialog ref={dialog} className="task-participant-dialog" aria-labelledby="collaboration-heading" role="dialog"
       onCancel={e=>{e.preventDefault();if(!busy)setOpen(false)}}>

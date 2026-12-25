@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { postTeam } from '@/lib/client/teamRequest'
 import { personalTaskSpan, type CreatedPersonalTask, type PersonalTaskProject } from '@/lib/personalTask'
 import { isHourlyProject } from '@/lib/projectPrecision'
@@ -12,10 +12,12 @@ import { durationSettings } from '@/lib/projectSettings'
 import DurationInput from './DurationInput'
 import PersonalTaskRules from './PersonalTaskRules'
 import { emptyRules, planPersonalTask, readPersonalRules, type PersonalLink, type PersonalOptions } from '@/lib/personalTaskConditions'
+import type { PersonalLocation } from '@/lib/personalTaskPlacement'
 import './personal-task.css'
 
 interface Props {
   projects: PersonalTaskProject[]
+  initialLocation?: PersonalLocation
   onClose: () => void
   onCreated: (task:CreatedPersonalTask) => void
 }
@@ -23,20 +25,24 @@ interface Props {
 const times = Array.from({length:24}, (_, hour) => String(hour).padStart(2, '0') + ':00')
 const when = (date:string) => date.slice(0,16).replace('T',' ')
 
-export default function PersonalTaskDialog({projects, onClose, onCreated}:Props) {
+export default function PersonalTaskDialog({projects, initialLocation, onClose, onCreated}:Props) {
   const user = useAppSelector(state => state.auth.user)
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
-  const [requestId] = useState(uuid)
+  const [requestId,setRequestId] = useState(uuid)
+  const [lastAdded,setLastAdded] = useState<CreatedPersonalTask|null>(null)
+  const submitting=useRef(false)
+  const focusNextName=useRef(false)
   const [projectId, setProjectId] = useState(projects.length === 1 ? projects[0].id : '')
   const [name, setName] = useState(''), [note, setNote] = useState('')
-  const [today] = useState(getNowYmdHm)
+  const [location,setLocation]=useState<PersonalLocation>(initialLocation??{parent:null})
+  const [today] = useState(()=>initialLocation?.start || getNowYmdHm())
   const [date, setDate] = useState(today.slice(0,10))
   const [time, setTime] = useState(today.slice(11,13) + ':00')
   const [duration, setDuration] = useState<DurationEntry>({value:'1',unit:'day'})
   const [rules,setRules] = useState(emptyRules)
   const [options,setOptions] = useState<PersonalOptions|null>(null)
-  const [picker,setPicker] = useState<PersonalLink['direction']|null>(null)
+  const [picker,setPicker] = useState<PersonalLink['direction']|'parent'|null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const project = projects.find(p => p.id === projectId)
   const config = durationSettings(project?.project_settings,true)
@@ -65,41 +71,73 @@ export default function PersonalTaskDialog({projects, onClose, onCreated}:Props)
     return () => el.close()
   }, [])
 
-  async function submit() {
-    if (!ready || !project || !span) return
+  // Wait for React to enable the fieldset before restoring the caret.
+  useLayoutEffect(() => {
+    if (!focusNextName.current || busy) return
+    focusNextName.current=false
+    dialog.current?.scrollTo({top:0})
+    dialog.current?.querySelector<HTMLInputElement>('input[name=name]')?.focus({preventScroll:true})
+  }, [lastAdded,busy])
+
+  function close() {
+    if(lastAdded)onCreated(lastAdded)
+    else onClose()
+  }
+
+  async function submit(again=false) {
+    if (submitting.current || !ready || !project || !span) return
+    submitting.current=true
     setBusy(true)
     setError('')
     try {
       const saved = await postTeam<CreatedPersonalTask>('/api/projects/' + project.id + '/personal-tasks', {
         requestId, name:name.trim(), note:note.trim(), start:span.start_date.slice(0,16), hours, expectedEnd:span.end_date, rules,
+        placement:{parentId:location.parent?.id??null,anchorId:location.side==='end'?null:location.anchor?.id??null,
+          side:location.side==='before'?'before':'after'},
       })
       if (saved?.id !== requestId || saved.projectId !== project.id) throw new Error('未收到保存结果，请刷新后核对任务。')
       window.dispatchEvent(new Event('discussion-read'))
-      onCreated(saved)
+      if (!again) {onCreated(saved);return}
+      // Keep the work context, but give every entry its own identity and conditions.
+      focusNextName.current=true
+      setLastAdded(saved)
+      setRequestId(uuid())
+      setName('');setNote('');setRules(emptyRules());setPicker(null);setOptions(null)
+      setDate(span.start_date.slice(0,10));setTime(span.start_date.slice(11,16))
+      const parent=location.parent?{...location.parent,summary:true}:null
+      setLocation(location.anchor && location.side!=='end' && saved.number ?
+        {parent,side:'after',anchor:{id:saved.id,name:saved.name,number:saved.number}} : {parent})
     } catch (e) {
       setError((e as Error).message)
     } finally {
+      submitting.current=false
       setBusy(false)
     }
   }
 
   return <dialog ref={dialog} role="dialog" aria-labelledby={heading} className="personal-task-dialog"
-    onCancel={event => {event.preventDefault(); if (!busy) onClose()}}>
+    onCancel={event => {event.preventDefault(); if (!busy) close()}}>
     <form onChange={() => setError('')} onSubmit={event => {event.preventDefault(); void submit()}}>
       <header>
         <h2 id={heading}>新增任务</h2>
-        <button type="button" aria-label="关闭新增任务" disabled={busy} onClick={onClose}>×</button>
+        <button type="button" aria-label="关闭新增任务" disabled={busy} onClick={close}>×</button>
       </header>
       <fieldset disabled={busy}>
         {projects.length === 1 ? <div className="personal-task-project">{project?.name}</div> :
           <label>所属项目<select name="project" required autoFocus value={projectId} onChange={e => {
-            setProjectId(e.target.value);setOptions(null);setRules(emptyRules());setPicker(null)
+            setProjectId(e.target.value);setOptions(null);setRules(emptyRules());setPicker(null);setLocation({parent:null})
           }}>
             <option value="" disabled>请选择项目</option>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select></label>}
+        {lastAdded&&<p className="personal-added" role="status">已新增「{lastAdded.name}」，可以继续填写下一项。</p>}
         <label>任务名称<input name="name" required maxLength={255} autoFocus={projects.length === 1}
-          placeholder="填写任务名称" value={name} onChange={e => setName(e.target.value)}/></label>
+          placeholder="填写任务名称，按回车可连续新增" value={name} onChange={e => setName(e.target.value)}
+          onKeyDown={e=>{
+            if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return
+            e.preventDefault()
+            if(!e.repeat && e.currentTarget.form?.reportValidity())void submit(!e.ctrlKey&&!e.metaKey)
+          }}/></label>
         <div className="personal-task-schedule">
           <label>开始日期<input name="date" type="date" required min="0100-01-01" max="9999-12-31"
             disabled={fitted&&!!span} value={fitted&&span?span.start_date.slice(0,10):date} onChange={e => setDate(e.target.value)}/></label>
@@ -112,7 +150,8 @@ export default function PersonalTaskDialog({projects, onClose, onCreated}:Props)
           {project ? <DurationInput id={heading+'-duration'} label="持续时间" config={config} entry={duration} onChange={setDuration}/>
             : <span>选择项目后，按工作日历换算小时。</span>}
         </div>
-        {project&&<PersonalTaskRules key={project.id} projectId={project.id} rules={rules} options={options}
+        {project&&<PersonalTaskRules key={project.id+requestId} projectId={project.id} rules={rules} options={options}
+          location={location} onPlace={next=>{setError('');setLocation(next)}}
           picker={picker} onPick={setPicker} onLoad={setOptions} onChange={next=>{
             if(fitted&&!next.fit&&span) {setDate(span.start_date.slice(0,10));setTime(span.start_date.slice(11,16))}
             setError('');setRules(next)
@@ -126,11 +165,13 @@ export default function PersonalTaskDialog({projects, onClose, onCreated}:Props)
             <div className="personal-task-past">按项目状态{cutoff.length === 10 ? '日期' : '时间'} {when(cutoff)}，创建后将显示为已完成。</div>}
         </div> : hours!=null && <p role="alert">{preview?.error||'请核对开始日期和持续时间。'}</p>)}
         <label>任务描述（选填）<textarea name="note" rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)}/></label>
-        <p className="personal-task-owner">任务将添加到项目末尾，自动分配给你（{user?.displayName || user?.username}）。</p>
+        <p className="personal-task-owner">任务将自动分配给你（{user?.displayName || user?.username}）。</p>
         {error && <p role="alert">{error}</p>}
       </fieldset>
       <footer>
-        <button type="button" onClick={onClose} disabled={busy}>取消</button>
+        <button type="button" onClick={close} disabled={busy}>{lastAdded?'完成':'取消'}</button>
+        <button type="button" className="personal-again" disabled={!ready} title="新增后保留项目、父任务、时间和工期"
+          onClick={e=>{if(e.currentTarget.form?.reportValidity())void submit(true)}}>新增并继续</button>
         <button type="submit" disabled={!ready}>{busy ? '正在新增…' : '确认新增'}</button>
       </footer>
     </form>

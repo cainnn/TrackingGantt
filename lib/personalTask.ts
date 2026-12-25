@@ -4,7 +4,7 @@ import { projectSettings, type ProjectSettings } from './projectSettings'
 import { spanForWork } from './workCalendar'
 
 export type PersonalTaskProject = Pick<Project, 'id'|'name'|'project_settings'|'time_granularity'|'progress_mode'|'status_date'>
-export type CreatedPersonalTask = { id:string; projectId:string; name:string }
+export type CreatedPersonalTask = { id:string; projectId:string; name:string; number?:string }
 
 /** Both the preview and the write use wall-clock hours on the saved work calendar. */
 export function personalTaskSpan(start: unknown, hours: unknown, settings?: ProjectSettings | null) {

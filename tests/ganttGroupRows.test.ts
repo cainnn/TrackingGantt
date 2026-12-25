@@ -41,6 +41,11 @@ test('hiding advanced buttons preserves only the active group editor until it cl
 
 test('drops above and below nested add rows resolve to real siblings at the correct depth', () => {
   const { slots } = ganttRowLayout(nested, true)
+  assert.equal(ganttDropTarget(slots,2.5)?.position,'inside')
+  assert.equal(ganttDropTarget(slots,6.5)?.target.id,'C')
+  assert.equal(ganttDropTarget(slots,6.5)?.position,'inside')
+  assert.equal(ganttDropTarget(slots,2.1)?.position,'before')
+  assert.equal(ganttDropTarget(slots,3.55)?.position,'after')
   for (const [i, id, position] of [[0, 'A', 'before'], [4, 'b1', 'after'], [5, 'B', 'after'],
     [6, 'C', 'before'], [9, 'd1', 'after'], [10, 'D', 'after']] as const) {
     const drop = ganttDropTarget(slots, i)

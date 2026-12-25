@@ -20,6 +20,7 @@
 .personal-task-dialog header button { width:30px; height:30px; font-size:24px; line-height:1; color:#576574 }
 .personal-task-dialog fieldset { display:grid; gap:14px; padding:16px 22px; min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
 .personal-task-project { font-weight:550; color:#195e9f }
+.personal-added { color:#08684f; background:#edf9f3; padding:8px 10px; border-radius:6px; font-size:13px }
 .personal-task-dialog label { display:grid; gap:5px; min-width:0; color:#42546b; font-size:13px; grid-template-columns:minmax(0,1fr) }
 .personal-task-dialog :is(input,select,textarea) {
   height:38px; min-width:0; width:100%; padding:6px 8px; border:1px solid #becbd9; border-radius:6px;
@@ -40,10 +41,14 @@
 .personal-task-dialog [role=alert] { font-size:13px; color:#b3283a }
 .personal-task-dialog footer { position:sticky; bottom:0; border-top:1px solid #e2e8ee; justify-content:flex-end }
 .personal-task-dialog footer button { font-weight:500; padding:7px 16px; border-radius:6px; border:1px solid #c9d2de }
+.personal-task-dialog .personal-again { color:#145eb6; border-color:#b6cceb; margin-left:auto }
+.personal-task-dialog .personal-again:enabled:hover { background:#edf5ff }
 .personal-task-dialog footer [type=submit] { background:#1861d0; border-color:#1158bb; color:white }
 .personal-task-dialog footer [type=submit]:enabled:hover { background:#124da5 }
 .personal-task-dialog button:disabled { opacity:.55; cursor:default }
 @media(max-width:540px) {
+  .personal-task-dialog footer { gap:6px }
+  .personal-task-dialog footer button { font-size:13px; padding:8px 10px; white-space:nowrap }
   .personal-task-dialog :is(header,footer,fieldset) { padding:12px 14px }
   .personal-task-dialog :is(input,select,textarea) { font-size:16px }
   .personal-task-schedule { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) }

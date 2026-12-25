@@ -1,4 +1,15 @@
 .personal-rules { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; font-size:13px; color:#415775 }
+.personal-location { display:flex; gap:12px; align-items:end }
+.personal-location>div { flex:1; min-width:0; display:grid; gap:5px }
+.personal-location>label { flex:0 1 38% }
+.personal-location button {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; height:34px; min-width:0;
+  padding:5px 9px; border:1px solid #becbd9; border-radius:6px; color:#172e45; background:white; font-size:14px;
+}
+.personal-location button[aria-expanded=true] { border-color:#2271cc }
+.personal-location button span:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.personal-picker .personal-root { margin-top:6px; padding:6px 9px; color:#145eb6 }
+.personal-picker .personal-root:hover { background:#e7f1ff }
 .personal-rule-tools,.personal-rule-tools button,.personal-link-name,.personal-picker-search { display:flex; align-items:center }
 .personal-rule-tools { gap:8px; flex-wrap:wrap }
 .personal-rule-tools button {
@@ -34,6 +45,8 @@
 .personal-task-dialog .personal-rules :is(input:not([type=checkbox]),select) { height:34px }
 .personal-task-dialog .personal-rules input[type=datetime-local] { font-size:13px; padding:4px; text-align:left }
 @media(max-width:540px){
+  .personal-location { flex-direction:column; align-items:stretch; gap:8px }
+  .personal-location button { height:38px }
   .personal-rule-tools { gap:6px }
   .personal-rule-tools button { font-size:12px; padding:5px 6px; min-height:36px }
   .personal-rule-tools .personal-date-toggle { padding-inline:0; gap:2px }

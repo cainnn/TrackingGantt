@@ -2,23 +2,35 @@ import type { NextRequest } from 'next/server'
 import { body, id, InputError, label, teamApi } from '@/lib/server/teamApi'
 import { lockPlan } from '@/lib/server/planRevision'
 import { nextTaskCode } from '@/lib/server/taskCode'
-import { addPersonalLinks, personalLinksMatch, personalOptions, personalTaskMember } from '@/lib/server/personalTaskLinks'
+import { addPersonalLinks, personalLinksMatch, personalContext, personalTaskMember } from '@/lib/server/personalTaskLinks'
+import { applyPersonalLayout, movePersonalTasks } from '@/lib/server/personalTaskLayout'
+import { readPlacement, planInsertion, PlacementError } from '@/lib/personalTaskPlacement'
 import { PersonalRuleError, planPersonalTask, readPersonalRules } from '@/lib/personalTaskConditions'
 import { personalTaskSpan } from '@/lib/personalTask'
 import { addLifecycle } from '@/lib/taskLifecycle'
 
-const allowed = new Set(['requestId', 'name', 'start', 'hours', 'expectedEnd', 'note', 'rules'])
+const allowed = new Set(['requestId', 'name', 'start', 'hours', 'expectedEnd', 'note', 'rules', 'placement'])
 type Params = {params: Promise<{id:string}>}
 
 export async function GET(req:NextRequest,{params}:Params) {
   const {id:projectId}=await params
   return teamApi(req,async(db,user)=>{
     await personalTaskMember(db,user,projectId,false)
-    return personalOptions(db,projectId)
+    return (await personalContext(db,projectId,user.userId)).options
   })
 }
 
-/** Append one task, its account assignment and direct links in the same transaction.
+export async function PATCH(req:NextRequest,{params}:Params) {
+  const {id:projectId}=await params
+  return teamApi(req,async(db,user)=>{
+    const input=await body(req)
+    await lockPlan(db,id(projectId))
+    await personalTaskMember(db,user,projectId,true)
+    return movePersonalTasks(db,projectId,user.userId,input)
+  })
+}
+
+/** Insert one task, its account assignment and direct links in the same transaction.
  * Never run an editor's full-plan save, hierarchy repair or cascade here. */
 export async function POST(req: NextRequest, {params}: Params) {
   const {id: projectId} = await params
@@ -34,13 +46,21 @@ export async function POST(req: NextRequest, {params}: Params) {
     const member = await personalTaskMember(db,user,projectId,true)
     const initial = personalTaskSpan(input.start, input.hours, member.project_settings)
     if (!initial) throw new InputError('请填写有效的开始时间和正整数小时。')
-    let rules, options, plan
+    let rules, options, plan, placement, insertion, rows
     try {
       rules = readPersonalRules(input.rules)
-      options = rules.links.length ? await personalOptions(db,projectId) : {tasks:[],edges:[]}
+      placement = readPlacement(input.placement)
+      const {parentId}=placement
+      if (rules.links.some(link=>link.taskId===parentId)) throw new InputError('父任务不能同时作为前置或后续。')
+      const located = !!(placement.parentId || placement.anchorId)
+      const context = located || rules.links.length ? await personalContext(db,projectId,user.userId,located)
+        : {rows:[],options:{tasks:[],edges:[],parents:[]}}
+      rows=context.rows
+      options=context.options
+      if(located) insertion=planInsertion(rows,placement,options.parents,taskId)
       plan = planPersonalTask(initial,input.hours,member.project_settings,options,rules,taskId)
     } catch(error) {
-      if (error instanceof PersonalRuleError) throw new InputError(error.message)
+      if (error instanceof PersonalRuleError || error instanceof PlacementError) throw new InputError(error.message)
       throw error
     }
     const {span,autoSchedule}=plan
@@ -50,12 +70,12 @@ export async function POST(req: NextRequest, {params}: Params) {
     const code = await nextTaskCode(db, projectId)
     const inserted = await db.query(`INSERT INTO tasks
       (id,project_id,task_code,name,start_date,end_date,duration,duration_unit,note,order_index,auto_schedule,
-       constraint_type,constraint_date,deadline)
-      SELECT $1,$2,$3,$4,$5,$6,$7,'hour',$8,COALESCE(MAX(order_index),-1)+1,$9,$10,$11,$12
-      FROM tasks WHERE project_id=$2 AND NOT is_deleted ON CONFLICT (id) DO NOTHING`,
+       constraint_type,constraint_date,deadline,parent_id)
+      SELECT $1,$2,$3,$4,$5,$6,$7,'hour',$8,COALESCE($14::int,COALESCE(MAX(order_index),-1)+1),$9,$10,$11,$12,$13
+      FROM tasks WHERE project_id=$2 AND NOT is_deleted AND parent_id IS NULL ON CONFLICT (id) DO NOTHING RETURNING *`,
     [taskId, projectId, code, name, span.start_date, span.end_date, span.duration, note, autoSchedule,
-      rules.constraintType,rules.constraintDate,rules.deadline])
-    const result = {id:taskId, projectId, name}
+      rules.constraintType,rules.constraintDate,rules.deadline,placement.parentId,insertion?.order??null])
+    const result = {id:taskId, projectId, name, ...(insertion ? {number:insertion.number} : {})}
     if (!inserted.rowCount) {
       // A lost response may be retried. A collision never edits, reassigns or revives a task.
       const replay = await db.query(`SELECT 1 FROM tasks t JOIN task_lifecycle l ON l.task_id=t.id
@@ -64,13 +84,15 @@ export async function POST(req: NextRequest, {params}: Params) {
           AND t.note IS NOT DISTINCT FROM $6 AND l.created_by=$7 AND l.event_type='created'
           AND t.auto_schedule=$8 AND t.constraint_type=$9
           AND t.constraint_date IS NOT DISTINCT FROM $10 AND t.deadline IS NOT DISTINCT FROM $11
+          AND t.parent_id IS NOT DISTINCT FROM $12
           AND (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$7::uuid::text))`,
       [taskId, projectId, name, span.start_date, span.end_date, note, user.userId,autoSchedule,
-        rules.constraintType,rules.constraintDate,rules.deadline])
+        rules.constraintType,rules.constraintDate,rules.deadline,placement.parentId])
       if (!replay.rowCount || !await personalLinksMatch(db,projectId,taskId,rules.links))
         throw new InputError('新增请求已失效，请刷新后核对任务。', 409)
       return result
     }
+    if(insertion) await applyPersonalLayout(db,projectId,user.userId,[...rows,inserted.rows[0]],insertion.shifts,[placement.parentId])
     // Duration does not constitute a labor estimate or a time entry.
     const person = {userId:user.userId, username:member.username, hours:0, unestimated:true,
       ...(member.display_name && {displayName:member.display_name})}

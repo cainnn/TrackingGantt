@@ -100,6 +100,7 @@ module.exports = async function personalTaskScenario({db,api,url,token,limited,a
   console.log('PASS personal task API: zero assignments, grants, calendar, retry, concurrent appends, audit and unchanged team plan')
   if (process.argv.includes('--browser')) await verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,task,mine,existing})
   await verifyConditions({api,db,token,limited,commenter,outsider,project,viewOnly,empty,task,existing,work,submit,saved})
+  await require('./personal-task-placement.cjs')({api,db,token,limited,editor,commenter,create,grant,url,foreign:existing})
 }
 
 async function verifyConditions({api,db,token,limited,commenter,outsider,project,viewOnly,empty,task,existing,work,submit,saved}) {

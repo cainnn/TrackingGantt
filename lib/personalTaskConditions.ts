@@ -1,5 +1,6 @@
 import { CONSTRAINT_NEEDS_DATE } from '../components/GanttChart/constants'
 import { MIN_PER_HOUR } from './clientTime'
+import type { ParentChoice } from './personalTaskPlacement'
 import { isUuid } from './projectAccessPolicy'
 import { isWholeHour } from './projectPrecision'
 import { projectSettings, type ProjectSettings } from './projectSettings'
@@ -29,6 +30,7 @@ export interface LinkTarget {
 }
 export interface PersonalOptions {
   tasks:LinkTarget[]
+  parents?:ParentChoice[]
   edges:[string,string][]
 }
 export const relationNames = ['开始 → 开始', '开始 → 完成', '完成 → 开始', '完成 → 完成']

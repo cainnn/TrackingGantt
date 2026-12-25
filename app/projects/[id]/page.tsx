@@ -48,7 +48,7 @@ import { useBenefit } from '@/lib/client/useBenefit'
 import { PLAN_NAMES, MIN_PLAN, FEATURE_NAMES } from '@/lib/subscription'
 import ProjectGuide from '@/components/ProjectViews/ProjectGuide'
 import WorkspaceFilter from '@/components/ProjectViews/WorkspaceFilter'
-import TaskParticipation from '@/components/ProjectViews/TaskParticipation'
+import TaskParticipation, { type ParticipationHandle } from '@/components/ProjectViews/TaskParticipation'
 import { projectRoleLabel } from '@/lib/projectVisibility'
 import { isContributor } from '@/lib/projectRights'
 import { useWorkspace } from '@/lib/client/useWorkspace'
@@ -145,7 +145,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const modeInMenu = fullscreen || smallScreen
   const [progressHost, setProgressHost] = useState<HTMLDivElement | null>(null)
   const [historyHost, setHistoryHost] = useState<HTMLDivElement | null>(null)
-  const participation = useRef<{open:(id:string)=>void}>(null)
+  const participation = useRef<ParticipationHandle>(null)
   const viewNav = useRef<HTMLElement>(null)
   useEffect(() => {
     const nav = viewNav.current
@@ -459,7 +459,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         setColW(isHourlyProject(pr.value.time_granularity) ? 1440 : 28)
         dispatch(setTasks({ tasks: baseline.tasks, dependencies: baseline.dependencies }))
         dispatch(setProjectLines(baseline.lines))
-        setLoadedBaseline({ ...baseline, projectId })
+        setLoadedBaseline({ ...baseline, projectId, revision:saved.revision })
         dispatch(initializeDraft({ projectId, baseline: { ...baseline, descriptions: {} } }))
       } catch {
         if (!cancelled) router.push('/dashboard')
@@ -620,7 +620,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       }}>
       {participant&&workspaceView!=='sheets'&&
         <TaskParticipation openRef={participation} key={projectId+participant} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={participant}
-          hourly={isMinute} onLocate={locateTask}
+          hourly={isMinute} onLocate={locateTask} gantt={workspaceView==='gantt'} revision={loadedBaseline?.revision}
           onPlanSaved={()=>{workspace.reload();requestAnimationFrame(livePlan.check)}}
           tasks={displayedTasks} selected={selectedIds[0]} workspace={viewWorkspace} progressMode={progressMode}
           statusDate={progressStatusDate} settings={activeSettings} busy={!workspace.ready||workspace.loading||workspace.saving}
@@ -749,6 +749,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex" inert={workspaceView !== 'gantt'} style={workspaceView !== 'gantt' ? { visibility: 'hidden' } : undefined}>
         <div className="flex-1 min-w-0 overflow-hidden">
           {loadedBaseline?.projectId === projectId && !layouts.loading ? <GanttChart onCollaborate={collaborate} onTaskColor={workspace.ready&&!isViewOnly?(taskId,color)=>void workspace.save({action:'task',taskId,patch:{color}}):undefined} assignmentMeta={viewWorkspace.taskMeta} onAllocate={workspace.ready&&!isViewOnly?setAllocation:undefined}
+            personalActions={participant&&isContributor(participant)&&collaborate&&workspaceView==='gantt'?{
+              userId:user.id,create:(id,where)=>participation.current?.create(id,where),move:move=>participation.current?.move(move),
+            }:undefined}
             projectId={projectId}
             isMinute={isMinute}
             statusDate={chartDate}

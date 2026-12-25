@@ -1531,7 +1531,8 @@ export default function GanttToolbar({
             <GanttLinks key={projectId} projectId={projectId} readOnly={!!readOnly} historical={!!viewSnapshot} dirty={hasChanges} />
             {sep}
           </>}
-          <GanttViewMenu value={appearance} onChange={onAppearanceChange} canAdd={!readOnly && !viewSnapshot}
+          <GanttViewMenu value={appearance} onChange={onAppearanceChange} canAdd={!viewSnapshot && (!readOnly ||
+            (!shared && user?.role!=='view' && isContributor(currentProject?.project_right)))}
             indicators={indicators} onIndicatorsChange={onIndicatorsChange}
             renderLayouts={viewControls} canSaveLayout={!shared} />
         </div>}

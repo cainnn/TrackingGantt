@@ -16,9 +16,10 @@ interface Props {
   editor: GroupEditor | null
   onEdit: (editor: GroupEditor | null) => void
   onCreate: (name: string, again: boolean) => boolean
+  onPersonalCreate?: () => void
 }
 
-export default function GroupAddRow({ parent, level, top, height, adjacent, sequence, disabled, editor, onEdit, onCreate }: Props) {
+export default function GroupAddRow({ parent, level, top, height, adjacent, sequence, disabled, editor, onEdit, onCreate, onPersonalCreate }: Props) {
   const [name, setName] = useState('')
   const row = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -66,14 +67,15 @@ export default function GroupAddRow({ parent, level, top, height, adjacent, sequ
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m-9 0 9-9" /></svg>
       </button>
     </form> : <div className="group-add-actions">
-      <button type="button" data-add-kind="task" disabled={disabled} onClick={() => open(false)}
+      <button type="button" data-add-kind="task" className={onPersonalCreate?'personal-task-add':undefined}
+        disabled={disabled} onClick={() => onPersonalCreate?onPersonalCreate():open(false)}
         title={`在「${owner}」中添加任务`}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" /><path d="M8 4.5v7M4.5 8h7" /></svg>
-        添加任务
+        {onPersonalCreate?'新增任务':'添加任务'}
       </button>
-      <span aria-hidden="true" />
+      {!onPersonalCreate&&<><span aria-hidden="true" />
       <button type="button" data-add-kind="milestone" disabled={disabled} onClick={() => open(true)}
-        title={`在「${owner}」中添加里程碑`}>添加里程碑</button>
+        title={`在「${owner}」中添加里程碑`}>添加里程碑</button></>}
       {parent && <small title={owner} data-number={sequence ?? undefined} data-adjacent={adjacent || undefined} aria-hidden="true">{owner}</small>}
     </div>}
   </div>

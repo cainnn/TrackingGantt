@@ -13,6 +13,15 @@ const apply = (tasks: Task[], updates: Task[]) => tasks.map(t => updates.find(u 
 const siblings = (tasks: Task[], parent: string | null = null) => tasks.filter(t => t.parent_id === parent)
   .sort((a, b) => a.order_index - b.order_index).map(t => t.id)
 
+test('dropping into a group appends after children, including hidden rows, and rejects cycles',()=>{
+  const tasks=[task('a',null,0),task('b',null,1),task('c','a',0),task('d','c',0)]
+  const plan=buildTaskRowMove(tasks,['b'],'a','inside')
+  assert.equal(plan.parentId,'a')
+  assert.deepEqual(siblings(apply(tasks,plan.updates),'a'),['c','b'])
+  assert.ok(buildTaskRowMove(tasks,['a'],'c','inside').invalidReason)
+  assert.ok(buildTaskRowMove([...tasks,{...task('m',null,2),is_milestone:true}],['b'],'m','inside').invalidReason)
+})
+
 test('dragging up and down reorders siblings while preserving task fields', () => {
   const tasks = [task('a', null, 0), task('b', null, 1), task('c', null, 2)]
   for (const [id, target, position, expected] of [

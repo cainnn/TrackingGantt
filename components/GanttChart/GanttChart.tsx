@@ -13,6 +13,7 @@ import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { durationSettings } from '@/lib/projectSettings'
 import { hasHourBoundary, hasHourTime } from '@/lib/projectPrecision'
 import { isContributor } from '@/lib/projectRights'
+import { canMovePersonalTask, canUseParent, type PersonalActions } from '@/lib/personalTaskPlacement'
 import DurationInput from '../DurationInput'
 import { convertEntry, durationEntry, enteredHours, ganttDurationLabel, type DurationEntry } from '@/lib/durationEntry'
 import { calendarDay, durationValue, taskWorkMinutes } from '@/lib/workCalendar'
@@ -244,6 +245,7 @@ interface ConnectState {
 // ─── Props ─────────────────────────────────────────────────────────────────
 interface Props {
   onCollaborate?:(id:string)=>void
+  personalActions?:PersonalActions
   onTaskColor?:(taskId:string,color:string|null)=>void
   assignmentMeta?:Record<string,TaskMeta>
   onAllocate?:(target:AllocationTarget)=>void
@@ -280,7 +282,7 @@ interface Props {
 }
 
 export default function GanttChart({
-  projectId, assignmentMeta,onTaskColor,onCollaborate, onAllocate,
+  projectId, assignmentMeta,onTaskColor,onCollaborate, personalActions, onAllocate,
   isMinute = false,
   statusDate,
   colW: colWProp,
@@ -1120,12 +1122,14 @@ export default function GanttChart({
 
 
   // Only offer creation when the result can stay visible in its group.
-  const canAddInGroup = !readOnly && !viewSnapshot && !workspaceFiltered && !chartFiltered
+  const personalRows = readOnly && !viewSnapshot ? personalActions : undefined
+  const canAddInGroup = (!readOnly || !!personalRows) && !viewSnapshot && !workspaceFiltered && !chartFiltered
   const showGroupActions = canAddInGroup && appearance.advanced
   const editingParent = canAddInGroup && !showGroupActions ? groupEditor?.parentId ?? undefined : undefined
   // Flat and empty projects have no group footer. Keep their single shortcut
   // outside the row index so it never becomes a selectable or draggable task.
-  const showRootActions = canAddInGroup && summarySet.size === 0 && (appearance.advanced || groupEditor?.parentId === null)
+  const showRootActions = canAddInGroup && (summarySet.size === 0 || !!personalRows) &&
+    (appearance.advanced || groupEditor?.parentId === null || (!!personalRows && !tasks.length))
   const { slots, taskPositions: rowIdx, addPositions } = useMemo(
     () => ganttRowLayout(displayRows, showGroupActions, editingParent), [displayRows, showGroupActions, editingParent])
   // Re-anchor both scroll panes by task, not by the old pixel offset. A saved
@@ -1472,18 +1476,25 @@ export default function GanttChart({
   }, [scheduleEnabled, getSvgX, dateToX, summarySet, deps, readOnly])
 
   // ── Row drag handle: mousedown ──────────────────────────────────────────
+  const canDragRow = useCallback((id:string) => {
+    if(!readOnly)return true
+    const task=taskById.get(id)
+    return !!personalRows && !!task && !inactiveSet.has(id) &&
+      canMovePersonalTask(task,summarySet.has(id),assignmentMeta?.[id],personalRows.userId)
+  },[readOnly,personalRows,taskById,inactiveSet,summarySet,assignmentMeta])
   const onRowDragStart = useCallback((e: React.MouseEvent, taskId: string) => {
     rowDragJustEnded.current = false
-    if (readOnly || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || (sortCol && sortDir)) return
+    if (!canDragRow(taskId) || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || (sortCol && sortDir)) return
     if ((e.target as HTMLElement).closest('input, button, select, textarea, a')) return
     e.preventDefault()
-    const session = { taskId, taskIds: selectedIds.includes(taskId) ? [...selectedIds] : [taskId], startY: e.clientY, dragging: false }
+    const taskIds = selectedIds.includes(taskId) && selectedIds.every(canDragRow) ? [...selectedIds] : [taskId]
+    const session = { taskId, taskIds, startY: e.clientY, dragging: false }
     rowDragSession.current = session
     rowPointer.current = { x: e.clientX, y: e.clientY }
     rowDropIndex.current = null
     setDropIdx(null)
     setRowDrag({ ...session })
-  }, [readOnly, selectedIds, sortCol, sortDir])
+  }, [canDragRow, selectedIds, sortCol, sortDir])
 
   // List dragging is independent of timeline dragging. RAF keeps edge scrolling
   // moving even while the pointer is held still; drop markers never shift rows.
@@ -1497,13 +1508,13 @@ export default function GanttChart({
       rowDropIndex.current = null
       setRowDrag(null); setDropIdx(null); setRowDragPoint(null)
     }
-    if (readOnly) { cancel(); return }
+    if (!session.taskIds.every(canDragRow)) { cancel(); return }
     const locate = () => {
       const el = leftRef.current, point = rowPointer.current
       if (!el) return
       const rect = el.getBoundingClientRect()
       const inside = point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
-      const index = inside ? Math.min(slots.length, Math.max(0, Math.round(((point.y - rect.top) / scale + el.scrollTop) / ROW_H))) : null
+      const index = inside ? Math.min(slots.length, Math.max(0, ((point.y - rect.top) / scale + el.scrollTop) / ROW_H)) : null
       rowDropIndex.current = index
       setDropIdx(index)
       setRowDragPoint(point)
@@ -1547,6 +1558,12 @@ export default function GanttChart({
         if (target) {
           const plan = buildTaskRowMove(tasks, session.taskIds, target.target.id, target.position)
           if (!plan.invalidReason && plan.updates.length) {
+            if(readOnly) {
+              if(target.position==='inside') setExpanded(prev=>({...prev,[target.target.id]:true}))
+              personalRows?.move({taskIds:session.taskIds,targetId:target.target.id,side:target.position})
+              cancel()
+              return
+            }
             const updates = new Map(plan.updates.map(t => [t.id, t]))
             const next = tasks.map(t => updates.get(t.id) ?? t)
             for (const summary of rollupSummaryTasks(next)) updates.set(summary.id, summary)
@@ -1575,7 +1592,7 @@ export default function GanttChart({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', cancel)
     }
-  }, [scheduleOptions, !!rowDrag, readOnly, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll, ROW_H, scale])
+  }, [scheduleOptions, !!rowDrag, readOnly, personalRows, canDragRow, tasks, deps, slots.length, rowDropTarget, dispatch, onLeftBodyScroll, ROW_H, scale])
 
   // ── 节流函数：限制setState频率，trailing 确保最后一帧一定生效 ──────────
   const throttleTimer = useRef<NodeJS.Timeout | null>(null)
@@ -2540,7 +2557,7 @@ export default function GanttChart({
 
   const handleCtxIndent = useCallback((taskId: string) => {
     setCtxMenu(null)
-    if (readOnly || viewSnapshot || draftBusy) return
+    if (!canDragRow(taskId) || viewSnapshot || draftBusy) return
     const task = taskById.get(taskId)
     if (!task || task.is_deleted) return
     const anchor = tasks
@@ -2549,6 +2566,16 @@ export default function GanttChart({
     if (!anchor) { setGridNotice('同级的第一项无法继续缩进。'); return }
     if (anchor.is_milestone) { setGridNotice('前一项是里程碑，不能包含子任务。'); return }
     const depsToRemove = deps.filter(d => d.from_task_id === anchor.id || d.to_task_id === anchor.id)
+    if(readOnly) {
+      if(!personalRows || inactiveSet.has(anchor.id) || !canUseParent(anchor,summarySet.has(anchor.id),!!depsToRemove.length,assignmentMeta?.[anchor.id],personalRows.userId)) {
+        setGridNotice('前一项无法作为父任务，请选择可用的分组。')
+        return
+      }
+      setExpanded(prev=>({...prev,[anchor.id]:true}))
+      setGridNotice('')
+      personalRows.move({taskIds:[taskId],targetId:anchor.id,side:'inside'})
+      return
+    }
     if (depsToRemove.length && !confirm(`缩进后「${anchor.name}」将成为摘要任务，需移除它的 ${depsToRemove.length} 条依赖关系。继续缩进吗？`)) return
     dispatch(labelDraftStep({ label: '缩进为子任务', directTaskIds: [taskId] }))
     setExpanded(prev => ({ ...prev, [anchor.id]: true }))
@@ -2562,14 +2589,19 @@ export default function GanttChart({
     const remainDeps = deps.filter(d => !depsToRemove.some(x => x.id === d.id))
     const nextTasks = tasks.map(t => t.id === taskId ? movedTask : t)
     recascade(remainDeps, nextTasks)
-  }, [dispatch, tasks, taskById, deps, recascade, draftBusy, readOnly, viewSnapshot])
+  }, [dispatch, tasks, taskById, deps, recascade, draftBusy, readOnly, viewSnapshot, canDragRow, personalRows, inactiveSet, summarySet, assignmentMeta])
 
   const handleCtxOutdent = useCallback((taskId: string) => {
     setCtxMenu(null)
     const task = tasks.find(t => t.id === taskId)
-    if (readOnly || viewSnapshot || draftBusy || !task || task.is_deleted) return
+    if (!canDragRow(taskId) || viewSnapshot || draftBusy || !task || task.is_deleted) return
     const parent = task.parent_id ? taskById.get(task.parent_id) : null
     if (!parent || parent.is_deleted) { setGridNotice('顶层任务无需再提升。'); return }
+    if(readOnly) {
+      setGridNotice('')
+      personalRows?.move({taskIds:[taskId],targetId:parent.id,side:'after'})
+      return
+    }
     dispatch(labelDraftStep({ label: '提升一级', directTaskIds: [taskId] }))
     setGridNotice('')
 
@@ -2593,7 +2625,7 @@ export default function GanttChart({
       return u ?? t
     })
     recascade(remainDeps, nextTasks)
-  }, [dispatch, tasks, taskById, deps, recascade, draftBusy, readOnly, viewSnapshot])
+  }, [dispatch, tasks, taskById, deps, recascade, draftBusy, readOnly, viewSnapshot, canDragRow, personalRows])
 
   const handleCtxRemoveAllDeps = useCallback((taskId: string) => {
     setCtxMenu(null)
@@ -3032,7 +3064,7 @@ export default function GanttChart({
           setExpanded(prev => ({ ...prev, [task.id]: e.key === 'ArrowDown' }))
           return
         }
-        if (!readOnly && !viewSnapshot && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (canDragRow(task.id) && !viewSnapshot && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
           e.preventDefault(); e.stopPropagation()
           if (draftBusy || e.repeat) return
           if (workspaceFiltered || chartFiltered || (sortCol && sortDir)) {
@@ -3395,11 +3427,13 @@ export default function GanttChart({
           {renderedSlots.map(({ kind, row, index, taskIndex: i }) => {
             const t = row.task
             if (kind === 'add') return <GroupAddRow key={'add-' + t.id} parent={t} level={row.level}
-              top={index * ROW_H} height={ROW_H} sequence={wbsMap.get(t.id)!} disabled={draftBusy}
+              top={index * ROW_H} height={ROW_H} sequence={wbsMap.get(t.id)!} disabled={draftBusy||!!personalRows&&inactiveSet.has(t.id)}
+              onPersonalCreate={personalRows?()=>personalRows.create(t.id,'inside'):undefined}
               adjacent={slots[index - 1]?.kind === 'add' || slots[index + 1]?.kind === 'add'}
               editor={groupEditor?.parentId === t.id ? groupEditor : null}
               onEdit={setGroupEditor} onCreate={createGroupChild} />
             const sel = selectedSet.has(t.id)
+            const movable = canDragRow(t.id)
             const isEditing = editId === t.id
             const isDraggingThis = rowDrag?.dragging && movingRowIds.has(t.id)
             const incomingDeps = dependencyIndex.incoming.get(t.id) ?? []
@@ -3463,10 +3497,11 @@ export default function GanttChart({
                        className="flex items-center border-r border-gray-100 h-full flex-none flex-shrink-0 relative group/wbs">
                     {/* Drag handle */}
                     <div
-                      className={`flex items-center justify-center w-5 h-full flex-none ${readOnly || (sortCol && sortDir) ? 'cursor-default opacity-25' : 'cursor-grab active:cursor-grabbing text-slate-400 hover:bg-blue-100 hover:text-blue-600'}`}
+                      className={`flex items-center justify-center w-5 h-full flex-none ${!movable || (sortCol && sortDir) ? 'cursor-default opacity-25' : 'cursor-grab active:cursor-grabbing text-slate-400 hover:bg-blue-100 hover:text-blue-600'}`}
                       onMouseDown={e => { e.stopPropagation(); onRowDragStart(e, t.id) }}
                       data-task-drag-handle={t.id}
-                      title={sortCol && sortDir ? '请先取消列排序，再拖动任务' : '拖动排序'}
+                      aria-disabled={!movable||!!(sortCol&&sortDir)}
+                      title={!movable ? personalRows?'只能拖动本人的末级任务':'只读任务' : sortCol && sortDir ? '请先取消列排序，再拖动任务' : '拖动排序'}
                     >
                       <svg viewBox="0 0 6 10" width="6" height="10" fill="#9ca3af">
                         <circle cx="1.5" cy="1.5" r="1" /><circle cx="4.5" cy="1.5" r="1" />
@@ -3490,12 +3525,12 @@ export default function GanttChart({
 
                   {/* ── Name cell ─────────────────────────────────── */}
                   <div data-grid-part="name" style={{ width: nameColW - actionWidth, minWidth: MIN_NAME_W - actionWidth, paddingLeft: 'calc(4px + ' + row.level + ' * var(--task-indent, 16px))',
-                         cursor: !readOnly && !isEditing && !(sortCol && sortDir) ? 'grab' : undefined }}
+                         cursor: movable && !isEditing && !(sortCol && sortDir) ? 'grab' : undefined }}
                        className={`flex items-center border-r border-gray-100 h-full flex-none overflow-hidden ${isEditing ? '' : cellRing('name')}`}
                        data-task-cell={t.id}
                        data-col="name" onClick={pickCell('name')}
                        onMouseDown={e => { if (!isEditing) onRowDragStart(e, t.id) }}
-                       title={readOnly ? onCollaborate&&!row.hasChildren?'双击打开任务协作':undefined : sortCol && sortDir ? '请先取消列排序，再拖动任务' : '按住任务名称上下拖动；双击编辑名称'}
+                       title={movable && sortCol && sortDir ? '请先取消列排序，再拖动任务' : readOnly ? movable?'按住任务名称上下拖动，双击打开任务协作':onCollaborate&&!row.hasChildren?'双击打开任务协作':undefined : '按住任务名称上下拖动，双击编辑名称'}
                        onDoubleClick={() => {
                          if (onCollaborate && !row.hasChildren) onCollaborate(t.id)
                          else if (!readOnly) { setEditId(t.id); setEditName(t.name) }
@@ -3536,6 +3571,13 @@ export default function GanttChart({
                         </span>
                     }
 
+                    {(personalRows||!readOnly) && !isEditing && <span className="task-row-shortcuts task-row-insert">
+                      <button type="button" title="在下方新增同级任务" aria-label={`在「${t.name}」下方新增任务`} data-add-after={t.id}
+                        onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}
+                        onClick={e=>{e.stopPropagation();if(personalRows)personalRows.create(t.id,'after');else handleCtxAddBelow(t.id)}}>
+                        <WorkspaceIcon name="plus" size={15}/>
+                      </button>
+                    </span>}
                     {!readOnly && !isEditing && <span className="task-row-shortcuts">
                       <button type="button" title="任务设置 (Shift + Enter)" aria-label={`编辑「${t.name}」的任务设置`}
                         onMouseDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}
@@ -3925,11 +3967,14 @@ export default function GanttChart({
           })}
           {showRootActions && <GroupAddRow parent={null} level={-1}
             top={slots.length * ROW_H} height={ROW_H} sequence={null} disabled={draftBusy} adjacent={false}
+            onPersonalCreate={personalRows?()=>personalRows.create(null,'inside'):undefined}
             editor={groupEditor?.parentId === null ? groupEditor : null}
             onEdit={setGroupEditor} onCreate={createGroupChild} />}
           {rowDrag?.dragging && dropIdx !== null && (
             <div data-task-drop-indicator aria-hidden="true" className="absolute inset-x-0 z-10 pointer-events-none"
-                 style={{ top: Math.max(0, dropIdx * ROW_H - 1), height: 2, background: rowDrop?.plan.invalidReason ? '#ef4444' : '#2563eb' }} />
+                 style={rowDrop?.position==='inside' ?
+                   { top:Math.floor(dropIdx)*ROW_H,height:ROW_H,border:'2px solid '+(rowDrop.plan.invalidReason?'#ef4444':'#2563eb'),background:'#2563eb12' } :
+                   { top: Math.max(0, Math.round(dropIdx) * ROW_H - 1), height: 2, background: rowDrop?.plan.invalidReason ? '#ef4444' : '#2563eb' }} />
           )}
           </div>
           {/* 补偿右侧水平滚动条高度，使左右面板底部对齐 */}
@@ -3944,7 +3989,7 @@ export default function GanttChart({
                borderColor: rowDrop?.plan.invalidReason ? '#ef4444' : '#3b82f6' }}>
           <div className="font-medium text-gray-800">移动 {movingRows.roots.length} 个任务{movingRows.ids.length > movingRows.roots.length ? '（含子任务）' : ''}</div>
           {rowDrop?.plan.invalidReason ? <div className="mt-1 text-red-600">{rowDrop.plan.invalidReason}</div>
-            : rowDrop ? <><div className="mt-1 text-blue-700">放到「{rowDrop.target.name}」{rowDrop.position === 'before' ? '上方' : '下方'}</div>
+            : rowDrop ? <><div className="mt-1 text-blue-700">放到「{rowDrop.target.name}」{rowDrop.position === 'inside' ? '组内末尾' : rowDrop.position === 'before' ? '上方' : '下方'}</div>
               <div className="mt-1 text-gray-500">{rowDrop.plan.parentId ? `父任务：${tasks.find(t => t.id === rowDrop.plan.parentId)?.name ?? ''}` : '顶级任务'} · Esc 取消</div></>
             : <div className="mt-1 text-gray-500">移回左侧任务列表后放置 · Esc 取消</div>}
         </div>, document.body,
@@ -4784,6 +4829,19 @@ export default function GanttChart({
         if (onCollaborate && !summarySet.has(tid)) groups[0].unshift({
           label:'任务协作',icon:'settings',run:()=>{close();onCollaborate(tid)},
         })
+        if(personalRows) {
+          const linked=deps.some(d=>d.from_task_id===tid||d.to_task_id===tid)
+          const parentAllowed=!inactiveSet.has(tid) && canUseParent(task,summarySet.has(tid),linked,assignmentMeta?.[tid],personalRows.userId)
+          groups.push([
+            {label:'上方插入任务',icon:'add',run:()=>{close();personalRows.create(tid,'before')}},
+            {label:'下方新增任务',icon:'add',run:()=>{close();personalRows.create(tid,'after')}},
+            {label:'添加子任务',icon:'child',disabled:!parentAllowed,run:()=>{close();personalRows.create(tid,'inside')}},
+          ])
+          if(canDragRow(tid))groups.push([
+            {label:'缩进为子任务',icon:'indent',disabled:!tasks.some(t=>!t.is_deleted&&t.parent_id===task.parent_id&&t.order_index<task.order_index),run:()=>handleCtxIndent(tid)},
+            {label:'提升一级',icon:'outdent',disabled:!task.parent_id,run:()=>handleCtxOutdent(tid)},
+          ])
+        }
         if(!readOnly&&!viewSnapshot){
           const summary=summarySet.has(tid)
           const links=deps.filter(d=>d.from_task_id===tid||d.to_task_id===tid)

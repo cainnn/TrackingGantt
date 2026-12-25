@@ -34,21 +34,22 @@ export function taskMoveSelection(tasks: Task[], selectedIds: string[]) {
 }
 
 /** Move selected branches next to a real task, never by a filtered row index. */
-export function buildTaskRowMove(tasks: Task[], selectedIds: string[], targetId: string, position: 'before' | 'after') {
+export function buildTaskRowMove(tasks: Task[], selectedIds: string[], targetId: string, position: 'before' | 'after' | 'inside') {
   const target = tasks.find(t => t.id === targetId && !t.is_deleted)
   const live = tasks.filter(t => !t.is_deleted && t.project_id === target?.project_id)
   const selection = taskMoveSelection(live, selectedIds)
   const result = { updates: [] as Task[], movedIds: selection.ids, rootIds: selection.roots.map(t => t.id),
-    parentId: target?.parent_id ?? null, invalidReason: '' }
+    parentId: position==='inside' ? targetId : target?.parent_id ?? null, invalidReason: '' }
   if (!target || !selection.roots.length) return { ...result, invalidReason: '没有可移动的任务' }
+  if(position==='inside' && target.is_milestone) return {...result,invalidReason:'里程碑不能包含子任务'}
   if (selection.ids.includes(target.id) || (target.parent_id && selection.ids.includes(target.parent_id))) {
     return { ...result, invalidReason: '不能移到自身或子任务内' }
   }
   const rootIds = new Set(result.rootIds)
-  const parentId = target.parent_id ?? null
+  const parentId = result.parentId
   const siblings = live.filter(t => (t.parent_id ?? null) === parentId && !rootIds.has(t.id))
     .sort((a, b) => a.order_index - b.order_index)
-  const at = siblings.findIndex(t => t.id === target.id) + (position === 'after' ? 1 : 0)
+  const at = position==='inside' ? siblings.length : siblings.findIndex(t => t.id === target.id) + (position === 'after' ? 1 : 0)
   siblings.splice(at, 0, ...selection.roots)
   const affectedParents = new Set([parentId, ...selection.roots.map(t => t.parent_id ?? null)])
   for (const parent of affectedParents) {

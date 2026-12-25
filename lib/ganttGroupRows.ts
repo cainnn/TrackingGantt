@@ -45,8 +45,13 @@ export function ganttRowLayout<T extends GroupRow>(rows: T[], editable: boolean,
 
 /** The boundary above an add row is inside the group. A preceding add row
  * represents its entire branch, so its owner is the last direct child. */
-export function ganttDropTarget<T extends GroupRow['task']>(slots: Slot<{ task: T }>[], index: number | null) {
-  if (index === null || index < 0 || index > slots.length) return null
+export function ganttDropTarget<T extends GroupRow['task']>(slots: Slot<{ task: T;hasChildren:boolean }>[], pointer: number | null) {
+  if (pointer === null || pointer < 0 || pointer > slots.length) return null
+  // The center band of a group is a drop zone even when it is collapsed.
+  const hovered=slots[Math.floor(pointer)]
+  if(hovered?.kind==='task' && hovered.row.hasChildren && !hovered.row.task.is_milestone && Math.abs(pointer%1-.5)<=.22)
+    return {target:hovered.row.task,position:'inside' as const}
+  const index=Math.round(pointer)
   const next = slots[index]
   if (next?.kind === 'task') return { target: next.row.task, position: 'before' as const }
   const previous = slots[index - 1]
