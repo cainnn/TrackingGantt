@@ -4,7 +4,8 @@ import bcrypt from 'bcryptjs'
 import pool from '@/lib/db'
 import {body,InputError,label} from '@/lib/server/teamApi'
 import {teamSession} from '@/lib/server/teamSession'
-import {canHonorInvitation,inviteDigest} from '@/lib/server/teamInvites'
+import {invitationScope,inviteDigest} from '@/lib/server/teamInvites'
+import {resolveInvitedTasks} from '@/lib/server/taskInvitations'
 import { conversionSource, convertResource } from '@/lib/server/convertResource'
 import {reservedUsername} from '@/lib/server/accountScope'
 import {checkHandoffInvite,finishInvitedHandoff} from '@/lib/server/accountHandoff'
@@ -23,7 +24,8 @@ export async function POST(req:NextRequest) {
     if (invite.project_id && !(await db.query('SELECT id FROM projects WHERE id=$1 AND team_id=$2 AND archived_at IS NULL FOR UPDATE', [invite.project_id, workspace.id])).rowCount) {
       throw new InputError('受邀项目目前不可用，请联系团队管理员', 410)
     }
-    if (!await canHonorInvitation(db,invite)) throw new InputError('邀请所需的权限已更改，请联系管理员重新邀请',410)
+    const scope=await invitationScope(db,invite)
+    if (!scope) throw new InputError('邀请所需的权限或任务已更改，请联系管理员重新邀请',410)
     if(invite.conversion_resource_id&&!includesBenefit(workspace.plan,'conversion'))throw new InputError(benefitMessage('conversion'),403)
     const source=invite.conversion_resource_id?await conversionSource(db,invite.project_id,invite.conversion_resource_id):null
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[invite.email])
@@ -53,6 +55,8 @@ export async function POST(req:NextRequest) {
       await db.query('COMMIT')
       return NextResponse.json({ok:true,value:{team:workspace.name,project:invite.project_name,projectId:invite.project_id,email:invite.email,existing:!!existing&&!activation,
         ...(activation&&{activation:true,username:existing.username}),...(handoff&&{handoff:true}),
+        ...(scope.tasks.length&&{taskCount:scope.tasks.filter(t=>t.eligible).length,
+          suggestedName:scope.tasks.find(t=>t.eligible)?.recipient}),
         projectRight:handoff?'admin':invite.project_right??invite.access_mode,accountRole:invite.account_role,conversion:source?.name}})
     }
     if(handoff&&data.acceptOwnership!==true)throw new InputError('请确认接管该项目')
@@ -72,6 +76,7 @@ export async function POST(req:NextRequest) {
     if(!activation)await db.query('INSERT INTO team_members(team_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[workspace.id,userId,invite.project_id?'member':invite.account_role])
     if(!activation && invite.project_id) await db.query('INSERT INTO project_memberships(project_id,user_id,access_mode,project_right) SELECT id,$2,$3,$5 FROM projects WHERE id=$1 AND team_id=$4 ON CONFLICT DO NOTHING',[invite.project_id,userId,invite.access_mode,workspace.id,invite.project_right])
     await db.query("UPDATE team_email_invites SET status='accepted' WHERE id=$1",[invite.id])
+    if(scope.tasks.length)await resolveInvitedTasks(db,invite.project_id,invite.id,scope.tasks,userId)
     if(handoff)await finishInvitedHandoff(db,invite,handoff)
     if(source) await convertResource(db,invite.project_id,source.id,userId)
     const response=await teamSession(db,req,userId,workspace.id)

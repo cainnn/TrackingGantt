@@ -108,6 +108,7 @@ export async function applyImportedDetails(db:PoolClient, project:string, user:J
     const meta:TaskMeta = {...taskMeta[row.id],...row.meta}
     if (row.assignments) {
       if(costs)reassigned.push(row.id)
+      delete meta.pendingAssignee
       meta.people=[]
       const people = new Set<string>(), virtual = new Set<string>()
       for (const a of row.assignments) {

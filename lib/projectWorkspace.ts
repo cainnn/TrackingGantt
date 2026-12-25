@@ -33,6 +33,8 @@ export interface TaskMeta {
   /** Derived from project labor assignments, never accepted from workspace patches. */
   labor?: import('./effort').EffortAssignment[]
   people?: PersonAllocation[]
+  /** Server-issued project invitation. Never use this label to grant access or report progress. */
+  pendingAssignee?: {inviteId:string;name:string}
   stage?: BoardStage
   /** Before automatic tracking updated the board. Null means the manual stage follows reported progress. */
   manualStage?: BoardStage | null
@@ -42,6 +44,7 @@ export interface TaskMeta {
 }
 export function assignedNames(task: Pick<Task, 'assignee'>, meta?: TaskMeta): string[] {
   const people=meta?.people?.map(person => person.displayName||person.username) ?? (task.assignee ? [task.assignee] : [])
+  if (!people.length && meta?.pendingAssignee) people.push(meta.pendingAssignee.name+'（待接受）')
   return [...new Set([...people,...(meta?.virtualNames ?? [])])]
 }
 export interface Resource { workdays?:number[]; name: string; hoursPerDay: number }

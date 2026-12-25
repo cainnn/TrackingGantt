@@ -56,6 +56,7 @@ export async function convertResource(db:PoolClient, project:string, resource:st
     }
     const transfer={userId,username:member.username,hours,convertedCostCents,...(dailyHours&&{dailyHours})}
     current.task_meta[task.id]={...entry,people:prior?people.map(p=>p.userId===userId?transfer:p):[...people,transfer]}
+    delete current.task_meta[task.id].pendingAssignee
   }
   if(!current.resources.some(r=>r.name===member.username)){
     if(current.resources.length>=500) throw new InputError('项目人员容量表已满，请先调整',409)

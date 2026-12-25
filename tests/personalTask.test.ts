@@ -1,9 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { personalTaskSpan } from '../lib/personalTask'
+import { assignmentMessage, personalTaskSpan } from '../lib/personalTask'
+import { assignedNames, validateTaskMeta } from '../lib/projectWorkspace'
+import { canUseParent } from '../lib/personalTaskPlacement'
+import type { Task } from '../types'
 import { canCreatePersonalTask, grantFor, PROJECT_RIGHTS } from '../lib/projectRights'
 import { projectSettings } from '../lib/projectSettings'
 import { taskWorkMinutes } from '../lib/workCalendar'
+
+test('the confirmation describes the actual recipient without showing mail or a link',()=>{
+  const task={id:'t',projectId:'p',name:'移交'}
+  assert.equal(assignmentMessage(task),'并分配给你')
+  assert.equal(assignmentMessage({...task,assignee:{id:'u',username:'staff',displayName:'赵工'}}),'并分配给「赵工」')
+  const invitation={name:'陈工',link:{email:'test@example.invalid',path:'/invite#private'},mailReady:false}
+  assert.equal(assignmentMessage({...task,invitation}),'，等待「陈工」接受邀请')
+})
+
+test('a pending assignee has a visible name but cannot be patched in or made a summary',()=>{
+  const pending={people:[],pendingAssignee:{name:'李工',inviteId:'pending'}}
+  assert.deepEqual(assignedNames({assignee:null},pending),['李工（待接受）'])
+  assert.throws(()=>validateTaskMeta({pendingAssignee:pending.pendingAssignee}))
+  assert.equal(canUseParent({} as Task,false,false,pending,'creator'),false)
+  assert.deepEqual(assignedNames({assignee:null},{...pending,people:[{userId:'id',username:'周工',hours:0}]}),['周工'])
+})
 
 const settings = {...projectSettings(), durationStep:'week' as const, calendar:{
   weekdays:[1,2,3,4,5], startHour:9, endHour:18, breakStart:12, breakEnd:13,

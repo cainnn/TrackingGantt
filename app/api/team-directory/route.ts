@@ -1,7 +1,8 @@
 import { allowed, requireBenefit } from '@/lib/server/benefits'
 import type {NextRequest} from 'next/server'
 import {teamApi,projectScope,id,amount,body,label,InputError} from '@/lib/server/teamApi'
-import {issueInvite,emailAddress} from '@/lib/server/teamInvites'
+import {issueInvite,emailAddress,renewTaskInvitation} from '@/lib/server/teamInvites'
+import {resolveInvitedTasks,taskBindings} from '@/lib/server/taskInvitations'
 import {enrollProjectMember,renewActivation} from '@/lib/server/pendingMembers'
 import {RESOURCE_KINDS} from '@/lib/teamWorkspace'
 import {conversionSource,convertResource} from '@/lib/server/convertResource'
@@ -165,7 +166,17 @@ export function POST(req:NextRequest) {
       if(!invite || (project && project!==invite.project_id)) throw new InputError('邀请不存在或已接受',404)
       if(invite.handoff_source_id)throw new InputError('请在超级管理中心的「账号迁移」中管理交接邀请',409)
       if(invite.project_id && !project && !managesProjectPeople(user,await projectScope(db,user,invite.project_id,true))) throw new InputError('需要项目人员管理权限',403)
-      if(data.action==='revoke'){await db.query("UPDATE team_email_invites SET status='revoked' WHERE id=$1",[invite.id]);return true}
+      const bindings=await taskBindings(db,invite)
+      if(data.action==='revoke'){
+        await db.query("UPDATE team_email_invites SET status='revoked' WHERE id=$1",[invite.id])
+        if(bindings.length)await resolveInvitedTasks(db,invite.project_id,invite.id,bindings)
+        return true
+      }
+      if(bindings.length){
+        const link=await renewTaskInvitation(db,invite)
+        const origin=(await db.query('SELECT public_url FROM team_mail_settings WHERE team_id=$1',[team])).rows[0]?.public_url
+        return {links:[origin?{...link,origin}:link]}
+      }
       if(invite.activation_user_id){
         const targetProject=scope??await projectScope(db,user,invite.project_id,true)
         return renewActivation(db,user,targetProject,invite.activation_user_id)

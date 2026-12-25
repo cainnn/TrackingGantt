@@ -18,7 +18,7 @@ export async function personalTaskMember(db:PoolClient,user:JwtPayload,projectId
     FROM projects p JOIN project_memberships m ON m.project_id=p.id
     JOIN users u ON u.id=m.user_id WHERE p.id=$1 AND m.user_id=$2 AND u.disabled_at IS NULL
     ${write?'FOR SHARE OF m':''}`,[projectId,user.userId])).rows[0]
-  if(!member) throw new InputError('请先加入项目，再给自己新增任务。',403)
+  if(!member) throw new InputError('请先加入项目，再新增任务。',403)
   return member
 }
 

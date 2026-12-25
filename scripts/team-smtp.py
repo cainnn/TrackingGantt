@@ -84,6 +84,8 @@ def main():
                 text += "\n\n打开下方链接设置密码即可激活账号，查看分配给你的任务。以后可用本邮箱和密码登录。"
             else:
                 text = "你收到了加入「" + data["team"] + "」的邀请。\n" + scope
+                if data.get("taskCount"):
+                    text += "\n接受后将负责 " + str(data["taskCount"]) + " 项任务，可在「我的任务」中查看。"
                 text += "\n\n请使用受邀邮箱打开链接，注册或用已有账号的密码接受邀请。"
             message.set_content(text + "链接自生成起 7 天内有效。\n\n" + data["url"] +
                                 "\n\n如果你不认识邀请方，请忽略此邮件，不要转发链接。")

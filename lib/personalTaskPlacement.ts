@@ -43,7 +43,7 @@ export function readPlacement(input:unknown):PersonalPlacement {
 export function canUseParent(task:Task, summary:boolean, linked:boolean, meta:TaskMeta|undefined, userId:string) {
   if(task.is_deleted || task.inactive || task.is_milestone) return false
   if(summary) return true
-  if(linked || meta?.virtualNames?.length || meta?.people?.some(p=>p.userId!==userId)) return false
+  if(linked || meta?.pendingAssignee || meta?.virtualNames?.length || meta?.people?.some(p=>p.userId!==userId)) return false
   return !task.assignee || explicitlyAssigned(meta,userId)
 }
 

@@ -191,7 +191,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           ...(prior?.unestimated&&!p.hours&&!dailyHours&&{unestimated:true}),
           ...(dailyHours&&{dailyHours}),...(cost!==undefined && {convertedCostCents:cost})}
       })
-      if(!body.keepLegacyName)current.task_meta[body.taskId]={...current.task_meta[body.taskId],people}
+      if(!body.keepLegacyName){
+        current.task_meta[body.taskId]={...current.task_meta[body.taskId],people}
+        // A subsequent explicit assignment supersedes an outstanding invitation.
+        delete current.task_meta[body.taskId].pendingAssignee
+      }
     }
     if (body.action === 'health') await client.query('UPDATE projects SET health_status=$2 WHERE id=$1', [id, body.health])
     const updated = (await client.query(`UPDATE project_workspace SET revision=revision+1, task_meta=$2::jsonb, resources=$3::jsonb, updated_at=NOW() WHERE project_id=$1 RETURNING *`, [id, JSON.stringify(current.task_meta), JSON.stringify(resources ?? current.resources)])).rows[0]
