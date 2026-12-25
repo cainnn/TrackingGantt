@@ -213,7 +213,8 @@ export default function DashboardPage() {
           <button className="sub-primary" onClick={()=>navigate('subscription')}>查看套餐与权益</button></section>:
         activeTab==='teams'?<Teams onEnter={()=>navigate('projects')} onSubscription={()=>navigate('subscription')}/>:
          activeTab==='message'?<Discussions key={user.teamId} projects={projects} userId={user.id} readOnly={isViewOnly}/>:activeTab==='time'||activeTab==='file'?<Activity key={user.teamId+activeTab} kind={activeTab} projects={projects} readOnly={isViewOnly}/>:
-         activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}/>:
+         activeTab==='load'||activeTab==='mine'||activeTab==='reports'?<Overview key={user.teamId+activeTab} view={activeTab} projects={projects}
+           onTaskCreated={()=>setRefresh(n=>n+1)}/>:
          activeTab === 'portfolios' ? <PortfolioManager projects={projects} readOnly={isViewOnly} /> : activeTab === 'users' && isAdministrator ? (
           <UserManagement key={user.teamId} teamId={user.teamId!} teamName={user.teamName || ''} projects={projects.length} onProjects={()=>navigate('projects')} />
         ) : showingArchive ? (

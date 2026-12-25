@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import type { TaskMeta } from '@/lib/projectWorkspace'
 import { LIST_STAGES } from '@/lib/projectTaskList'
@@ -18,13 +18,15 @@ interface Props {
   tasks:RegisterTask[]
   meta:Record<string,TaskMeta>
   personal?:boolean
+  createdId?:string
+  canCreate?:boolean
   onShowAllProjects?:()=>void
   refresh:()=>void
 }
 const size=50
 const options={incomplete:'未完成任务',all:'全部状态',finished:'已完成及已关闭',...LIST_STAGES}
 
-export default function TaskRegister({projects,tasks,meta,personal=false,onShowAllProjects,refresh}:Props) {
+export default function TaskRegister({projects,tasks,meta,personal=false,createdId,canCreate,onShowAllProjects,refresh}:Props) {
   const user=useAppSelector(s=>s.auth.user)
   const now=getNowYmdHm()
   const items=useMemo(()=>assignmentRows(tasks,projects,meta,user?.id??'',!!user&&user.role!=='view',now),
@@ -46,6 +48,20 @@ export default function TaskRegister({projects,tasks,meta,personal=false,onShowA
   const rows=useMemo(()=>arrangeAssignments(found.filter(r=>state==='all'||(state==='incomplete'?!r.finished:
     state==='finished'?r.finished:r.stage===state)),group,sort,reverse),[found,state,group,sort,reverse])
   const current=Math.min(page,Math.max(0,Math.ceil(rows.length/size)-1))
+  const revealed=useRef('')
+  useEffect(()=>{
+    if(!createdId || revealed.current===createdId || !items.some(item=>item.t.id===createdId)) return
+    const index=rows.findIndex(row=>row.t.id===createdId)
+    if(index<0){
+      setSearch('');setState('all');setMilestones(false);setOverdue(false)
+      return
+    }
+    revealed.current=createdId
+    setPage(Math.floor(index/size))
+    setFolded(keys=>keys.filter(key=>key!==rows[index].groupKey))
+    const frame=requestAnimationFrame(()=>document.querySelector('[data-register-task="'+createdId+'"]')?.scrollIntoView({block:'nearest'}))
+    return ()=>cancelAnimationFrame(frame)
+  },[createdId,items,rows])
   const fields=['任务名称','项目','已分配','开始日期','结束日期','计划工期','状态','完成比例（%）']
   function status(key:string) {setState(key);setPage(0);setFolded([])}
   function changeOrder(key:SortBy) {
@@ -97,7 +113,7 @@ export default function TaskRegister({projects,tasks,meta,personal=false,onShowA
           {(group==='project'||group==='wbs')&&p.progress_mode==='auto'&&
             <small>状态{r.hourly?'时间':'日期'} {r.cutoff?.slice(0,16).replace('T',' ')||'未设置'}</small>}
         </th></tr>)
-      if (!foldedGroup) row.push(<tr key={t.id} data-register-task={t.id} data-overdue={r.overdue||undefined}>
+      if (!foldedGroup) row.push(<tr key={t.id} data-register-task={t.id} data-created={t.id===createdId||undefined} data-overdue={r.overdue||undefined}>
         <td className="register-title"><Link href={'/projects/'+p.id+'?task='+t.id}>
           {group==='wbs'&&<b>{t.outline} </b>}{t.is_milestone?'◇ ':''}{t.name}</Link>{r.overdue&&<em>逾期</em>}</td>
         <td className="register-project">{p.name}</td>
@@ -116,7 +132,7 @@ export default function TaskRegister({projects,tasks,meta,personal=false,onShowA
       :onShowAllProjects?<><p>{personal?'这个项目还没有分配给你的任务':'这个项目暂无可查看的任务'}</p>
         <button type="button" onClick={onShowAllProjects}>查看全部项目的任务</button></>
       :personal?<><p>目前没有分配给你的任务</p>
-        <small>请核对当前工作区和登录账号。项目管理员可在「人员」中添加你的账号，再把任务分配给你。</small></>
+        <small>{canCreate?'点击上方「新增任务」，就能给自己安排工作。':'请核对当前工作区和登录账号。项目管理员可在「人员」中添加你的账号，再把任务分配给你。'}</small></>
       :<p>目前没有可查看的任务</p>}
     </div>}
     {rows.length>size&&<div className="resource-tools"><button disabled={!current} onClick={()=>setPage(current-1)}>上一页</button>

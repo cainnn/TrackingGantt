@@ -19,7 +19,7 @@ export const TASK_PRIORITIES = { urgent: '紧急', high: '高', normal: '普通'
 export type TaskPriority = keyof typeof TASK_PRIORITIES
 export interface PersonAllocation {
   userId:string; username:string; displayName?:string; hours:number
-  /** A previous text-only assignment had no estimate. Zero was not entered by its owner. */
+  /** No labor estimate has been entered, including for self-created tasks. */
   unestimated?:boolean
   convertedCostCents?:number; dailyHours?:import('./workloadCalendar').DailyHours
 }

@@ -625,7 +625,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       {participant&&workspaceView!=='sheets'&&
         <TaskParticipation openRef={participation} key={projectId+participant} project={projectId} projectName={currentProject?.name??''} userId={user.id} right={participant}
           hourly={isMinute} onLocate={locateTask}
-          onDurationSaved={()=>{workspace.reload();requestAnimationFrame(livePlan.check)}}
+          onPlanSaved={()=>{workspace.reload();requestAnimationFrame(livePlan.check)}}
           tasks={displayedTasks} selected={selectedIds[0]} workspace={viewWorkspace} progressMode={progressMode}
           statusDate={progressStatusDate} settings={activeSettings} busy={!workspace.ready||workspace.loading||workspace.saving}
           error={workspace.error} onSave={workspace.save} reload={workspace.reload}/>}

@@ -30,7 +30,8 @@ async function checkGanttRows(page) {
       return {
         adjacent: Math.abs(tabs.bottom - commands.top) <= 1,
         oneMenu: mobile
-          ? nav.children.length === 7 && nav.scrollWidth <= nav.clientWidth + 1
+          ? nav.children.length === 8 && [...nav.children].some(b=>b.textContent==='共享表格')
+            && nav.scrollWidth <= nav.clientWidth + 1
             && sameLine('.project-view-nav button,.project-guide-entry button,.project-fullscreen-toggle', nav.getBoundingClientRect())
             && sameLine('.project-menu-tools button,.project-menu-tools input', rect('.project-menu-tools'))
             && rect('.project-menu-tools').bottom <= nav.getBoundingClientRect().top + 1

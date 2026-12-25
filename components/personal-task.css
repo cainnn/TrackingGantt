@@ -1,0 +1,56 @@
+.task-participation .personal-task-add, .team-overview .resource-tools .personal-task-add {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none; margin-left:auto;
+  color:#1158b0; background:white; border:1px solid #aac9ed; border-radius:6px; padding:6px 12px; min-height:32px;
+  font-weight:550; font-size:13px; white-space:nowrap;
+}
+.team-overview .resource-tools .personal-task-add { background:#1861d0; border-color:#1158bb; color:white; min-height:36px }
+.team-overview .resource-tools .personal-task-add:enabled:hover { background:#124da5; color:white }
+.task-participation .personal-task-add:enabled:hover { background:#e5f0ff }
+.personal-task-created { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; margin-bottom:14px; font-size:13px; color:#11644e; border-radius:6px; background:#ecfaf5; overflow-wrap:anywhere }
+.personal-task-created button { flex:none }
+.personal-task-created a { color:#1165be; font-weight:550 }
+.task-register .workspace-table [data-created] td { background:#f0f8ff }
+.personal-task-dialog {
+  position:fixed; inset:0; margin:auto; max-width:none; width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 28px);
+  padding:0; overflow:auto; overscroll-behavior:contain; background:white; color:#1b304a;
+  border:0; border-radius:12px; box-shadow:0 16px 52px #122f5538; font-size:14px;
+}
+.personal-task-dialog::backdrop { background:rgb(14 31 53 / 30%) }
+.personal-task-dialog :is(header,footer) { display:flex; align-items:center; gap:10px; padding:13px 22px; background:white }
+.personal-task-dialog header { justify-content:space-between; border-bottom:1px solid #e2e8ee }
+.personal-task-dialog h2 { font-weight:600; font-size:17px }
+.personal-task-dialog header button { width:30px; height:30px; font-size:24px; line-height:1; color:#576574 }
+.personal-task-dialog fieldset { display:grid; gap:14px; padding:16px 22px; min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
+.personal-task-project { font-weight:550; color:#195e9f }
+.personal-task-dialog label { display:grid; gap:5px; min-width:0; color:#42546b; font-size:13px; grid-template-columns:minmax(0,1fr) }
+.personal-task-dialog :is(input,select,textarea) {
+  height:38px; min-width:0; width:100%; padding:6px 8px; border:1px solid #becbd9; border-radius:6px;
+  color:#172e45; font-size:14px; background:white; font-variant-numeric:tabular-nums;
+}
+.personal-task-dialog textarea { height:auto; resize:vertical }
+.personal-task-dialog :is(button,input,select,textarea):focus-visible { outline:2px solid #2271cc; outline-offset:1px }
+.personal-task-schedule { display:grid; grid-template-columns:1.5fr 1fr; gap:10px }
+.personal-task-duration label { margin-bottom:5px }
+.personal-task-duration>span { font-size:13px; color:#5a6b7c }
+.personal-task-duration .duration-entry { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px }
+.personal-task-duration .duration-controls { flex:0 1 190px }
+.personal-task-duration .duration-conversion { color:#245692; margin:0; font-size:13px }
+.personal-task-summary { padding:10px 12px; border-radius:6px; background:#f0f6ff; font-size:13px; color:#305476; line-height:1.65 }
+.personal-task-summary strong { font-weight:600; color:#174c80; margin-left:6px; font-variant-numeric:tabular-nums }
+.personal-task-past { color:#8e4807 }
+.personal-task-dialog .personal-task-owner { font-size:13px; line-height:1.6; color:#53677e }
+.personal-task-dialog [role=alert] { font-size:13px; color:#b3283a }
+.personal-task-dialog footer { position:sticky; bottom:0; border-top:1px solid #e2e8ee; justify-content:flex-end }
+.personal-task-dialog footer button { font-weight:500; padding:7px 16px; border-radius:6px; border:1px solid #c9d2de }
+.personal-task-dialog footer [type=submit] { background:#1861d0; border-color:#1158bb; color:white }
+.personal-task-dialog footer [type=submit]:enabled:hover { background:#124da5 }
+.personal-task-dialog button:disabled { opacity:.55; cursor:default }
+@media(max-width:540px) {
+  .personal-task-dialog :is(header,footer,fieldset) { padding:12px 14px }
+  .personal-task-dialog :is(input,select,textarea) { font-size:16px }
+  .personal-task-schedule { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) }
+  .personal-task-duration .duration-controls { flex-basis:100% }
+  .task-participation .personal-task-add, .task-participation>.join-task { padding-inline:7px; font-size:12px; gap:3px }
+  .task-participation>div:first-child { flex-wrap:wrap; gap:2px 6px }
+  .task-participation>div:first-child :is(strong,.assigned-switch) { white-space:nowrap }
+}

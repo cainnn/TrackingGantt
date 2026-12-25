@@ -356,6 +356,7 @@ async function run(){
       newEmail:addressee('apply'),convertEmail:addressee('crew'),incoming,work,roster,urlProject})
   }
   await require('./member-duration-scenario.cjs')({db,api,url,token,limited,advanced,commenter,outsider,dir})
+  await require('./personal-task-scenario.cjs')({db,api,url,token,limited,advanced,commenter,editor,outsider,dir})
 }
 async function testUI({token,project,limited,advanced,commenter,editor,manager,outsider,own,hidden,toTransfer,crew,newEmail,convertEmail,incoming,work,roster,urlProject}) {
   const puppeteer=require('puppeteer')
@@ -399,8 +400,8 @@ async function testUI({token,project,limited,advanced,commenter,editor,manager,o
   }
   const selector='.task-participant-dialog[open]'
   const openCollaboration=async p=>{
-    await p.waitForSelector('.task-participation>button:not([disabled])')
-    await p.click('.task-participation>button')
+    await p.waitForSelector('.task-participation>.join-task:enabled')
+    await p.click('.task-participation>.join-task')
     await p.waitForSelector(selector)
   }
   const checkRole=async (p,role)=>{

@@ -1,0 +1,112 @@
+'use client'
+import { useEffect, useId, useRef, useState } from 'react'
+import { postTeam } from '@/lib/client/teamRequest'
+import { personalTaskSpan, type CreatedPersonalTask, type PersonalTaskProject } from '@/lib/personalTask'
+import { isHourlyProject } from '@/lib/projectPrecision'
+import { dueAt, progressDate, progressWindow } from '@/lib/projectProgress'
+import { getNowYmdHm } from '@/lib/statusDatePolicy'
+import { uuid } from '@/lib/uuid'
+import { useAppSelector } from '@/store/hooks'
+import { enteredHours, type DurationEntry } from '@/lib/durationEntry'
+import { durationSettings } from '@/lib/projectSettings'
+import DurationInput from './DurationInput'
+import './personal-task.css'
+
+interface Props {
+  projects: PersonalTaskProject[]
+  onClose: () => void
+  onCreated: (task:CreatedPersonalTask) => void
+}
+
+const times = Array.from({length:24}, (_, hour) => String(hour).padStart(2, '0') + ':00')
+const when = (date:string) => date.slice(0,16).replace('T',' ')
+
+export default function PersonalTaskDialog({projects, onClose, onCreated}:Props) {
+  const user = useAppSelector(state => state.auth.user)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useId()
+  const [requestId] = useState(uuid)
+  const [projectId, setProjectId] = useState(projects.length === 1 ? projects[0].id : '')
+  const [name, setName] = useState(''), [note, setNote] = useState('')
+  const [today] = useState(getNowYmdHm)
+  const [date, setDate] = useState(today.slice(0,10))
+  const [time, setTime] = useState(today.slice(11,13) + ':00')
+  const [duration, setDuration] = useState<DurationEntry>({value:'1',unit:'day'})
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const project = projects.find(p => p.id === projectId)
+  const config = durationSettings(project?.project_settings,true)
+  const hours = enteredHours(duration,config)
+  const start = date + 'T' + time
+  const span = project && personalTaskSpan(start, hours, project.project_settings)
+  const cutoff = project && project.progress_mode !== 'manual' ? progressDate(project.status_date, isHourlyProject(project.time_granularity)) : null
+  const ready = !busy && !!name.trim() && !!span
+
+  useEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    el.querySelector<HTMLElement>('[name=project],[name=name]')?.focus()
+    return () => el.close()
+  }, [])
+
+  async function submit() {
+    if (!ready || !project || !span) return
+    setBusy(true)
+    setError('')
+    try {
+      const saved = await postTeam<CreatedPersonalTask>('/api/projects/' + project.id + '/personal-tasks', {
+        requestId, name:name.trim(), note:note.trim(), start:span.start_date.slice(0,16), hours, expectedEnd:span.end_date,
+      })
+      if (saved?.id !== requestId || saved.projectId !== project.id) throw new Error('未收到保存结果，请刷新后核对任务。')
+      window.dispatchEvent(new Event('discussion-read'))
+      onCreated(saved)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <dialog ref={dialog} role="dialog" aria-labelledby={heading} className="personal-task-dialog"
+    onCancel={event => {event.preventDefault(); if (!busy) onClose()}}>
+    <form onChange={() => setError('')} onSubmit={event => {event.preventDefault(); void submit()}}>
+      <header>
+        <h2 id={heading}>新增任务</h2>
+        <button type="button" aria-label="关闭新增任务" disabled={busy} onClick={onClose}>×</button>
+      </header>
+      <fieldset disabled={busy}>
+        {projects.length === 1 ? <div className="personal-task-project">{project?.name}</div> :
+          <label>所属项目<select name="project" required autoFocus value={projectId} onChange={e => setProjectId(e.target.value)}>
+            <option value="" disabled>请选择项目</option>
+            {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>}
+        <label>任务名称<input name="name" required maxLength={255} autoFocus={projects.length === 1}
+          placeholder="填写任务名称" value={name} onChange={e => setName(e.target.value)}/></label>
+        <div className="personal-task-schedule">
+          <label>开始日期<input name="date" type="date" required min="0100-01-01" max="9999-12-31"
+            value={date} onChange={e => setDate(e.target.value)}/></label>
+          <label>开始时间<select name="time" value={time} onChange={e => setTime(e.target.value)}>
+            {times.map(t => <option key={t}>{t}</option>)}
+          </select></label>
+        </div>
+        <div className="personal-task-duration">
+          <label htmlFor={heading+'-duration'}>持续时间</label>
+          {project ? <DurationInput id={heading+'-duration'} label="持续时间" config={config} entry={duration} onChange={setDuration}/>
+            : <span>选择项目后，按工作日历换算小时。</span>}
+        </div>
+        {project && (span ? <div className="personal-task-summary" role="status">
+          {span.start_date.slice(0,16) !== start && <div>按工作日历顺延至 {when(span.start_date)} 开始</div>}
+          <div>预计完成 <strong>{when(span.end_date)}</strong></div>
+          {cutoff && dueAt(span.end_date, progressWindow(cutoff)) &&
+            <div className="personal-task-past">按项目状态{cutoff.length === 10 ? '日期' : '时间'} {when(cutoff)}，创建后将显示为已完成。</div>}
+        </div> : hours!=null && <p role="alert">请核对开始日期和持续时间。</p>)}
+        <label>任务描述（选填）<textarea name="note" rows={2} maxLength={2000} value={note} onChange={e => setNote(e.target.value)}/></label>
+        <p className="personal-task-owner">任务将添加到项目末尾，自动分配给你（{user?.displayName || user?.username}）。</p>
+        {error && <p role="alert">{error}</p>}
+      </fieldset>
+      <footer>
+        <button type="button" onClick={onClose} disabled={busy}>取消</button>
+        <button type="submit" disabled={!ready}>{busy ? '正在新增…' : '确认新增'}</button>
+      </footer>
+    </form>
+  </dialog>
+}

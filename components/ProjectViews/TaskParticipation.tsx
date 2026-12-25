@@ -3,12 +3,14 @@ import { useBenefit } from '@/lib/client/useBenefit'
 import {useEffect,useImperativeHandle,useMemo,useRef,useState,type Ref} from 'react'
 import {buildTaskOutline} from '@/lib/taskOutline'
 import type {Task,ProgressMode} from '@/types'
-import {DURATION_STEPS,projectSettings,type ProjectSettings} from '@/lib/projectSettings'
+import {durationSettings,type ProjectSettings} from '@/lib/projectSettings'
 import {durationValue} from '@/lib/workCalendar'
 import AssignedDurationDialog from '../AssignedDurationDialog'
+import PersonalTaskDialog from '../PersonalTaskDialog'
+import WorkspaceIcon from '../WorkspaceIcon'
 import {acceptsStage,assignedNames,BOARD_STAGES,boardStage,leafTasks,workspaceProgress,type BoardStage,type WorkspaceData} from '@/lib/projectWorkspace'
 import TaskDependencySummary from '../GanttChart/TaskDependencySummary'
-import {PROJECT_RIGHTS,explicitlyAssigned,mayParticipate,type ProjectRight} from '@/lib/projectRights'
+import {PROJECT_RIGHTS,canCreatePersonalTask,explicitlyAssigned,mayParticipate,type ProjectRight} from '@/lib/projectRights'
 import {getTodayYmd} from '@/lib/statusDatePolicy'
 import {downloadWorkspaceFile,postTeam,teamRequest} from '@/lib/client/teamRequest'
 import type {WorkspacePatch} from '@/lib/client/useWorkspace'
@@ -16,7 +18,7 @@ import {Conversation} from '../TeamWorkspace/Discussions'
 
 type Props={
   openRef:Ref<{open:(id:string)=>void}>
-  hourly:boolean; onLocate:(id:string)=>void; onDurationSaved:()=>void
+  hourly:boolean; onLocate:(id:string)=>void; onPlanSaved:()=>void
   project:string; projectName:string; userId:string; right:ProjectRight; tasks:Task[]; selected?:string
   workspace:WorkspaceData; progressMode:ProgressMode; statusDate:string|null; settings?:ProjectSettings|null
   busy:boolean; error:string; onSave:(data:WorkspacePatch)=>Promise<boolean>; reload:()=>void
@@ -30,8 +32,10 @@ export default function TaskParticipation(props:Props) {
   const [open,setOpen]=useState(false),[choice,setChoice]=useState('')
   const [mineOnly,setMineOnly]=useState(false)
   const [adjusting,setAdjusting]=useState(false)
+  const [creating,setCreating]=useState(false)
+  const [created,setCreated]=useState('')
   const [notice,setNotice]=useState('')
-  const config=projectSettings(props.settings,props.hourly)
+  const config=durationSettings(props.settings,true)
   const canLog=useBenefit('time')
   const [tab,setTab]=useState<Activity>('message')
   const dialog=useRef<HTMLDialogElement>(null)
@@ -40,6 +44,12 @@ export default function TaskParticipation(props:Props) {
     task,assigned:explicitlyAssigned(workspace.taskMeta[task.id],userId),
   })),[tasks,userId,workspace])
   const mine=options.filter(t=>t.assigned)
+  const canCreate=canCreatePersonalTask({project_right:right})
+  useEffect(()=>{
+    if (!created || !mine.some(item=>item.task.id===created)) return
+    setCreated('')
+    props.onLocate(created)
+  },[created,mine,props.onLocate])
   const visible=mineOnly?mine:options
   const active=open?visible.find(t=>t.task.id===choice):options.find(t=>t.task.id===selected)??mine[0]??options[0]
   const canReport=!!active&&mayParticipate({project_right:right},'progress',active.assigned)
@@ -47,6 +57,7 @@ export default function TaskParticipation(props:Props) {
   const visibleTab=canReport&&(canLog||tab!=='time')?tab:'message'
   const canAdjust=canReport&&props.progressMode==='auto'&&active?.task.start_date&&active.task.end_date&&
     !active.task.is_milestone&&!active.task.inactive
+  const when=(value:string|null)=>value?.slice(0,props.hourly||value.slice(11,16)>'00:00'?16:10).replace('T',' ')||'待排期'
   useImperativeHandle(props.openRef,()=>({open(id:string){show(false,id)}}))
   function show(personal=false,id?:string) {
     const item=id?options.find(t=>t.task.id===id):personal&&!active?.assigned?mine[0]:active
@@ -57,7 +68,7 @@ export default function TaskParticipation(props:Props) {
   }
   function savedDuration(){
     setAdjusting(false);setOpen(false);setNotice('已按实际工期更新计划')
-    props.onDurationSaved()
+    props.onPlanSaved()
   }
   useEffect(()=>{
     if(!open)return
@@ -70,11 +81,18 @@ export default function TaskParticipation(props:Props) {
       {right==='commenter'?<span>可查看任务并评论</span>:mine.length?
         <button type="button" className="assigned-switch" disabled={busy} onClick={()=>show(true)} aria-haspopup="dialog">分配给我 {mine.length} 项</button>:
         <span>暂未分配任务</span>}
-      {notice?<span role="status">{notice}</span>:<small>{right==='limited'?'可查看全部任务，仅在本人任务上协作':right==='advanced'?'可汇报自己的任务，评论全部任务':''}</small>}
+      {notice?<span role="status">{notice}</span>:<small>{right==='limited'?'可查看全部任务，给自己新增任务并协作':right==='advanced'?'可给自己新增任务，评论全部任务':''}</small>}
     </div>
+    {canCreate&&<button type="button" className="personal-task-add" aria-haspopup="dialog" disabled={busy}
+      onClick={()=>{setNotice('');setCreating(true)}}><WorkspaceIcon name="plus" size={15}/>新增任务</button>}
     <button type="button" className="join-task" onClick={()=>show()} disabled={!active||busy} aria-haspopup="dialog">
       {right==='commenter'?'任务评论':'任务协作'}
     </button>
+    {canCreate&&creating&&<PersonalTaskDialog projects={[{id:project,name:props.projectName,project_settings:props.settings,
+      time_granularity:props.hourly?'hour':'day',status_date:props.statusDate,progress_mode:props.progressMode}]}
+      onClose={()=>setCreating(false)} onCreated={task=>{
+        setCreating(false);setCreated(task.id);setNotice('已新增任务并分配给你');props.onPlanSaved()
+      }}/>}
     {open&&<dialog ref={dialog} className="task-participant-dialog" aria-labelledby="collaboration-heading" role="dialog"
       onCancel={e=>{e.preventDefault();if(!busy)setOpen(false)}}>
       <header><h2 id="collaboration-heading">{right==='commenter'?'任务评论':active&&!canDiscuss?'任务详情 · 只读':'任务协作'}</h2>
@@ -94,8 +112,9 @@ export default function TaskParticipation(props:Props) {
           </select>
         </label>
         <div className="assignment-dates">
-          <span>开始 {active.task.start_date?.slice(0,props.hourly?16:10).replace('T',' ')||'待排期'}</span>
-          <span>结束 {active.task.end_date?.slice(0,props.hourly?16:10).replace('T',' ')||'待排期'}</span>
+          <span>开始 {when(active.task.start_date)}</span>
+          <span>结束 {when(active.task.end_date)}</span>
+          {!canAdjust&&active.task.duration!=null&&<span>持续时间 {durationValue(active.task,config)} 小时</span>}
         </div>
         {!canReport&&<div className="assignment-summary">
           <strong>完成 {workspaceProgress(active.task,workspace.taskMeta,props.statusDate,props.progressMode,props.settings)}%</strong>
@@ -104,7 +123,7 @@ export default function TaskParticipation(props:Props) {
         </div>}
         <TaskDependencySummary key={active.task.id} id={active.task.id} onClose={()=>setOpen(false)}/>
         {canAdjust&&<section className="assignment-duration" aria-label="计划与实施工期">
-          <div>计划与实施工期<strong>{durationValue(active.task,config)||'—'} {DURATION_STEPS[config.durationStep]}</strong></div>
+          <div>计划与实施工期<strong>{durationValue(active.task,config)||'—'} 小时</strong></div>
           <button type="button" disabled={busy} className="duration-open" onClick={()=>setAdjusting(true)}>校正计划工期</button>
         </section>}
         {canReport&&<ProgressEditor key={'progress:'+active.task.id} {...props} task={active.task}/>}

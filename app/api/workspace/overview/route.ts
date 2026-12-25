@@ -6,7 +6,7 @@ import { virtualAllocations } from '@/lib/server/virtualAllocations'
 import { projectAccessModeSql } from '@/lib/projectAccess'
 import { attachLoadData } from '@/lib/server/loadProjects'
 import { visibleMeta } from '@/lib/server/scopedProject'
-import { canSeeBudget, explicitlyAssigned } from '@/lib/projectRights'
+import { canCreatePersonalTask, canSeeBudget, explicitlyAssigned } from '@/lib/projectRights'
 import { projectAccessSql } from '@/lib/projectAccessPolicy'
 
 export function GET(req:NextRequest) {
@@ -15,16 +15,18 @@ export function GET(req:NextRequest) {
     if (!['mine','load','reports','choices'].includes(mode||'')) throw new InputError('视图无效')
     if(mode==='load')requireBenefit(user,'workload')
     if(mode==='reports')requireBenefit(user,'reports')
-    const access=projectAccessSql(user,2,'scoped')
-    const grant=projectAccessModeSql(user,access.values.length+2)
-    const projects=(await db.query(`SELECT p.id,p.name,p.status_date,p.time_granularity,p.progress_mode,p.project_settings,p.health_status,w.task_meta,w.resources,${grant.sql}
+    const access=projectAccessSql(user,3,'scoped')
+    const grant=projectAccessModeSql(user,access.values.length+3)
+    const projects=(await db.query(`SELECT p.id,p.name,p.status_date,p.time_granularity,p.progress_mode,p.project_settings,p.health_status,w.task_meta,w.resources,${grant.sql},
+      EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id=p.id AND pm.user_id=$2::uuid) AS can_create_personal_task
       FROM projects p LEFT JOIN project_workspace w ON w.project_id=p.id
-      WHERE ($1::uuid IS NULL OR p.id=$1) AND (${access.sql}) ORDER BY p.name`,[project?id(project):null,...access.values,...grant.values])).rows
+      WHERE ($1::uuid IS NULL OR p.id=$1) AND (${access.sql}) ORDER BY p.name`,[project?id(project):null,user.userId,...access.values,...grant.values])).rows
     const ids=projects.map(p=>p.id)
     const limited=projects.filter(p=>p.project_right==='limited').map(p=>p.id)
     const legacy=projects.filter(p=>!p.project_right).map(p=>p.id)
     const costProjects=projects.filter(p=>canSeeBudget(p.project_right)).map(p=>p.id)
     for(const p of projects){
+      p.can_create_personal_task &&= user.role!=='view' && canCreatePersonalTask(p)
       p.task_meta=visibleMeta(p.task_meta??{},p)
       if(!allowed(user,'budget'))omitBudget(p.task_meta)
     }

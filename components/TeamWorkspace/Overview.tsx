@@ -1,6 +1,9 @@
 'use client'
 import {useState,useEffect} from 'react'
 import TaskRegister from './TaskRegister'
+import PersonalTaskDialog from '../PersonalTaskDialog'
+import WorkspaceIcon from '../WorkspaceIcon'
+import type { CreatedPersonalTask } from '@/lib/personalTask'
 import Reports,{type TimeRecord} from './Reports'
 import Link from 'next/link'
 import type {Project,Task} from '@/types'
@@ -14,22 +17,25 @@ import {progressBasis,progressDate,waitingTaskIds, computeProjectProgressPercent
 import CrossProjectWorkload from './CrossProjectWorkload'
 interface OverviewData {
   notices?:{project_id:string;task_id:string;project_name:string;name:string;assigned_at:string}[]
-  projects:(Project&{resources:Resource[]|null;task_meta:Record<string,TaskMeta>|null})[]
+  projects:(Project&{resources:Resource[]|null;task_meta:Record<string,TaskMeta>|null;can_create_personal_task:boolean})[]
   logs:TimeRecord[];tasks:Task[];allocations:VirtualAllocation[];time:{project_id:string;minutes:number}[]
 }
-export default function Overview({view,projects}:{view:'mine'|'load'|'reports';projects:Project[]}) {
+export default function Overview({view,projects,onTaskCreated}:{view:'mine'|'load'|'reports';projects:Project[];onTaskCreated:()=>void}) {
   const [filter,setFilter]=useState(''),[scope,setScope]=useState('mine')
   const [data,setData]=useState<OverviewData|null>(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0)
   const [showNotices,setShowNotices]=useState(false)
   const [refreshing,setRefreshing]=useState(false)
+  const [creating,setCreating]=useState(false)
+  const [created,setCreated]=useState<CreatedPersonalTask|null>(null)
   useEffect(()=>{
     setShowNotices(false)
+    setCreated(null)
     if(view!=='load')setData(null)
   },[view,filter,scope])
   useEffect(()=>{
     if(view!=='mine')return
     function update() {
-      if (!document.hidden && !document.querySelector('.assigned-duration[open]')) setRefresh(n=>n+1)
+      if (!document.hidden && !document.querySelector('.assigned-duration[open],.personal-task-dialog[open]')) setRefresh(n=>n+1)
     }
     window.addEventListener('focus',update)
     document.addEventListener('visibilitychange',update)
@@ -56,8 +62,18 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
     }catch(e){setError((e as Error).message)}
   }
   const meta=Object.assign({},...(data?.projects??[]).map(p=>p.task_meta??{}))
+  const choices=view==='mine'?data?.projects.filter(p=>p.can_create_personal_task)??[]:[]
   return <section className="team-overview">{view!=='load'&&<div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-    {view==='mine'&&<select aria-label="任务范围" value={scope} onChange={e=>setScope(e.target.value)}><option value="mine">分配给我</option><option value="all">全部可访问任务</option></select>}<button onClick={()=>setRefresh(n=>n+1)}>刷新</button></div>}
+    {view==='mine'&&<select aria-label="任务范围" value={scope} onChange={e=>setScope(e.target.value)}><option value="mine">分配给我</option><option value="all">全部可访问任务</option></select>}<button onClick={()=>setRefresh(n=>n+1)}>刷新</button>
+    {choices.length>0&&<button type="button" className="personal-task-add" aria-haspopup="dialog"
+      onClick={()=>setCreating(true)}><WorkspaceIcon name="plus" size={16}/>新增任务</button>}</div>}
+    {creating&&<PersonalTaskDialog projects={choices} onClose={()=>setCreating(false)} onCreated={task=>{
+      setCreating(false);setCreated(task);setRefresh(n=>n+1);onTaskCreated()
+    }}/>}
+    {created&&<p role="status" className="personal-task-created">
+      <span>已新增「{created.name}」并分配给你。<Link href={'/projects/'+created.projectId+'?task='+created.id}>在甘特图中查看</Link></span>
+      <button type="button" onClick={()=>setCreated(null)}>关闭</button>
+    </p>}
     {error&&<p role="alert">{error}</p>}{!error&&!data&&<p>正在读取…</p>}
     {view==='mine'&&!!data?.notices?.length&&<section className="assignment-updates" aria-label="新任务分配">
       <header><strong>新分配给我的任务 · {data.notices.length}</strong>
@@ -69,7 +85,7 @@ export default function Overview({view,projects}:{view:'mine'|'load'|'reports';p
         <button aria-label={'标记已读 '+n.name} onClick={()=>void markRead([n.task_id])}>已读</button>
       </div>)}</div>
     </section>}
-    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope+filter}
+    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope+filter} createdId={created?.id} canCreate={choices.length>0}
       onShowAllProjects={filter?()=>setFilter(''):undefined} refresh={()=>setRefresh(n=>n+1)} tasks={data.tasks} projects={data.projects} meta={meta}/>}
     {data&&view==='reports'&&<Reports logs={data.logs} allocations={data.allocations} projects={data.projects} tasks={data.tasks}/>}
     {data&&view==='reports'&&<table className="workspace-table"><thead><tr><th>项目</th><th>进度依据</th><th>进度</th><th>任务数</th><th>已记录工时</th><th>项目预算</th></tr></thead><tbody>{data.projects.map(p=>{

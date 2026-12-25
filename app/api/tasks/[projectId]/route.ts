@@ -21,6 +21,7 @@ import pool from '@/lib/db'
 import { getAuthUser, requireProjectWrite } from '@/lib/middleware'
 import { success, failure } from '@/lib/result'
 import { normalizeDurationMinutes } from '@/lib/taskNumbers'
+import { nextTaskCode } from '@/lib/server/taskCode'
 import { planTaskDeletion } from '@/lib/taskDeletion'
 import { readPlanState, lockAndCheckPlan, planRevisionHeaders, PlanSaveConflict } from '@/lib/server/planRevision'
 import { CustomFieldError, normalizeCustomValues, formatCustomValue, submittedTaskCustomFields, taskCustomFields, customFieldsEqual } from '@/lib/taskCustomFields'
@@ -33,21 +34,6 @@ import {
 } from '@/lib/scheduling'
 
 type Params = { params: Promise<{ projectId: string }> }
-
-// Generate next task_code for a project: 1, 2, 3, ...
-async function nextTaskCode(client: PoolClient, projectId: string): Promise<string> {
-  const res = await client.query(
-    `SELECT COALESCE(MAX(
-       CASE WHEN task_code ~ '^\\d+$' THEN CAST(task_code AS NUMERIC)
-            WHEN task_code ~ '^T-\\d+$' THEN CAST(SUBSTRING(task_code FROM 3) AS NUMERIC)
-            ELSE 0 END
-     ), 0) + 1 AS seq
-     FROM tasks WHERE project_id = $1 AND task_code IS NOT NULL`,
-    [projectId]
-  )
-  const seq = res.rows[0].seq as number
-  return String(seq)
-}
 
 async function taskCodeExists(client: PoolClient, projectId: string, taskCode: string): Promise<boolean> {
   const res = await client.query(
