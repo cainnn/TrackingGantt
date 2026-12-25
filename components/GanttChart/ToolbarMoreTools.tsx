@@ -21,6 +21,7 @@ export default function ToolbarMoreTools({ children }: { children: ReactNode }) 
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented || popup.querySelector('[role="menu"]')) return
+      if (document.querySelector('dialog[open]')) return
       event.preventDefault()
       setOpen(false)
       trigger.current?.focus()
@@ -49,7 +50,10 @@ export default function ToolbarMoreTools({ children }: { children: ReactNode }) 
     {open && <div ref={panel} id={id} role="group" aria-label="更多工具" data-toolbar-row="extra" className="chart-extra-tools"
       onClick={event => {
         const button = (event.target as Element).closest('button')
-        if (!button || button.disabled || button.hasAttribute('aria-haspopup') || button.closest('[data-keep-open]')) return
+        if (!button || button.disabled || button.closest('[data-keep-open]')) return
+        // A dialog is mounted outside this popup. Close the overflow menu
+        // in the same click so it cannot consume the dialog's first Escape.
+        if (button.hasAttribute('aria-haspopup') && button.getAttribute('aria-haspopup') !== 'dialog') return
         setOpen(false)
       }}>
       {children}

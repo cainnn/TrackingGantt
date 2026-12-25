@@ -47,8 +47,10 @@ const review='[role="dialog"][aria-label="核对后台变更"]';
 async function editName(id,name){await taskModal(id);await fill(`${modal} input`,name);await modalButton('保存');await page.waitForSelector(modal,{hidden:true});}
 async function refresh() {
   const done = page.waitForResponse(r => r.url().includes('?save_state=1') && r.request().method() === 'GET');
-  await button('检查后台更新'); await done; await frame();
-  await page.waitForFunction(() => !document.querySelector('[aria-label="检查后台更新"]').disabled);
+  await button('更多项目操作'); await button('检查后台更新'); await done; await frame();
+  await page.waitForFunction(() => !document.querySelector('[data-plan-status="checking"]'));
+  assert.equal(await page.$('.project-sync'),null)
+  assert.doesNotMatch(await page.$eval('.project-workspace-header',el=>el.innerText),/已同步|检查中/)
 }
 async function main() {
  token=(await api('/auth/login','POST',{login:process.env.SAVE_TEST_ROOT||'admin',password:process.env.SAVE_TEST_PASSWORD||'admin123'})).token;

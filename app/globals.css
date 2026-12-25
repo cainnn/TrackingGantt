@@ -48,10 +48,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .project-heading-progress .workspace-progress-track i { background:#508994; }
 .workspace-progress-track { height: 5px; border-radius: 4px; overflow: hidden; background: #eaf0f5; }
 .workspace-progress-track i { display: block; height: 100%; border-radius: inherit; background: var(--workspace-accent); }
-.project-sync { font-size:12px; flex:none; white-space:nowrap; min-height:28px; }
-.project-sync::before { content:""; display:inline-block; vertical-align:2px; width:6px; height:6px; margin-right:6px; border-radius:50%; background:currentColor; }
-.project-sync[data-state=synced]::before { background:#10a17f; }
-.project-sync[data-state=pending]::before { background:#f39f18; }
 .project-view-bar { display:flex; align-items:center; flex:none; position:relative; z-index:21; container:project-menu / inline-size; border-bottom:1px solid #ededed; background:#fff; }
 .project-view-nav { display:flex; align-self:stretch; flex:1; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
 .project-view-nav > button:focus-visible { outline-offset:-2px; }
@@ -90,7 +86,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 850px) {
-  .project-plan-badge, .project-sync { display: none; }
+  .project-plan-badge { display: none; }
   .project-view-date { font-size: 10px; }
   .project-overview { padding: 20px 16px; }
 }
@@ -626,9 +622,6 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
 .project-workspace-header .progress-mode-options input:checked + span { color:#2b495c; box-shadow:0 0 0 1px #d7dfe3; }
 @container project-heading (max-width: 970px) {
   .project-heading-progress .workspace-progress-track { display:none; }
-  .project-sync { min-width:18px; }
-  .project-sync::before { margin:0; }
-  .project-sync span { position:absolute; overflow:hidden; width:1px; height:1px; clip-path:inset(50%); }
 }
 @container project-menu (max-width: 1200px) {
   .progress-mode-control :is(.progress-mode-caption,.progress-mode-suffix) { display:none; }
@@ -673,7 +666,6 @@ th:hover .list-hide-column,th:focus-within .list-hide-column,.list-hide-column:f
   .project-shell .project-title-row { gap:7px; }
 }
 @container project-heading (max-width: 710px) {
-  .project-sync { display:none; }
   .project-heading-progress { display:none; }
   .project-shell .project-title-row { gap:4px; }
   .project-workspace-header .progress-mode-options > label > span { padding-inline:5px; }

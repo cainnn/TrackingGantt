@@ -110,7 +110,7 @@ async function save(checkAlignment = false) {
   const confirm = await page.waitForFunction(() => [...document.querySelectorAll('button')]
     .find(b => b.textContent.trim() === '确认并保存' && !b.disabled && b.getClientRects().length))
   await confirm.asElement().click()
-  await visible('.project-sync[data-state="synced"]')
+  await visible('.project-workspace-header[data-plan-status="synced"]')
   await gone('[aria-label="变更审核"]')
 }
 async function alignment(f) {

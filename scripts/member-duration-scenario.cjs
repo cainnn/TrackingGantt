@@ -253,7 +253,7 @@ async function verifyUI({url,api,limited,advanced,commenter,day,project,second,o
     const afterCorrection=await saved()
     assert.equal(afterCorrection[own].end_date,stamp(14))
     for (const id of [hidden,waiting,milestone]) assert.deepEqual(afterCorrection[id],beforeCorrection[id])
-    await member.waitForFunction(()=>document.querySelector('[data-state=synced]'),{timeout:20000})
+    await member.waitForFunction(()=>document.querySelector('[data-plan-status=synced]'),{timeout:20000})
     await member.waitForSelector('.assigned-switch:enabled')
     await member.click('.assigned-switch')
     await member.waitForFunction(()=>document.querySelector('.progress-entry-title')?.innerText.includes('50%'))

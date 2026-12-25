@@ -538,7 +538,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const collaborate = participant && workspace.ready && !workspace.loading && !workspace.saving
     ? (id:string)=>participation.current?.open(id) : undefined
   const openPeople = () => { setResourceTab('people'); setWorkspaceView('people') }
-  const syncLabel = livePlan.checking ? '检查中' : livePlan.error ? '同步中断 · 重试' : livePlan.pending ? '后台有更新' : draftChanged ? '有未保存更改' : '已同步'
+  const planStatus = !loadedBaseline ? 'loading' : livePlan.error ? 'error' : livePlan.checking || draftHistory.saving ?
+    'checking' : livePlan.pending || draftChanged ? 'pending' : 'synced'
   const projectRole = currentProject?.id===projectId ? projectRoleLabel(user,currentProject) : '项目成员'
 
   return (
@@ -552,7 +553,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         }}}} teamName={user.teamName} administrator={user.role==='administrator'} createLink={user.role==='administrator' && !isViewOnly} section="gantt" username={user.displayName||user.username} onLeave={e => {
       if (!confirmLeave()) e.preventDefault()
     }}>
-      <header className="project-workspace-header">
+      <header className="project-workspace-header" data-plan-status={planStatus}>
         <div className="project-heading-main">
           <div className="project-title-row">
             <Link className="project-folder-link" href="/dashboard" aria-label={user.viewProjectId?'返回项目概览':'返回所有项目'} title={user.viewProjectId?'返回项目概览':'返回所有项目'} onClick={e => { if (!confirmLeave()) e.preventDefault() }}>
@@ -572,12 +573,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           <span className="sr-only">项目进度</span><strong data-project-progress>{projectProgressPct}%</strong>
           <div className="workspace-progress-track"><i style={{ width: `${projectProgressPct}%` }} /></div>
         </div>
-        {loadedBaseline && <button type="button" aria-label="检查后台更新" disabled={livePlan.checking || draftHistory.saving}
-          title={syncLabel + '。每 10 秒检查后台更新，切回页面时立即检查。编辑中的内容会保留。'} onClick={livePlan.check}
-          data-state={livePlan.error ? "error" : livePlan.pending || draftChanged ? "pending" : livePlan.checking ? "checking" : "synced"}
-          className={`project-sync ${livePlan.error ? 'text-red-600' : livePlan.pending ? 'text-amber-700' : 'text-gray-500'}`}>
-          <span>{syncLabel}</span>
-        </button>}
         {currentProject?.id === projectId && !isViewOnly && !shared && <span className="project-role"
           title={user.role === 'administrator' && projectRole === '项目所有者' ? '项目所有者 · 超级管理员' : projectRole}>{projectRole}</span>}
         <div className="project-heading-actions">
@@ -585,6 +580,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {currentProject?.id === projectId && <ProjectActions workspaceReady={workspace.ready && !workspace.loading && !workspace.saving} projectId={projectId} projectName={currentProject.name}
             inGantt={workspaceView === 'gantt'} hourly={isMinute} modeSwitch={modeSwitch} healthSelect={healthSelect} progress={projectProgressPct}
             readOnly={isViewOnly} shared={shared} onPeople={openPeople} onFullscreen={toggleFullscreen}
+            checkUpdates={livePlan.check} checking={!loadedBaseline || livePlan.checking || draftHistory.saving}
             onProjects={() => { if (confirmLeave()) router.push('/dashboard') }} />}
         </div>
       </header>
@@ -630,7 +626,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           statusDate={progressStatusDate} settings={activeSettings} busy={!workspace.ready||workspace.loading||workspace.saving}
           error={workspace.error} onSave={workspace.save} reload={workspace.reload}/>}
       {workspace.error && <div role="alert" className="view-error">{workspace.error}<button onClick={workspace.reload}>重新加载工作区</button></div>}
-      {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">{livePlan.error}</div>}
+      {livePlan.error && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+        {livePlan.error} <button type="button" className="ml-2 text-blue-700" disabled={livePlan.checking||draftHistory.saving}
+          onClick={livePlan.check}>重试</button>
+      </div>}
 
       {viewSnapshot && (
         <div data-status-review={viewSnapshot.statusReview ? viewSnapshot.versionId : undefined}

@@ -281,7 +281,7 @@ async function checkBrowser({member,manager,owner,platform,newcomer,home,alpha,b
     const body=await page.evaluate(()=>document.body.textContent)
     for(const name of names) assert.ok(!body.includes(name),'unexpected project or task content '+name)
   }
-  const ready=async()=>page.waitForFunction(()=>!!document.querySelector('.project-sync')&&!document.querySelector('.project-sync').disabled)
+  const ready=async()=>page.waitForSelector('.project-workspace-header[data-plan-status="synced"]')
   try {
     await open(null,'/')
     await signIn(platform.user.username,process.env.WORKSPACE_TEST_PASSWORD,[privatePlan])

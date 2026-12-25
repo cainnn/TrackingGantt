@@ -665,7 +665,7 @@ async function verifyCalendar(f) {
  const ctrl='[data-action=save-plan]'
  const range='[aria-label=日历范围]'
  const original=()=>page.waitForFunction((s,start,end)=>[...document.querySelectorAll(s)].some(b=>b.getAttribute('aria-label').includes(start+' → '+end)),{},item,date(11),date(16))
- const clear=async()=>{await key('Control','z');await hidden(ctrl);await present('[data-state=synced]');await original()}
+ const clear=async()=>{await key('Control','z');await hidden(ctrl);await present('[data-plan-status=synced]');await original()}
  const pointer=async (part,from,to,cancel=false)=>{
    await page.$eval(cell(from),el=>el.scrollIntoView({block:'center',inline:'center'}))
    await frames()
@@ -693,7 +693,7 @@ async function verifyCalendar(f) {
  await present('[data-calendar-task="'+f.rows[4].id+'"][data-milestone]')
  await pointer('',11,12,true)
  await original()
- await hidden(ctrl);await present('[data-state=synced]')
+ await hidden(ctrl);await present('[data-plan-status=synced]')
  await pointer('',11,12)
  await present(ctrl+':enabled')
  assert.ok((await label()).includes(date(12)+' → '+date(17)))

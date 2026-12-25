@@ -170,16 +170,18 @@ async function menuTest(plan) {
   page.on('dialog',async d=>{errors.push(d.message());await d.dismiss()})
   await page.setViewport({width:1480,height:770,deviceScaleFactor:2})
   await openProject(project.id,member.token)
-  assert.deepEqual(await more(),['项目设置','复制项目链接','全屏','返回所有项目'])
+  assert.deepEqual(await more(),['检查后台更新','项目设置','复制项目链接','全屏','返回所有项目'])
   await escape(menu)
   await openProject()
-  const expected=['另存为模板','另存为模板帮助','归档项目','删除项目']
+  const expected=['另存为模板','另存为模板帮助','检查后台更新','归档项目','删除项目']
+  assert.equal(await page.$('.project-sync'),null)
+  assert.doesNotMatch(await page.$eval('.project-workspace-header',e=>e.innerText),/已同步|检查中/)
   assert.deepEqual(await more(),expected)
   await shot('01-menu')
   await shot('00-menu-detail',{x:1200,y:0,width:280,height:193})
   const rect=await page.$eval(menu,el=>{const r=el.getBoundingClientRect();return [r.width,r.height,r.right]})
   assert.equal(rect[0],212)
-  assert.ok(rect[1]>=120 && rect[1]<=124,'menu height '+rect[1])
+  assert.ok(rect[1]>=152 && rect[1]<=156,'menu height '+rect[1])
   assert.ok(rect[2]<=1480)
   await page.keyboard.press('End')
   assert.equal(await page.evaluate(()=>document.activeElement.innerText),'删除项目')
@@ -211,8 +213,8 @@ async function menuTest(plan) {
     await page.setViewport({width:w,height:h,deviceScaleFactor:w<=540?2:1})
     await frames()
     const controls=await more()
-    assert.deepEqual(controls.slice(0,4),expected)
-    if(w<=540)assert.deepEqual(controls.slice(4),['项目设置','复制项目链接','全屏','返回所有项目'])
+    assert.deepEqual(controls.slice(0,5),expected)
+    if(w<=540)assert.deepEqual(controls.slice(5),['项目设置','复制项目链接','全屏','返回所有项目'])
     assert.ok(await page.$eval(menu,el=>{
       const r=el.getBoundingClientRect()
       return r.x>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth

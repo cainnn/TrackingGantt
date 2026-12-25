@@ -14,9 +14,11 @@ interface Props extends SettingsProps {
   onFullscreen: () => void
   onProjects: () => void
   inGantt: boolean
+  checkUpdates: () => void
+  checking: boolean
 }
 
-export default function ProjectActions({ onFullscreen, onProjects, inGantt, ...props }: Props) {
+export default function ProjectActions({ onFullscreen, onProjects, inGantt, checkUpdates, checking, ...props }: Props) {
   const [open, setOpen] = useState(false)
   const [command, setCommand] = useState<ProjectCommand | null>(null)
   const templates=useBenefit('templates')
@@ -29,6 +31,10 @@ export default function ProjectActions({ onFullscreen, onProjects, inGantt, ...p
     { label: '归档项目', divider: true, icon: <WorkspaceIcon name="archive" size={16} />, onSelect: () => setCommand('archive') },
     { label: '删除项目', danger: true, icon: <WorkspaceIcon name="trash" size={16} />, onSelect: () => setCommand('delete') },
   ] : []
+  actions.splice(manage?1:0,0,{label:'检查后台更新',disabled:checking,onSelect:checkUpdates,
+    icon:<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M17 8a7.1 7.1 0 1 0-.5 5M17 3v5h-5" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>})
   // Narrow headers move settings and navigation here when their dedicated controls disappear.
   const compact = manage ? 'project-compact-option' : undefined
   actions.push({ label: '项目设置', icon: <WorkspaceIcon name="settings" size={16} />, onSelect: () => setOpen(true), className: compact, divider: manage })
