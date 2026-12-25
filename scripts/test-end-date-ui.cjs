@@ -98,7 +98,7 @@ async function fixture(minute) {
     await fill(`${cell('fs', 'duration')} input`, '4');
     await key('Enter'); await page.waitForSelector(`${cell('fs', 'duration')} input`, { hidden: true });
     const end = 5;
-    await expectCell('fs', 'duration', minute ? '4小时' : '96小时');
+    await expectCell('fs', 'duration', minute ? '4小时' : '4天');
     await expectCell('fs', 'start', display(1)); await expectCell('fs', 'end', display(end)); await expectCell('fs', 'taskType', '自动');
     await expectCell('next', 'start', display(end)); await expectCell('parent', 'end', display(end + 1));
     await button('撤销'); await expectCell('fs', 'end', display(3)); await expectCell('next', 'start', display(3));
@@ -112,7 +112,7 @@ async function fixture(minute) {
     await editEnd('fs', input(end), keyboard, commit);
     await expectCell('fs', 'start', display(1)); await expectCell('fs', 'end', display(end));
     const minutes = (end - 1) * unit;
-    await expectCell('fs', 'duration', `${minutes / 60}小时`);
+    await expectCell('fs', 'duration', minute ? `${minutes / 60}小时` : `${minutes / 1440}天`);
     await expectCell('fs', 'taskType', '自动'); await expectCell('next', 'start', display(end)); await expectCell('parent', 'end', display(end + 1));
     await button('撤销'); await expectCell('fs', 'end', display(3)); await expectCell('next', 'start', display(3));
   }

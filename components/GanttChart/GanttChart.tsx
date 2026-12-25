@@ -10,12 +10,12 @@ import { civilDayNumber, civilOffset, workingDayAxis } from '@/lib/ganttDayAxis'
 import { clampTimelineZoom, timelinePeriods, timelineScale } from '@/lib/timelineScale'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
-import { DURATION_STEPS, durationSettings } from '@/lib/projectSettings'
+import { durationSettings } from '@/lib/projectSettings'
 import { hasHourBoundary, hasHourTime } from '@/lib/projectPrecision'
 import { isContributor } from '@/lib/projectRights'
 import DurationInput from '../DurationInput'
-import { convertEntry, durationEntry, enteredHours, type DurationEntry } from '@/lib/durationEntry'
-import { calendarDay, durationFromMinutes, durationValue, taskWorkMinutes } from '@/lib/workCalendar'
+import { convertEntry, durationEntry, enteredHours, ganttDurationLabel, type DurationEntry } from '@/lib/durationEntry'
+import { calendarDay, durationValue, taskWorkMinutes } from '@/lib/workCalendar'
 import { moveToWork } from '@/lib/effort'
 import { planScheduleCollapse } from '@/lib/scheduleCollapse'
 import DependencyLagDialog from './DependencyLagDialog'
@@ -358,10 +358,10 @@ export default function GanttChart({
   const scheduleEnabled = activeSettings?.autoSchedule !== false
   const personal = isContributor(currentProject?.project_right)
   const durationConfig = useMemo(() => durationSettings(activeSettings, personal), [activeSettings, personal])
-  const durationUnit = DURATION_STEPS[durationConfig.durationStep]
   const editConfig = useMemo(() => durationSettings(activeSettings, true), [activeSettings])
   const durationText = useCallback((task: Task) => durationValue(task, durationConfig), [durationConfig])
-  const durationLabel = useCallback((task: Task) => task.duration == null ? '' : durationText(task) + durationUnit, [durationText, durationUnit])
+  const durationLabel = useCallback((task: Task) => task.duration == null ? '' :
+    ganttDurationLabel(taskWorkMinutes(task,durationConfig.calendar),durationConfig),[durationConfig])
   const durationKey = useCallback((task: Task) => task.duration == null ? '' : String(taskWorkMinutes(task, durationConfig.calendar)), [durationConfig])
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const todayMarker = progressMode === 'manual' && !viewSnapshot
@@ -2790,7 +2790,7 @@ export default function GanttChart({
 
   const colDisplayLabel = useCallback((k: OptionalCol, v: string): string => {
     if (v === '') return '（空）'
-    if (k === 'duration') return durationFromMinutes(Number(v), durationConfig) + durationUnit
+    if (k === 'duration') return ganttDurationLabel(Number(v),durationConfig)
     if (k === 'ctype') return CONSTRAINT_TYPES.find(c => c.value === v)?.label ?? v
     if (k === 'status') {
       if (v.startsWith('new:')) {
@@ -2800,7 +2800,7 @@ export default function GanttChart({
       return STATUS_META[v as keyof typeof STATUS_META]?.label ?? v
     }
     return v
-  }, [durationConfig, durationUnit])
+  }, [durationConfig])
 
   const renderColHeader = (colKey: OptionalCol, label: string, width: number) => {
     if (width <= 0) return null
@@ -3642,7 +3642,7 @@ export default function GanttChart({
                             if (e.key === 'Enter') void commitCellEdit()
                             if (e.key === 'Escape') setCellEdit(null)
                           }}/>
-                      : <span className="text-[11px] text-gray-600">
+                      : <span className="text-[11px] text-gray-600" title={t.duration==null?'':durationValue(t,editConfig)+'小时'}>
                           {durationLabel(t)}
                         </span>
                     }

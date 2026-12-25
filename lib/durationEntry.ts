@@ -5,6 +5,14 @@ import { durationFromMinutes, minutesPerStep, parseWorkDuration, workdayMinutes 
 export type DurationUnit = ProjectSettings['durationStep']
 export type DurationEntry = { value: string; unit: DurationUnit }
 
+/** The Gantt column and its filter use the same working minutes for every
+ * role. A partial day is shown entirely in hours, never rounded up. */
+export function ganttDurationLabel(minutes:number, config:ProjectSettings):string {
+  const day=workdayMinutes(config.calendar)
+  if(minutes%day===0)return String(minutes/day)+'天'
+  return String(Number((minutes/MIN_PER_HOUR).toFixed(6)))+'小时'
+}
+
 /** The form starts in days. Reopening a shorter task must not round away hours.
  * Editors who explicitly configured weeks or months keep that preference. */
 export function durationEntry(value: string, config: ProjectSettings): DurationEntry {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { convertEntry, durationEntry, enteredHours } from '../lib/durationEntry'
+import { convertEntry, durationEntry, enteredHours, ganttDurationLabel } from '../lib/durationEntry'
 import { durationSettings, projectSettings } from '../lib/projectSettings'
 import { durationValue, spanForDuration } from '../lib/workCalendar'
 import { personalTaskSpan } from '../lib/personalTask'
@@ -9,6 +9,14 @@ const allDay = durationSettings()
 const office = durationSettings({...projectSettings(), durationStep:'week', calendar:{
   weekdays:[1,2,3,4,5], startHour:9, endHour:18, breakStart:12, breakEnd:13, exceptions:[],
 }},true)
+
+test('Gantt rows and filters show whole working days, otherwise the full duration in hours',()=>{
+  for(const [hours,label] of [[192,'8天'],[120,'5天'],[4272,'178天'],[2064,'86天'],[25,'25小时'],[1,'1小时'],[0,'0天']] as const)
+    assert.equal(ganttDurationLabel(hours*60,allDay),label)
+  assert.equal(ganttDurationLabel(16*60,office),'2天')
+  assert.equal(ganttDurationLabel(10*60,office),'10小时')
+  assert.equal(ganttDurationLabel(2*60+30,office),'2.5小时')
+})
 
 test('whole working days open as days but sub-day work reopens as exact hours',()=>{
   assert.equal(allDay.durationStep,'hour')

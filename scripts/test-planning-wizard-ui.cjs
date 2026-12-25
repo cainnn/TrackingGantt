@@ -101,7 +101,7 @@ async function fixture(minute, readOnly = false) {
     assert.equal(await page.$(wizard), null);
     await page.close(); console.log('PASS read-only editing remains unavailable'); return;
   }
-  const original = minute ? '1小时' : '24小时', extended = minute ? '2小时' : '48小时';
+  const original = minute ? '1小时' : '1天', extended = minute ? '2小时' : '2天';
   await edit('a', 'name', '设计（已有草稿修改）');
   await edit('a', 'duration', '2');
   await page.waitForSelector(wizard);

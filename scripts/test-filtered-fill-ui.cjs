@@ -89,10 +89,10 @@ async function main() {
     assert.deepEqual(await page.$$eval('[data-task-row]', rows => rows.map(row => row.dataset.taskRow)), [ids.p1, ids.a, ids.p2, ids.b, ids.p3, ids.c]);
     await selectRange(cell(ids.a, 'duration'), cell(ids.c, 'duration'));
     await fillDown();
-    for (const id of [ids.a, ids.b, ids.c]) await expectText(id, 'duration', hourly ? '2小时' : '72小时');
+    for (const id of [ids.a, ids.b, ids.c]) await expectText(id, 'duration', hourly ? '2小时' : '3天');
     assert.deepEqual(await api(`/tasks/${project.id}`), before, 'fill stays in draft');
     await page.click('button[title^="撤销"]');
-    await expectText(ids.b, 'duration', hourly ? '1小时' : '24小时');
+    await expectText(ids.b, 'duration', hourly ? '1小时' : '1天');
     await selectRange(cell(ids.c, 'end'), cell(ids.a, 'start'), true); await fillDown('Meta');
     await expectText(ids.b, 'end', hourly ? '26-11-05 11:00' : '26-11-08');
     await page.click('button[title^="撤销"]'); await expectText(ids.b, 'end', hourly ? '26-11-05 10:00' : '26-11-06');

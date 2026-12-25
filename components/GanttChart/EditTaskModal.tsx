@@ -129,6 +129,13 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   },[fieldsOnly, taskId, workspace.preview])
   useLayoutEffect(()=>{
     if (bodyRef.current) bodyRef.current.scrollTop=0
+    // The tab button in the general pane unmounts on navigation. Keep the
+    // keyboard inside task details so Escape can return to the general pane.
+    if (document.activeElement===document.body) {
+      const target=tab==='general' ? '.detail-identity input' :
+        '.detail-subnav button[aria-pressed=true], .detail-subnav button[aria-label="通用"]'
+      panelRef.current?.querySelector<HTMLElement>(target)?.focus({preventScroll:true})
+    }
   },[tab])
   useEffect(()=>{
     if (!fieldFocus || tab!=='general') return
@@ -204,9 +211,10 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
 
   const wbsMap = useMemo(() => buildTaskOutline(allTasks).numbers, [allTasks])
 
-  // 仅在 taskId 变化时初始化表单
+  // Populate the selected task before the first paint. A user can type
+  // immediately after opening the editor without losing that first edit.
   const prevTaskId = useRef<string | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!task) return
     if (prevTaskId.current === taskId) return
     prevTaskId.current = taskId

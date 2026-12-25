@@ -372,7 +372,8 @@ async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,
     await page.click(succ+' .personal-link-name button')
     assert.equal(await page.$(succ),null)
     await selectLink('succ','复核配线架',second.id)
-    await setInput(succ+' [name=lagHours]','-1')
+    await fill(succ+' [name=lagHours]','-1')
+    assert.equal(await value(succ+' [name=lagHours]'),'-1')
     await fill(amount,'3')
     assert.equal(await page.$eval(submit,n=>n.disabled),true)
     assert.match(await text(form+' [role=alert]'),/后续.*复核配线架/)
@@ -413,7 +414,8 @@ async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,
     await open(limited.token,'/projects/'+project)
     await page.waitForSelector('[data-task-row="'+second.id+'"]')
     await showDuration(second.id)
-    assert.equal(await text(cell(second.id)),'16小时')
+    assert.equal(await text(cell(second.id)),'2天')
+    assert.equal(await page.$eval(cell(second.id)+' span[title]',n=>n.title),'16小时')
     await page.click(cell(second.id),{clickCount:2})
     await page.waitForSelector('.duration-open')
     await page.click('.duration-open')
@@ -445,7 +447,7 @@ async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,
     assert.equal(await value(gridInput),'0.125')
     await fill(gridInput,'2')
     await page.keyboard.press('Enter')
-    await page.waitForFunction(s=>document.querySelector(s)?.innerText==='48小时',{},dur)
+    await page.waitForFunction(s=>document.querySelector(s)?.innerText==='2天',{},dur)
     const commit = async expected => {
       await page.click('[data-action=save-plan]:enabled')
       const review = '[role=dialog][aria-label="变更审核"]'
@@ -459,7 +461,7 @@ async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,
       await page.waitForSelector(dur)
     }
     await commit('3小时→48小时')
-    assert.equal(await text(dur),'48小时')
+    assert.equal(await text(dur),'2天')
     assert.equal((await mine(limited,empty)).tasks[0].end_date,'2026-12-26T09:00:00')
     await page.click('[data-task-cell="'+first.id+'"][data-col=name]')
     await page.click('button[title="编辑任务"]')
@@ -483,6 +485,20 @@ async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,
     // Typing 16 one digit at a time must keep a day plan's original midnight
     // anchor even though the one-hour preview starts at the first work shift.
     await open(token,'/projects/'+project)
+    const linkedName = '[data-task-cell="'+linked.id+'"][data-col=name]'
+    await page.waitForSelector(linkedName)
+    await page.click(linkedName)
+    await page.click('button[title="编辑任务"]')
+    await page.waitForSelector('.detail-deadline input')
+    assert.equal(await value('.detail-deadline input'),'2026-12-17 13:00')
+    const limits = await page.waitForFunction(()=>[...document.querySelectorAll('.task-editor button')].find(b=>b.textContent.trim()==='限制'))
+    await limits.asElement().click()
+    await page.waitForSelector('input[aria-label="限制时间"]')
+    assert.equal(await value('input[aria-label="限制时间"]'),'2026-12-17 09:00')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.detail-deadline input',{visible:true})
+    await page.click('[aria-label="关闭任务详情"]')
+    await page.waitForSelector('.task-editor',{hidden:true})
     const nameCell = '[data-task-cell="'+existing+'"][data-col=name]'
     await page.waitForSelector(nameCell)
     await page.click(nameCell)

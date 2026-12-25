@@ -116,7 +116,7 @@ async function fixture(minute, readOnly = false) {
   await page.waitForSelector(cell('a', 'duration')); await frame();
   if (!readOnly) {
     await edit('a', 'duration', '2');
-    await expectText(cell('a', 'duration'), minute ? '2小时' : '48小时');
+    await expectText(cell('a', 'duration'), minute ? '2小时' : '2天');
   }
   await click('[data-task-row="a"] button.task-outline-number');
   await button('基线'); await button('任务基线'); await page.waitForSelector(panel);
