@@ -132,7 +132,7 @@ export default function TaskRegister({projects,tasks,meta,personal=false,created
       :onShowAllProjects?<><p>{personal?'这个项目还没有分配给你的任务':'这个项目暂无可查看的任务'}</p>
         <button type="button" onClick={onShowAllProjects}>查看全部项目的任务</button></>
       :personal?<><p>目前没有分配给你的任务</p>
-        <small>{onCreate?'点击下方「新增任务」，就能给自己安排工作。':'请核对当前工作区和登录账号。项目管理员可在「人员」中添加你的账号，再把任务分配给你。'}</small></>
+        <small>{onCreate?'点击下方「新增任务」，可以给自己安排工作，也可以指定或邀请其他责任人。':'请核对当前工作区和登录账号。项目管理员可在「人员」中添加你的账号，再把任务分配给你。'}</small></>
       :<p>目前没有可查看的任务</p>}
     </div>}
     {onCreate&&<button type="button" className="personal-task-add" aria-haspopup="dialog" onClick={onCreate}>

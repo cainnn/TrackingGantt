@@ -357,6 +357,8 @@ async function run(){
   }
   await require('./member-duration-scenario.cjs')({db,api,url,token,limited,advanced,commenter,outsider,dir})
   await require('./personal-task-scenario.cjs')({db,api,url,token,limited,advanced,commenter,editor,outsider,dir})
+  await require('./personal-task-assignee.cjs')({db,api,url,token,limited,advanced,commenter,editor,outsider,
+    team,create,dir,accept,addressee,password,key})
 }
 async function testUI({token,project,limited,advanced,commenter,editor,manager,outsider,own,hidden,toTransfer,crew,newEmail,convertEmail,incoming,work,roster,urlProject}) {
   const puppeteer=require('puppeteer')

@@ -195,7 +195,9 @@ def test():
             subprocess.run(["node", "scripts/test-team-rights.cjs", "--browser", "--smtp"], env=env, check=True, timeout=240)
             for mode, server in servers.items():
                 # Save preflight, explicit verification, ordinary invitation and activation.
-                assert server.logins == 4 and len(server.messages) == 2
+                # A limited member also sends one task invitation on the last configured endpoint.
+                task_mail = int(mode == "starttls")
+                assert server.logins == 4 + task_mail and len(server.messages) == 2 + task_mail
                 message = server.messages[0]
                 assert str(message["From"]) == "sender@example.invalid"
                 assert re.fullmatch(r"delivery-[a-z0-9]+@example\.invalid", str(message["To"]))
@@ -209,6 +211,15 @@ def test():
                 text = activation.get_content()
                 assert "城域网扩容" in text and "受限成员" in text and "设置密码" in text
                 assert public + "/invite#" in text and "注册" not in text and "fixture-only" not in text
+                if task_mail:
+                    task = server.messages[2]
+                    assert str(task["From"]) == "sender@example.invalid"
+                    assert re.fullmatch(r"browser-assignee-[a-z0-9]+@example\.invalid", str(task["To"]))
+                    assert not task["Cc"] and not task["Bcc"]
+                    body = task.get_content()
+                    assert "光纤接入 · 任务分配" in body and "受限成员" in body and "负责 1 项任务" in body
+                    assert public + "/invite#" in body and "核对设备清单" not in body
+                    print("One personal task invitation delivered to the loopback mailbox")
                 print(mode, "one scoped invitation and one activation accepted by loopback server")
         finally:
             proc.terminate()

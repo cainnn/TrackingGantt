@@ -58,17 +58,17 @@ export async function sendActivation(result:EnrollmentResult):Promise<Delivery|u
   }
 }
 
-export function InviteLinks({links,mailReady,onSent,onClose,activation=false,initialDelivery,handoff=false}:{
-  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void;activation?:boolean;initialDelivery?:Delivery;handoff?:boolean
+export function InviteLinks({links,mailReady,onSent,onClose,activation=false,initialDelivery,handoff=false,onSending}:{
+  links:InviteLink[];mailReady:boolean;onSent?:()=>void;onClose:()=>void;activation?:boolean;initialDelivery?:Delivery;handoff?:boolean;onSending?:(busy:boolean)=>void
 }) {
   const [sent,setSent]=useState<string[]>(initialDelivery?.sent?[links[0].email]:[])
   const [copied,setCopied]=useState(''),[error,setError]=useState(initialDelivery?.error??''),[sending,setSending]=useState('')
   async function send(link:InviteLink) {
-    setSending(link.email);setError('')
+    setSending(link.email);setError('');onSending?.(true)
     try {
       await submitInvite(link)
       setSent(prev=>[...prev,link.email]);onSent?.()
-    }catch(e){setError((e as Error).message)}finally{setSending('')}
+    }catch(e){setError((e as Error).message)}finally{setSending('');onSending?.(false)}
   }
   const origin=links[0]?.origin||window.location.origin
   const hostname=new URL(origin).hostname

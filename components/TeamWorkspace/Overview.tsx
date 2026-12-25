@@ -2,7 +2,7 @@
 import {useState,useEffect} from 'react'
 import TaskRegister from './TaskRegister'
 import PersonalTaskDialog from '../PersonalTaskDialog'
-import type { CreatedPersonalTask } from '@/lib/personalTask'
+import { assignmentMessage, type CreatedPersonalTask } from '@/lib/personalTask'
 import Reports,{type TimeRecord} from './Reports'
 import Link from 'next/link'
 import type {Project,Task} from '@/types'
@@ -69,7 +69,7 @@ export default function Overview({view,projects,onTaskCreated}:{view:'mine'|'loa
       setCreating(false);setCreated(task);setRefresh(n=>n+1);onTaskCreated()
     }}/>}
     {created&&<p role="status" className="personal-task-created">
-      <span>已新增「{created.name}」并分配给你。<Link href={'/projects/'+created.projectId+'?task='+created.id}>在甘特图中查看</Link></span>
+      <span>已新增「{created.name}」{assignmentMessage(created)}。<Link href={'/projects/'+created.projectId+'?task='+created.id}>在甘特图中查看</Link></span>
       <button type="button" onClick={()=>setCreated(null)}>关闭</button>
     </p>}
     {error&&<p role="alert">{error}</p>}{!error&&!data&&<p>正在读取…</p>}

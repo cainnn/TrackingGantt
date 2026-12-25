@@ -8,6 +8,7 @@ import {durationSettings,type ProjectSettings} from '@/lib/projectSettings'
 import {durationValue} from '@/lib/workCalendar'
 import AssignedDurationDialog from '../AssignedDurationDialog'
 import PersonalTaskDialog from '../PersonalTaskDialog'
+import {assignmentMessage} from '@/lib/personalTask'
 import WorkspaceIcon from '../WorkspaceIcon'
 import {acceptsStage,assignedNames,BOARD_STAGES,boardStage,leafTasks,workspaceProgress,type BoardStage,type WorkspaceData} from '@/lib/projectWorkspace'
 import TaskDependencySummary from '../GanttChart/TaskDependencySummary'
@@ -50,10 +51,10 @@ export default function TaskParticipation(props:Props) {
   const mine=options.filter(t=>t.assigned)
   const canCreate=canCreatePersonalTask({project_right:right})
   useEffect(()=>{
-    if (!created || !mine.some(item=>item.task.id===created)) return
+    if (!created || !tasks.some(task=>task.id===created)) return
     setCreated('')
     props.onLocate(created)
-  },[created,mine,props.onLocate])
+  },[created,tasks,props.onLocate])
   const visible=mineOnly?mine:options
   const active=open?visible.find(t=>t.task.id===choice):options.find(t=>t.task.id===selected)??mine[0]??options[0]
   const canReport=!!active&&mayParticipate({project_right:right},'progress',active.assigned)
@@ -115,7 +116,7 @@ export default function TaskParticipation(props:Props) {
       {right==='commenter'?<span>可查看任务并评论</span>:mine.length?
         <button type="button" className="assigned-switch" disabled={busy} onClick={()=>show(true)} aria-haspopup="dialog">分配给我 {mine.length} 项</button>:
         <span>暂未分配任务</span>}
-      {notice?<span role="status">{notice}</span>:<small>{canCreate&&props.gantt?'选中任务点「＋」新增，可拖动本人的任务行':right==='limited'?'可查看全部任务，给自己新增任务并协作':right==='advanced'?'可给自己新增任务，评论全部任务':''}</small>}
+      {notice?<span role="status">{notice}</span>:<small>{canCreate&&props.gantt?'选中任务点「＋」新增，可拖动本人的任务行':right==='limited'?'可查看全部任务，新增时可指定或邀请责任人':right==='advanced'?'新增时可指定或邀请责任人，可评论全部任务':''}</small>}
     </div>
     {canCreate&&!props.gantt&&<button type="button" className="personal-task-add" aria-haspopup="dialog" disabled={busy}
       onClick={()=>create(selected??null,'after')}><WorkspaceIcon name="plus" size={15}/>新增任务</button>}
@@ -125,7 +126,7 @@ export default function TaskParticipation(props:Props) {
     {canCreate&&creating&&<PersonalTaskDialog projects={[{id:project,name:props.projectName,project_settings:props.settings,
       time_granularity:props.hourly?'hour':'day',status_date:props.statusDate,progress_mode:props.progressMode}]}
       initialLocation={creating} onClose={()=>setCreating(null)} onCreated={task=>{
-        setCreating(null);setCreated(task.id);setNotice('已新增任务并分配给你');props.onPlanSaved()
+        setCreating(null);setCreated(task.id);setNotice('已新增任务'+assignmentMessage(task));props.onPlanSaved()
       }}/>}
     {open&&<dialog ref={dialog} className="task-participant-dialog" aria-labelledby="collaboration-heading" role="dialog"
       onCancel={e=>{e.preventDefault();if(!busy)setOpen(false)}}>

@@ -723,7 +723,7 @@ export default function VersionPanel({ projectId, open, onClose, readOnly, onSho
                 <div className="text-[11px] text-gray-600">{ev.description}</div>
                 {ev.reason && <div className="text-[11px] text-gray-600">原因：{ev.reason}</div>}
                 <details className="mt-1 text-[10px] text-gray-400"><summary className="cursor-pointer">任务标识</summary><span className="break-all">UID：{ev.task_id}</span></details>
-                {ev.field_name && (ev.old_value != null || ev.new_value != null) && (
+                {ev.field_name && ev.field_name!=='assignee_invite' && (ev.old_value != null || ev.new_value != null) && (
                   <div className="mt-0.5 text-[10px] flex items-center gap-1">
                     <span className="text-red-500 line-through">{ev.old_value ?? '(空)'}</span>
                     <span className="text-gray-400">&rarr;</span>

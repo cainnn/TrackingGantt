@@ -132,6 +132,7 @@ export default function PeopleAllocationPicker({target,meta,members,canAdd,proje
           onChange={e=>setRetainLegacy(e.target.checked)}/> 保留历史责任人「{legacyName}」</label>
         <small>{selected.length?'保存后由所选成员接手。':'此姓名尚未关联账号。选择成员后由对应账号接手。'}</small>
       </div>}
+      {meta?.pendingAssignee&&<p className="allocation-legacy">正在等待「{meta.pendingAssignee.name}」接受邀请。保存新的人员分配后，原邀请将不再分配此任务。</p>}
       <p className="allocation-heading">项目成员 · 分配任务保留原有权限</p>
       {filtered.map(m=>{
         const person=selected.find(p=>p.userId===m.id)

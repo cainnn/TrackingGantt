@@ -37,7 +37,51 @@
 .personal-task-summary { padding:10px 12px; border-radius:6px; background:#f0f6ff; font-size:13px; color:#305476; line-height:1.65 }
 .personal-task-summary strong { font-weight:600; color:#174c80; margin-left:6px; font-variant-numeric:tabular-nums }
 .personal-task-past { color:#8e4807 }
-.personal-task-dialog .personal-task-owner { font-size:13px; line-height:1.6; color:#53677e }
+.task-participation>div [role=status] { min-width:0; overflow-wrap:anywhere }
+.personal-assignee { min-width:0; font-size:13px; color:#42546b }
+.personal-assignee-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px }
+.personal-assignee-trigger,.personal-assignee-options [role=option] {
+  display:flex; align-items:center; gap:8px; min-width:0; width:100%; min-height:38px; padding:6px 10px;
+  text-align:left; font-size:14px; color:#1b304a; border-radius:6px;
+}
+.personal-assignee-trigger { border:1px solid #becbd9; background:white }
+.personal-assignee-trigger:hover,.personal-assignee-trigger[aria-expanded=true] { border-color:#528bd5 }
+.personal-assignee-trigger span:nth-child(2) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.personal-assignee :is(.personal-assignee-trigger,[role=option]) svg { flex:none; margin-left:auto; color:#235fa4 }
+.personal-avatar {
+  display:inline-flex; flex:none; justify-content:center; align-items:center; width:22px; height:22px;
+  border-radius:50%; background:#e3efff; color:#20599b; font-size:12px; font-weight:600;
+}
+.personal-invite-action,.personal-invite button,.personal-assignee-options p button { color:#145eb6; font-weight:550 }
+.personal-invite-action { display:inline-flex; gap:3px; align-items:center; min-height:36px; white-space:nowrap }
+.personal-invite-action:hover,.personal-invite button:hover,.personal-assignee-options p button:hover { text-decoration:underline }
+.personal-assignee-options,.personal-invite {
+  margin-top:6px; border:1px solid #cdddf0; border-radius:8px; padding:10px; background:#f6f9fe;
+}
+.personal-assignee-options [role=listbox] { max-height:min(176px,32dvh); overflow:auto; overscroll-behavior:contain }
+.personal-assignee-options input { margin-bottom:5px }
+.personal-assignee-options [role=option]:is(:hover,[data-active]) { background:#e3efff }
+.personal-assignee-options [role=option] small { color:#566d89; font-size:12px }
+.personal-assignee-options p { padding:6px 4px 2px }
+.personal-invite { display:grid; gap:10px; margin:0; grid-template-columns:minmax(0,1fr); padding:12px }
+.personal-invite>div:first-child { display:flex; align-items:center; justify-content:space-between; gap:6px }
+.personal-invite-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:10px }
+.personal-invite p { line-height:1.6; color:#516781; font-size:12px }
+.personal-receipt>div { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); padding:18px 22px; overflow-wrap:anywhere }
+.personal-receipt h2 { outline:none }
+.personal-receipt .invite-links { padding:14px }
+.personal-receipt .invite-links h3 { font-size:15px; font-weight:600; padding-right:28px }
+.personal-receipt .invite-links .editor-close { font-size:21px; padding:0 8px }
+.personal-receipt .directory-tools { display:flex; flex-wrap:wrap; align-items:end; gap:8px }
+.personal-receipt .directory-tools label { flex-basis:100% }
+.personal-receipt .directory-tools button { padding:8px 12px; border-radius:6px; background:#e2ecfb; color:#184f9d }
+.personal-receipt .directory-tools .primary-action,.personal-receipt footer .personal-done { background:#1861d0; color:white }
+@media(max-width:540px) {
+  .personal-assignee-row { gap:7px }
+  .personal-assignee-trigger { padding:6px; gap:5px }
+  .personal-invite-fields { grid-template-columns:minmax(0,1fr) }
+  .personal-receipt>div { padding:14px }
+}
 .personal-task-dialog [role=alert] { font-size:13px; color:#b3283a }
 .personal-task-dialog footer { position:sticky; bottom:0; border-top:1px solid #e2e8ee; justify-content:flex-end }
 .personal-task-dialog footer button { font-weight:500; padding:7px 16px; border-radius:6px; border:1px solid #c9d2de }
