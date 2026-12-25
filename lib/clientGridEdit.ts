@@ -6,7 +6,7 @@ import { durationSettings } from './projectSettings'
 import { cascadeTaskEdits, runFullCascade } from './clientScheduling'
 import { CONSTRAINT_TYPES, CONSTRAINT_NEEDS_DATE } from '../components/GanttChart/constants'
 import { parseDateInput } from './clientDateInput'
-import { hasHourBoundary } from './projectPrecision'
+import { hasHourBoundary, hasHourTime } from './projectPrecision'
 
 export interface GridCell { taskId: string; col: string }
 
@@ -85,7 +85,10 @@ export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: str
     if (col === 'assignee') return source.assignee ?? ''
     if (col === 'duration') return source.duration == null ? '' : durationValue(source, durationSettings(options.settings,true)) + '小时'
     if (col === 'start' || col === 'end') return (col === 'start' ? source.start_date : source.end_date)?.slice(0, isMinute || hasHourBoundary(source) ? 16 : 10) ?? ''
-    if (col === 'cdate' || col === 'ddate') return (col === 'cdate' ? source.constraint_date : source.deadline)?.slice(0, isMinute ? 16 : 10) ?? ''
+    if (col === 'cdate' || col === 'ddate') {
+      const value = col === 'cdate' ? source.constraint_date : source.deadline
+      return value?.slice(0, isMinute || hasHourTime(value) ? 16 : 10) ?? ''
+    }
     if (col === 'taskType') return source.auto_schedule === false ? '手动' : '自动'
     if (col === 'ctype') return source.constraint_type ?? 'asap'
     if (col === 'inactive') return source.inactive ? '是' : '否'
@@ -155,8 +158,9 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
         task.constraint_type = type!.value
         if (!type!.needsDate) task.constraint_date = null
       } else if (col === 'cdate' || col === 'ddate') {
-        const parsed = value ? parseDateInput(value, isMinute) : ''
-        const date = parsed ? normalizeScheduleDate(parsed, isMinute) : null
+        const timed = isMinute || /\d:\d\d/.test(value)
+        const parsed = value ? parseDateInput(value, timed) : ''
+        const date = parsed ? normalizeScheduleDate(parsed, timed) : null
         if (value && !date) fail('日期无效')
         if (col === 'cdate') task.constraint_date = date
         else task.deadline = date

@@ -1,17 +1,15 @@
-.task-participation .personal-task-add, .team-overview .resource-tools .personal-task-add {
+.task-participation .personal-task-add {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none; margin-left:auto;
   color:#1158b0; background:white; border:1px solid #aac9ed; border-radius:6px; padding:6px 12px; min-height:32px;
   font-weight:550; font-size:13px; white-space:nowrap;
 }
-.team-overview .resource-tools .personal-task-add { background:#1861d0; border-color:#1158bb; color:white; min-height:36px }
-.team-overview .resource-tools .personal-task-add:enabled:hover { background:#124da5; color:white }
 .task-participation .personal-task-add:enabled:hover { background:#e5f0ff }
 .personal-task-created { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; margin-bottom:14px; font-size:13px; color:#11644e; border-radius:6px; background:#ecfaf5; overflow-wrap:anywhere }
 .personal-task-created button { flex:none }
 .personal-task-created a { color:#1165be; font-weight:550 }
 .task-register .workspace-table [data-created] td { background:#f0f8ff }
 .personal-task-dialog {
-  position:fixed; inset:0; margin:auto; max-width:none; width:min(510px,calc(100vw - 24px)); max-height:calc(100dvh - 28px);
+  position:fixed; inset:0; margin:auto; max-width:none; width:min(560px,calc(100vw - 24px)); max-height:calc(100dvh - 28px);
   padding:0; overflow:auto; overscroll-behavior:contain; background:white; color:#1b304a;
   border:0; border-radius:12px; box-shadow:0 16px 52px #122f5538; font-size:14px;
 }

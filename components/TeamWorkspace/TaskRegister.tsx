@@ -19,14 +19,14 @@ interface Props {
   meta:Record<string,TaskMeta>
   personal?:boolean
   createdId?:string
-  canCreate?:boolean
+  onCreate?:()=>void
   onShowAllProjects?:()=>void
   refresh:()=>void
 }
 const size=50
 const options={incomplete:'未完成任务',all:'全部状态',finished:'已完成及已关闭',...LIST_STAGES}
 
-export default function TaskRegister({projects,tasks,meta,personal=false,createdId,canCreate,onShowAllProjects,refresh}:Props) {
+export default function TaskRegister({projects,tasks,meta,personal=false,createdId,onCreate,onShowAllProjects,refresh}:Props) {
   const user=useAppSelector(s=>s.auth.user)
   const now=getNowYmdHm()
   const items=useMemo(()=>assignmentRows(tasks,projects,meta,user?.id??'',!!user&&user.role!=='view',now),
@@ -132,9 +132,12 @@ export default function TaskRegister({projects,tasks,meta,personal=false,created
       :onShowAllProjects?<><p>{personal?'这个项目还没有分配给你的任务':'这个项目暂无可查看的任务'}</p>
         <button type="button" onClick={onShowAllProjects}>查看全部项目的任务</button></>
       :personal?<><p>目前没有分配给你的任务</p>
-        <small>{canCreate?'点击上方「新增任务」，就能给自己安排工作。':'请核对当前工作区和登录账号。项目管理员可在「人员」中添加你的账号，再把任务分配给你。'}</small></>
+        <small>{onCreate?'点击下方「新增任务」，就能给自己安排工作。':'请核对当前工作区和登录账号。项目管理员可在「人员」中添加你的账号，再把任务分配给你。'}</small></>
       :<p>目前没有可查看的任务</p>}
     </div>}
+    {onCreate&&<button type="button" className="personal-task-add" aria-haspopup="dialog" onClick={onCreate}>
+      <WorkspaceIcon name="plus" size={16}/>新增任务
+    </button>}
     {rows.length>size&&<div className="resource-tools"><button disabled={!current} onClick={()=>setPage(current-1)}>上一页</button>
       <span>{current+1} / {Math.ceil(rows.length/size)}</span><button disabled={(current+1)*size>=rows.length}
         onClick={()=>setPage(current+1)}>下一页</button></div>}

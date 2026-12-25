@@ -2,7 +2,6 @@
 import {useState,useEffect} from 'react'
 import TaskRegister from './TaskRegister'
 import PersonalTaskDialog from '../PersonalTaskDialog'
-import WorkspaceIcon from '../WorkspaceIcon'
 import type { CreatedPersonalTask } from '@/lib/personalTask'
 import Reports,{type TimeRecord} from './Reports'
 import Link from 'next/link'
@@ -65,8 +64,7 @@ export default function Overview({view,projects,onTaskCreated}:{view:'mine'|'loa
   const choices=view==='mine'?data?.projects.filter(p=>p.can_create_personal_task)??[]:[]
   return <section className="team-overview">{view!=='load'&&<div className="resource-tools"><label>项目 <select value={filter} onChange={e=>{setFilter(e.target.value)}}><option value="">全部项目</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     {view==='mine'&&<select aria-label="任务范围" value={scope} onChange={e=>setScope(e.target.value)}><option value="mine">分配给我</option><option value="all">全部可访问任务</option></select>}<button onClick={()=>setRefresh(n=>n+1)}>刷新</button>
-    {choices.length>0&&<button type="button" className="personal-task-add" aria-haspopup="dialog"
-      onClick={()=>setCreating(true)}><WorkspaceIcon name="plus" size={16}/>新增任务</button>}</div>}
+  </div>}
     {creating&&<PersonalTaskDialog projects={choices} onClose={()=>setCreating(false)} onCreated={task=>{
       setCreating(false);setCreated(task);setRefresh(n=>n+1);onTaskCreated()
     }}/>}
@@ -85,7 +83,8 @@ export default function Overview({view,projects,onTaskCreated}:{view:'mine'|'loa
         <button aria-label={'标记已读 '+n.name} onClick={()=>void markRead([n.task_id])}>已读</button>
       </div>)}</div>
     </section>}
-    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope+filter} createdId={created?.id} canCreate={choices.length>0}
+    {data&&view==='mine'&&<TaskRegister personal={scope==='mine'} key={scope+filter} createdId={created?.id}
+      onCreate={choices.length?()=>setCreating(true):undefined}
       onShowAllProjects={filter?()=>setFilter(''):undefined} refresh={()=>setRefresh(n=>n+1)} tasks={data.tasks} projects={data.projects} meta={meta}/>}
     {data&&view==='reports'&&<Reports logs={data.logs} allocations={data.allocations} projects={data.projects} tasks={data.tasks}/>}
     {data&&view==='reports'&&<table className="workspace-table"><thead><tr><th>项目</th><th>进度依据</th><th>进度</th><th>任务数</th><th>已记录工时</th><th>项目预算</th></tr></thead><tbody>{data.projects.map(p=>{

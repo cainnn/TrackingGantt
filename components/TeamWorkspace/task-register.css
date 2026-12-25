@@ -12,6 +12,15 @@
 .task-register .register-notice { display:flex; justify-content:space-between; gap:8px; overflow-wrap:anywhere; padding:8px 10px; color:#096249; background:#edfaf4; font-size:13px }
 .register-notice button { flex:none }
 .task-register .load-table-scroll { overflow:auto; margin-inline:-1px }
+.task-register>.personal-task-add {
+  display:flex; align-items:center; gap:6px; width:100%; padding:9px 10px; min-height:40px;
+  font-size:14px; font-weight:550; color:#0c61bc; text-align:left; border-radius:6px;
+}
+.task-register>.personal-task-add:hover,.task-register>.personal-task-add:focus-visible { background:#edf5ff }
+.task-register>.personal-task-add:focus-visible { outline:2px solid #1c6ac8; outline-offset:-2px }
+@container personal-register (max-width:850px) {
+  .task-register>.personal-task-add { min-height:44px; background:#f2f7ff; margin-top:6px }
+}
 .task-register .workspace-table { width:100%; border-collapse:collapse; white-space:nowrap; font-size:13px }
 .task-register .workspace-table :is(td,th) { padding:8px; border-bottom:1px solid #e4e6e8; color:#2b3035; text-align:left }
 .task-register .workspace-table th { color:#586068; font-size:12px; background:#f7f8f9; font-weight:500 }

@@ -1,5 +1,5 @@
 import { DURATION_STEPS, durationSettings, type ProjectSettings } from './projectSettings'
-import { hasHourBoundary } from './projectPrecision'
+import { hasHourBoundary, hasHourTime } from './projectPrecision'
 import { durationValue } from './workCalendar'
 import type { TaskCustomField, TaskCustomValues } from '../types'
 import { CUSTOM_FIELD_TYPES, formatCustomValue, customFieldsEqual, taskCustomFields } from './taskCustomFields'
@@ -145,7 +145,9 @@ export function diffSnapshots(oldTasks: SnapshotTask[], newTasks: SnapshotTask[]
     }
     const precision = hasHourBoundary(oldT) || hasHourBoundary(newT) ? {...opts,isMinute:true} : opts
     for (const f of compareFields) {
-      const options = f === 'start_date' || f === 'end_date' || f === 'duration' ? precision : opts
+      const timedLimit = (f === 'constraint_date' || f === 'deadline') && (hasHourTime(oldT[f]) || hasHourTime(newT[f]))
+      const options = timedLimit ? {...opts,isMinute:true}
+        : f === 'start_date' || f === 'end_date' || f === 'duration' ? precision : opts
       const ov = normalizeField(f, (oldT as unknown as Record<string, unknown>)[f], options)
       const nv = normalizeField(f, (newT as unknown as Record<string, unknown>)[f], options)
       if (f === 'duration') {

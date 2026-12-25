@@ -99,6 +99,61 @@ module.exports = async function personalTaskScenario({db,api,url,token,limited,a
   await grant(project,limited,'limited')
   console.log('PASS personal task API: zero assignments, grants, calendar, retry, concurrent appends, audit and unchanged team plan')
   if (process.argv.includes('--browser')) await verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,task,mine,existing})
+  await verifyConditions({api,db,token,limited,commenter,outsider,project,viewOnly,empty,task,existing,work,submit,saved})
+}
+
+async function verifyConditions({api,db,token,limited,commenter,outsider,project,viewOnly,empty,task,existing,work,submit,saved}) {
+  const options = (actor,p=project,status=200) => api(actor.token,'/projects/'+p+'/personal-tasks','GET',null,status)
+  await options(commenter,project,403)
+  await options(outsider,project,404)
+  await options(limited,viewOnly,403)
+  const available = await options(limited)
+  assert.deepEqual(available.tasks.find(t=>t.id===existing),{
+    id:existing,name:'设备安装',number:'1',code:'T-103',start:'2026-12-15T00:00:00',end:'2026-12-16T00:00:00',
+  })
+  const foreign = randomUUID()
+  await api(token,'/tasks/'+empty,'POST',{id:foreign,name:'另一个项目的任务',order_index:60,
+    start_date:'2026-12-15T00:00:00',end_date:'2026-12-16T00:00:00',duration:1440,auto_schedule:false},201)
+  const pred = {direction:'pred',taskId:existing,type:2,lag:0}
+  const succ = {direction:'succ',taskId:task.id,type:2,lag:60}
+  const rules = {links:[pred,succ],fit:true,constraintType:'startnoearlierthan',constraintDate:'2026-12-16T09:00',deadline:'2026-12-16T12:00'}
+  const payload = {requestId:randomUUID(),name:'加电自检',start:'2026-12-16T09:00',hours:1,expectedEnd:'2026-12-16T10:00:00',rules}
+  const before = await saved(), oldWork = await work()
+  for (const patch of [{links:[pred,pred]},{links:[{...pred,taskId:foreign}]},{links:[{...pred,taskId:payload.requestId}]},
+    {links:[{...pred,from_task_id:existing,to_task_id:task.id}]},{links:[{...pred,type:4}]},{links:[pred,{...succ,lag:120}]},
+    {links:[{...pred,lag:30}]},{constraintDate:null},{deadline:'2026-12-16T11:30'}]) {
+    await submit(limited,{...payload,rules:{...rules,...patch}},400)
+  }
+  await submit(limited,{...payload,start:'2026-12-15T09:00'},409)
+  assert.deepEqual(await saved(),before)
+  assert.deepEqual(await work(),oldWork)
+  const created = await submit(limited,payload)
+  assert.deepEqual(await submit(limited,payload),created)
+  await submit(limited,{...payload,rules:{...rules,links:[pred]}},409)
+  const state = await saved(), newWork = await work()
+  assert.deepEqual(state.tasks.slice(0,-1),before.tasks)
+  const added = state.tasks.at(-1)
+  assert.equal(added.id,created.id)
+  assert.deepEqual([added.constraint_type,added.constraint_date,added.deadline,added.auto_schedule],
+    [rules.constraintType,rules.constraintDate+':00',rules.deadline+':00',true])
+  assert.equal(newWork.revision,oldWork.revision+1)
+  assert.deepEqual(newWork.taskMeta[added.id].people.map(p=>p.userId),[limited.user.id])
+  for (const [id,meta] of Object.entries(oldWork.taskMeta)) assert.deepEqual(newWork.taskMeta[id],meta)
+  assert.equal(state.dependencies.length,before.dependencies.length+2)
+  const links = state.dependencies.filter(d=>[d.from_task_id,d.to_task_id].includes(added.id))
+  assert.deepEqual(links.sort((a,b)=>a.lag-b.lag).map(d=>[d.from_task_id,d.to_task_id,d.type,d.lag,d.active]),
+    [[existing,added.id,2,0,true],[added.id,task.id,2,60,true]])
+  assert.equal((await db.query("SELECT 1 FROM task_lifecycle WHERE task_id=ANY($1) AND created_by=$2 AND event_type='dep_added' AND description LIKE '%加电自检%'",
+    [[added.id,task.id],limited.user.id])).rowCount,2)
+  const current = await options(limited)
+  assert.ok(current.edges.some(([a,b])=>a===existing&&b===added.id))
+  assert.ok(current.edges.some(([a,b])=>a===added.id&&b===task.id))
+  // A large lead would make the dates feasible, but cannot make a cycle legal.
+  await submit(limited,{...payload,requestId:randomUUID(),rules:{...rules,links:[
+    {...pred,taskId:task.id,lag:-14400},{...succ,taskId:existing,lag:-14400}]}},400)
+  assert.deepEqual(await saved(),state)
+  assert.deepEqual(await work(),newWork)
+  console.log('PASS personal dependency API: private projects, date bounds, two-way links, retry, no cycles or side effects')
 }
 
 async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,task,mine,existing}) {
@@ -232,6 +287,13 @@ async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,
     assert.equal(await value(chooser),'')
     assert.equal(await page.$(chooser+' option[value="'+viewOnly+'"]'),null)
     await page.select(chooser,project)
+    await page.click(form+' [data-choose=pred]')
+    await page.waitForSelector('[data-candidate="'+existing+'"]')
+    await page.click('[data-candidate="'+existing+'"]')
+    await page.waitForSelector(form+' [data-link=pred]')
+    await page.select(chooser,empty)
+    assert.equal(await page.$(form+' [data-link]'),null)
+    await page.select(chooser,project)
     await details('复核配线架编号','2026-12-18','09:00')
     await fill(amount,'2')
     assert.match(await text(conversion),/16 小时/)
@@ -266,6 +328,82 @@ async function verifyUI({api,url,token,limited,commenter,project,viewOnly,empty,
     await page.reload({waitUntil:'domcontentloaded'})
     await page.waitForSelector(row(third.id))
     assert.match(await text(row(third.id)),/4 小时/)
+    await page.setViewport({width:1440,height:900})
+    await page.select(filter,project)
+    await page.waitForSelector(row(first.id),{hidden:true})
+    await page.waitForSelector(row(task.id))
+    assert.equal(await page.$('.team-overview>.resource-tools .personal-task-add'),null)
+    assert.equal(await page.$$eval('.task-register>.personal-task-add',nodes=>{
+      const list=document.querySelector('.task-register .load-table-scroll').getBoundingClientRect()
+      const btn=nodes[0]?.getBoundingClientRect()
+      return nodes.length===1 && btn.top>=list.bottom-1 && btn.top-list.bottom<14 && btn.width>=list.width-6
+    }),true,'one add row immediately below the table')
+    await shot('personal-list-entry')
+    await begin()
+    await details('核验上联链路','2026-12-22','10:00')
+    await fill(amount,'0.5')
+    const selectLink = async (dir,query,id) => {
+      await page.click(form+' [data-choose='+dir+']')
+      await page.waitForSelector('.personal-picker input')
+      await page.type('.personal-picker input',query)
+      await page.waitForSelector('[data-candidate="'+id+'"]')
+      assert.equal(await page.$$eval('[data-candidate]',nodes=>nodes.length),1)
+      if(dir==='pred') {
+        await shot('personal-picker')
+        await page.keyboard.press('Enter')
+      } else await page.click('[data-candidate="'+id+'"]')
+      await page.waitForSelector(form+' [data-link='+dir+']')
+      assert.equal(await page.$(form+' .personal-picker'),null)
+    }
+    const setInput = async (selector,value) => page.$eval(selector,(el,v)=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v)
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    },value)
+    await selectLink('pred','2',task.id)
+    const pred = form+' [data-link=pred]', succ = form+' [data-link=succ]'
+    const preview = form+' .personal-task-summary'
+    assert.equal(await value(pred+' select'),'2')
+    await page.select(pred+' select','0')
+    assert.match(await text(preview),/2026-12-16 11:00/)
+    await page.select(pred+' select','2')
+    await fill(pred+' [name=lagHours]','1')
+    assert.match(await text(preview),/2026-12-16 17:00.*2026-12-17 12:00/s)
+    await selectLink('succ','机柜标识',third.id)
+    await page.click(succ+' .personal-link-name button')
+    assert.equal(await page.$(succ),null)
+    await selectLink('succ','复核配线架',second.id)
+    await setInput(succ+' [name=lagHours]','-1')
+    await fill(amount,'3')
+    assert.equal(await page.$eval(submit,n=>n.disabled),true)
+    assert.match(await text(form+' [role=alert]'),/后续.*复核配线架/)
+    await fill(amount,'0.5')
+    await page.click(form+' [name=fit]')
+    assert.equal(await value(form+' [name=date]'),'2026-12-16')
+    assert.equal(await value(form+' [name=time]'),'17:00')
+    await page.click(form+' [name=fit]')
+    await page.click(form+' .personal-date-toggle')
+    await page.select(form+' [name=constraintType]','startnoearlierthan')
+    assert.equal(await page.$eval(submit,n=>n.disabled),true)
+    await setInput(form+' [name=constraintDate]','2026-12-17T09:00')
+    await setInput(form+' [name=deadline]','2026-12-17T13:00')
+    assert.match(await text(preview),/2026-12-17 09:00.*2026-12-17 14:00.*超过截止时间/s)
+    assert.equal(await page.$eval(submit,n=>n.disabled),false)
+    for(const [width,height] of [[1440,1200],[390,844],[320,844]]) {
+      await page.setViewport({width,height})
+      await page.$eval('.personal-rules',el=>el.scrollIntoView({block:'start'}))
+      await fits(form+','+form+' fieldset,.personal-rules,.personal-links,.personal-link-options,.personal-limits')
+      if(width!==320) await shot(width===390?'personal-links-mobile':'personal-links')
+    }
+    const linked = await save(project,4)
+    await page.waitForSelector(row(linked.id)+'[data-created]')
+    assert.match(await text(row(linked.id)),/4 小时/)
+    const plan = await api(token,'/tasks/'+project)
+    const linkedTask = plan.tasks.find(t=>t.id===linked.id)
+    assert.deepEqual([linkedTask.start_date,linkedTask.end_date,linkedTask.constraint_type,linkedTask.constraint_date,linkedTask.deadline,linkedTask.auto_schedule],
+      ['2026-12-17T09:00:00','2026-12-17T14:00:00','startnoearlierthan','2026-12-17T09:00:00','2026-12-17T13:00:00',true])
+    assert.ok(plan.dependencies.some(d=>d.from_task_id===task.id&&d.to_task_id===linked.id&&d.type===2&&d.lag===60))
+    assert.ok(plan.dependencies.some(d=>d.from_task_id===linked.id&&d.to_task_id===second.id&&d.type===2&&d.lag===-60))
+    console.log('PASS personal dependency browser: bottom row, search, manual and automatic windows, conflict, mobile, lead, lag and limits')
     await open(commenter.token,'/projects/'+project)
     await page.waitForSelector('.task-participation>.join-task:enabled')
     assert.equal(await page.$('.personal-task-add'),null)

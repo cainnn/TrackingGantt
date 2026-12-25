@@ -26,6 +26,18 @@ test('year-first typed and Excel dates normalize without depending on browser lo
   assert.equal(parseDateInput('00-01-01', false, 1999), '2000-01-01')
 })
 
+test('day-axis clipboard and fill keep hourly deadlines and date limits', () => {
+  const a = {...task('a'),constraint_type:'startnoearlierthan',constraint_date:'2026-11-04T09:00:00',deadline:'2026-11-04T14:00:00'}
+  const b = {...task('b'),constraint_type:'startnoearlierthan'}
+  const at = {taskId:'b',col:'cdate'}
+  const filled = applyGridFillDown([a,b],[],['a','b'],['cdate','ddate'],{taskId:'a',col:'cdate'},{taskId:'b',col:'ddate'},false)
+  const pasted = applyGridPaste([a,b],[],['a','b'],['cdate','ddate'],at,'26-11-04 09:00\t26-11-04 14:00',false)
+  for(const {tasks} of [filled,pasted]) {
+    assert.equal(tasks[1].constraint_date,a.constraint_date)
+    assert.equal(tasks[1].deadline,a.deadline)
+  }
+})
+
 test('Excel date serials preserve day/minute precision and reject its fictitious leap day', () => {
   assert.equal(parseDateInput('46023'), '2026-01-01')
   assert.equal(parseDateInput('46330.5', true), '2026-11-04T12:00')

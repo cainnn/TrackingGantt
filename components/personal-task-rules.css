@@ -1,0 +1,44 @@
+.personal-rules { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; font-size:13px; color:#415775 }
+.personal-rule-tools,.personal-rule-tools button,.personal-link-name,.personal-picker-search { display:flex; align-items:center }
+.personal-rule-tools { gap:8px; flex-wrap:wrap }
+.personal-rule-tools button {
+  gap:3px; min-height:32px; padding:5px 9px; color:#145eb6; background:white;
+  border:1px solid #c1d4ec; font-size:13px; border-radius:6px; font-weight:500;
+}
+.personal-rule-tools .personal-date-toggle { border-color:transparent; margin-left:auto; gap:6px }
+.personal-rule-tools button:hover,.personal-rule-tools button[aria-expanded=true] { background:#edf5ff; border-color:#a5c6f0 }
+.personal-picker { padding:10px; border-radius:8px; background:#f7faff; border:1px solid #cbdcf3 }
+.personal-picker-search { gap:10px }
+.personal-picker-search button,.personal-link-name button,.personal-picker [role=alert] button { color:#135cab; flex:none; min-height:30px }
+.personal-candidates { margin-top:6px; max-height:min(215px,31dvh); overflow:auto; overscroll-behavior:contain }
+.personal-candidates button { display:block; width:100%; padding:6px 9px; border-radius:5px; text-align:left; overflow-wrap:anywhere }
+.personal-candidates button:hover,.personal-candidates button:focus-visible { background:#e7f1ff; outline-offset:-2px }
+.personal-candidates span { display:block; color:#223957; font-size:14px }
+.personal-candidates b { color:#195fae; margin-right:4px; font-weight:500 }
+.personal-candidates small,.personal-links small { color:#596f8b; font-size:12px; line-height:1.6; font-variant-numeric:tabular-nums }
+.personal-picker p,.personal-picker [role=alert] { margin:8px 0 0 }
+.personal-links { display:grid; gap:6px; grid-template-columns:minmax(0,1fr) }
+.personal-link { padding:5px 10px 10px; border:1px solid #d6e0ec; border-radius:7px }
+.personal-link-name { gap:8px; margin-bottom:4px; line-height:1.5 }
+.personal-link-name span { color:#1e344c; min-width:0; overflow-wrap:anywhere }
+.personal-link-name b { font-size:12px; color:#1e61a8; background:#e9f2ff; padding:1px 6px; border-radius:4px; font-weight:500; flex:none }
+.personal-link[data-link=succ] b { color:#087567; background:#e0f7f2 }
+.personal-link-name button { margin-left:auto; font-size:12px }
+.personal-link-options,.personal-limits { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px 16px }
+.personal-rules .personal-link-options label { display:grid; grid-template-columns:auto minmax(54px,1fr) auto; align-items:center; gap:7px }
+.personal-link-options input { text-align:center }
+.personal-limits label { min-width:0 }
+.personal-limits label:first-child { grid-column:1/-1 }
+.personal-rules .personal-fit { display:flex; align-items:center; gap:7px; cursor:pointer; line-height:1.6 }
+.personal-rules .personal-fit input { width:15px; height:15px; flex:none; accent-color:#145eb6 }
+.personal-task-dialog .personal-rules :is(input:not([type=checkbox]),select) { height:34px }
+.personal-task-dialog .personal-rules input[type=datetime-local] { font-size:13px; padding:4px; text-align:left }
+@media(max-width:540px){
+  .personal-rule-tools { gap:6px }
+  .personal-rule-tools button { font-size:12px; padding:5px 6px; min-height:36px }
+  .personal-rule-tools .personal-date-toggle { padding-inline:0; gap:2px }
+  .personal-link-options,.personal-limits { grid-template-columns:minmax(0,1fr); gap:7px }
+  .personal-picker { padding:8px }
+  .personal-task-dialog .personal-rules input[type=datetime-local] { font-size:16px; max-width:100% }
+  .personal-task-dialog .personal-rules :is(input:not([type=checkbox]),select) { height:38px }
+}

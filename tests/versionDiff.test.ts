@@ -45,6 +45,15 @@ test('a day-axis review preserves same-day hour changes and the working duration
   assert.deepEqual(diffSnapshots([old],[later])[0].changes?.map(c=>c.field),['开始日期','结束日期'])
 })
 
+test('hour-specific bounds survive the day-axis change review', () => {
+  const old = {...task({task_code:'3'}), constraint_date:'2026-12-17T09:00:00', deadline:'2026-12-17T13:00:00'}
+  const next = {...old, constraint_date:'2026-12-17T10:00:00', deadline:'2026-12-17T14:00:00'}
+  assert.deepEqual(diffSnapshots([old],[next],{isMinute:false})[0].changes,[
+    {field:'限制日期',old:'2026-12-17 09:00',new:'2026-12-17 10:00'},
+    {field:'截止日期',old:'2026-12-17 13:00',new:'2026-12-17 14:00'},
+  ])
+})
+
 test('day-level diff ignores sub-day date and duration unit noise', () => {
   const oldTasks = [
     task({ task_code: '1', start_date: '2026-06-01', end_date: '2026-06-12', duration: 11 }),

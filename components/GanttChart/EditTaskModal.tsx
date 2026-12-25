@@ -9,7 +9,7 @@ import { durationValue, spanForDuration } from '@/lib/workCalendar'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
 
 import { computeTaskProgress, computeSummaryProgressMap, progressDate, validReportedPercent } from '@/lib/projectProgress'
-import { hasHourBoundary, isHourlyProject } from '../../lib/projectPrecision'
+import { hasHourBoundary, hasHourTime, isHourlyProject } from '../../lib/projectPrecision'
 import React, { useState, useEffect, useCallback, useContext, useLayoutEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { assignedNames } from '@/lib/projectWorkspace'
@@ -88,9 +88,13 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   // 项目精度：天级 vs 小时级（创建时固定）
   const isMinute = isHourlyProject(currentProject?.time_granularity)
   const dtSlice = 16 // Tasks can start or finish on the hour even on a day axis.
-  const limitSlice = isMinute ? 16 : 10
-  const lagMul = isMinute ? 60 : 1440      // 用户输入 → 存储分钟数的乘数
-  const lagLabel = isMinute ? '小时' : '天'
+  const timedConstraint = isMinute || hasHourTime(task?.constraint_date)
+  const timedDeadline = isMinute || hasHourTime(task?.deadline)
+  const constraintSlice = timedConstraint ? 16 : 10
+  const deadlineSlice = timedDeadline ? 16 : 10
+  const hourlyLag = isMinute || [...incomingDeps, ...outgoingDeps].some(d => (d.lag ?? 0) % 1440 !== 0)
+  const lagMul = hourlyLag ? 60 : 1440      // 用户输入 → 存储分钟数的乘数
+  const lagLabel = hourlyLag ? '小时' : '天'
   const activeSettings = scheduleOptions.settings
   const scheduleEnabled = activeSettings?.autoSchedule !== false
   const durationConfig = useMemo(() => durationSettings(activeSettings), [activeSettings])
@@ -223,8 +227,8 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     // 按工作日历换算，整天任务默认以天填写，短任务保留小时。
     setDurationIn(durationText(task))
     setConstraintType(task.constraint_type ?? 'asap')
-    setConstraintDate((task.constraint_date ?? '').slice(0, limitSlice))
-    setDeadline((task.deadline ?? '').slice(0, limitSlice))
+    setConstraintDate((task.constraint_date ?? '').slice(0, constraintSlice))
+    setDeadline((task.deadline ?? '').slice(0, deadlineSlice))
     setManualSchedule(task.auto_schedule === false)
     setRollup(task.rollup ?? false)
     setInactive(task.inactive ?? false)
@@ -233,7 +237,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     const lags: Record<string, number> = {}
     const acts: Record<string, boolean> = {}
     for (const d of deps.filter(dd => dd.to_task_id === taskId || dd.from_task_id === taskId)) {
-      lags[d.id] = isMinute ? (d.lag ?? 0) / 60 : Number(((d.lag ?? 0) / 1440).toFixed(6))
+      lags[d.id] = (d.lag ?? 0) / lagMul
       acts[d.id] = d.active ?? true
     }
     setLagEdits(lags)
@@ -540,11 +544,11 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
   const scheduleEdits = isMilestone!==task.is_milestone ||
     startDate!==(task.start_date??'').slice(0,dtSlice) || endDate!==(task.end_date??'').slice(0,dtSlice) ||
     durationIn!==durationText(task) || constraintType!==(task.constraint_type??'asap') ||
-    constraintDate!==(task.constraint_date??'').slice(0,limitSlice) || manualSchedule!==(task.auto_schedule===false) ||
+    constraintDate!==(task.constraint_date??'').slice(0,constraintSlice) || manualSchedule!==(task.auto_schedule===false) ||
     inactive!==!!task.inactive
   const planEdits = !fieldsOnly && (
     scheduleEdits || name!==task.name || note!==(task.note??'') || reported!==String(task.percent_done??0) ||
-    deadline!==(task.deadline??'').slice(0,limitSlice) || rollup!==!!task.rollup ||
+    deadline!==(task.deadline??'').slice(0,deadlineSlice) || rollup!==!!task.rollup ||
     [...incomingDeps,...outgoingDeps].some(dep=>
       (activeEdits[dep.id]??dep.active??true)!==(dep.active??true) ||
       (lagEdits[dep.id]!=null && Math.round(lagEdits[dep.id]*lagMul)!==(dep.lag??0)))
@@ -637,7 +641,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     let depsChanged = false
     let nextDeps = deps
     for (const dep of allEditableDeps) {
-      const currentLagInput = isMinute ? (dep.lag ?? 0) / 60 : Number(((dep.lag ?? 0) / 1440).toFixed(6))
+      const currentLagInput = (dep.lag ?? 0) / lagMul
       const newLag = Math.round((lagEdits[dep.id] ?? currentLagInput) * lagMul)
       const newActive = activeEdits[dep.id] ?? dep.active ?? true
       const lagChanged = newLag !== (dep.lag ?? 0)
@@ -741,7 +745,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
     <div role="dialog" aria-modal="true" aria-label={fieldsOnly?'编辑自定义字段':'编辑任务'}
       className="task-detail-backdrop" onKeyDown={handleKey}
       onClick={e=>{e.stopPropagation();if(e.target===e.currentTarget)requestClose()}}>
-      <div ref={panelRef} className="task-detail-panel task-editor" data-hourly={showTime||undefined}>
+      <div ref={panelRef} className="task-detail-panel task-editor" data-hourly={showTime||timedDeadline||undefined}>
         <header className="detail-header">
           <div className="detail-crumbs">
             <span title={projectPath}>{projectPath}</span>
@@ -792,15 +796,15 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                 </div>
                 {timeEnabled && workspace.save && !isSummary && <TaskEstimate task={previewTask} canUpdate={canCollaborate}/>}
                 <div className="detail-deadline">
-                  <label>{isMinute?'截止时间':'截止日期'}
+                  <label>{timedDeadline?'截止时间':'截止日期'}
                     {deadline && <button type="button" title="清除截止日期" aria-label="清除截止日期"
                       onClick={()=>setDeadline('')}><WorkspaceIcon name="close" size={13}/></button>}
                   </label>
-                  <YmdDateInput value={deadline} includeTime={isMinute} ariaLabel={isMinute?'截止时间':'截止日期'}
+                  <YmdDateInput value={deadline} includeTime={timedDeadline} ariaLabel={timedDeadline?'截止时间':'截止日期'}
                     onValidityChange={dateValidity.deadline} onChange={e=>{setDeadline(e.target.value);setFormError('')}}/>
                 </div>
               </div>
-              {deadline && endDate && endDate.slice(0,limitSlice) > deadline && <p className="detail-late">计划结束 {endDate.replace('T',' ')} 已超出截止 {deadline.replace('T',' ')}</p>}
+              {deadline && endDate && endDate.slice(0,deadlineSlice) > deadline && <p className="detail-late">计划结束 {endDate.replace('T',' ')} 已超出截止 {deadline.replace('T',' ')}</p>}
               {isSummary ? <p className="detail-tip">摘要任务的日期和工期由子任务汇总。</p> :
                 (startReadonly || endReadonly) && <p className="detail-tip">{startReadonly?'开始日期':'完成日期'}由前置依赖决定，可在「前置」中调整。</p>}
               <div className="detail-relations">
@@ -894,7 +898,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                       </div>
                       <div className="px-2 py-1 flex items-center gap-1" onClick={e => e.stopPropagation()}>
                         <input type="number"
-                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) / 60 : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
+                          value={lagEdits[dep.id] ?? ((dep.lag ?? 0) / lagMul)}
                           onChange={e => setLagEdits(prev => ({ ...prev, [dep.id]: Number(e.target.value) || 0 }))}
                           className="w-12 border border-gray-300 rounded px-1 py-0.5 text-xs text-center focus:outline-none focus:border-blue-400" />
                         <span className="text-[11px] text-gray-400">{lagLabel}</span>
@@ -963,7 +967,7 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                       </div>
                       <div className="px-2 py-1 flex items-center gap-1" onClick={e => e.stopPropagation()}>
                         <input type="number"
-                          value={lagEdits[dep.id] ?? (isMinute ? (dep.lag ?? 0) / 60 : Number(((dep.lag ?? 0) / 1440).toFixed(6)))}
+                          value={lagEdits[dep.id] ?? ((dep.lag ?? 0) / lagMul)}
                           onChange={e => setLagEdits(prev => ({ ...prev, [dep.id]: Number(e.target.value) || 0 }))}
                           className="w-12 border border-gray-300 rounded px-1 py-0.5 text-xs text-center focus:outline-none focus:border-blue-400" />
                         <span className="text-[11px] text-gray-400">{lagLabel}</span>
@@ -1021,12 +1025,12 @@ export default function EditTaskModal({ taskId, projectId, focusFields, fieldReq
                 <label className="text-sm text-gray-600 pl-4">手动排程</label>
                 <Toggle label="手动排程" checked={manualSchedule} onChange={setManualSchedule} />
 
-                <label className="text-sm text-gray-600">{isMinute ? '限制时间' : '限制日期'}</label>
+                <label className="text-sm text-gray-600">{timedConstraint ? '限制时间' : '限制日期'}</label>
                 <div inert={!dateActive||manualSchedule} className={(!dateActive || manualSchedule) ? 'opacity-50 pointer-events-none' : ''}>
                   <YmdDateInput
                     value={constraintDate}
-                    ariaLabel={isMinute?'限制时间':'限制日期'} onValidityChange={dateValidity.constraint}
-                    includeTime={isMinute}
+                    ariaLabel={timedConstraint?'限制时间':'限制日期'} onValidityChange={dateValidity.constraint}
+                    includeTime={timedConstraint}
                     onChange={e => {setConstraintDate(e.target.value);setFormError('')}}
                   />
                 </div>

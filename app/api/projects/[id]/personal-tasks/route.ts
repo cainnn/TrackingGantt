@@ -1,45 +1,60 @@
 import type { NextRequest } from 'next/server'
-import { body, id, InputError, label, projectScope, teamApi } from '@/lib/server/teamApi'
+import { body, id, InputError, label, teamApi } from '@/lib/server/teamApi'
 import { lockPlan } from '@/lib/server/planRevision'
 import { nextTaskCode } from '@/lib/server/taskCode'
-import { canCreatePersonalTask } from '@/lib/projectRights'
+import { addPersonalLinks, personalLinksMatch, personalOptions, personalTaskMember } from '@/lib/server/personalTaskLinks'
+import { PersonalRuleError, planPersonalTask, readPersonalRules } from '@/lib/personalTaskConditions'
 import { personalTaskSpan } from '@/lib/personalTask'
 import { addLifecycle } from '@/lib/taskLifecycle'
 
-const allowed = new Set(['requestId', 'name', 'start', 'hours', 'expectedEnd', 'note'])
+const allowed = new Set(['requestId', 'name', 'start', 'hours', 'expectedEnd', 'note', 'rules'])
+type Params = {params: Promise<{id:string}>}
 
-/** Append one independent task and its account assignment in the same transaction.
+export async function GET(req:NextRequest,{params}:Params) {
+  const {id:projectId}=await params
+  return teamApi(req,async(db,user)=>{
+    await personalTaskMember(db,user,projectId,false)
+    return personalOptions(db,projectId)
+  })
+}
+
+/** Append one task, its account assignment and direct links in the same transaction.
  * Never run an editor's full-plan save, hierarchy repair or cascade here. */
-export async function POST(req: NextRequest, {params}: {params: Promise<{id:string}>}) {
+export async function POST(req: NextRequest, {params}: Params) {
   const {id: projectId} = await params
   return teamApi(req, async (db, user) => {
     const input = await body(req)
-    if (Object.keys(input).some(key => !allowed.has(key))) throw new InputError('仅可为自己新增独立任务。')
+    if (Object.keys(input).some(key => !allowed.has(key))) throw new InputError('仅可为自己新增任务。')
     const taskId = id(input.requestId).toLowerCase()
     const name = label(input.name, 255)
     if (input.note !== undefined && (typeof input.note !== 'string' || input.note.length > 2000 || input.note.includes('\0')))
       throw new InputError('任务描述不能超过 2000 个字符。')
     const note = input.note?.trim() || null
     await lockPlan(db, id(projectId))
-    const grant = await projectScope(db, user, projectId, true, 'scoped')
-    if (!canCreatePersonalTask(grant)) throw new InputError('当前项目权限不能新增任务。', 403)
-    // Owners can inspect projects without being on the assignment roster.
-    const member = (await db.query(`SELECT u.username, u.display_name, p.project_settings
-      FROM projects p JOIN project_memberships m ON m.project_id=p.id
-      JOIN users u ON u.id=m.user_id WHERE p.id=$1 AND m.user_id=$2 AND u.disabled_at IS NULL
-      FOR SHARE OF m`, [projectId, user.userId])).rows[0]
-    if (!member) throw new InputError('请先加入项目，再给自己新增任务。', 403)
-    const span = personalTaskSpan(input.start, input.hours, member.project_settings)
-    if (!span) throw new InputError('请填写有效的开始时间和正整数小时。')
+    const member = await personalTaskMember(db,user,projectId,true)
+    const initial = personalTaskSpan(input.start, input.hours, member.project_settings)
+    if (!initial) throw new InputError('请填写有效的开始时间和正整数小时。')
+    let rules, options, plan
+    try {
+      rules = readPersonalRules(input.rules)
+      options = rules.links.length ? await personalOptions(db,projectId) : {tasks:[],edges:[]}
+      plan = planPersonalTask(initial,input.hours,member.project_settings,options,rules,taskId)
+    } catch(error) {
+      if (error instanceof PersonalRuleError) throw new InputError(error.message)
+      throw error
+    }
+    const {span,autoSchedule}=plan
     if (span.start_date.slice(0,16) !== input.start || span.end_date !== input.expectedEnd)
       throw new InputError('工作日历或排期已变化，请刷新项目后重新核对。', 409)
 
     const code = await nextTaskCode(db, projectId)
     const inserted = await db.query(`INSERT INTO tasks
-      (id,project_id,task_code,name,start_date,end_date,duration,duration_unit,note,order_index,auto_schedule)
-      SELECT $1,$2,$3,$4,$5,$6,$7,'hour',$8,COALESCE(MAX(order_index),-1)+1,false
+      (id,project_id,task_code,name,start_date,end_date,duration,duration_unit,note,order_index,auto_schedule,
+       constraint_type,constraint_date,deadline)
+      SELECT $1,$2,$3,$4,$5,$6,$7,'hour',$8,COALESCE(MAX(order_index),-1)+1,$9,$10,$11,$12
       FROM tasks WHERE project_id=$2 AND NOT is_deleted ON CONFLICT (id) DO NOTHING`,
-    [taskId, projectId, code, name, span.start_date, span.end_date, span.duration, note])
+    [taskId, projectId, code, name, span.start_date, span.end_date, span.duration, note, autoSchedule,
+      rules.constraintType,rules.constraintDate,rules.deadline])
     const result = {id:taskId, projectId, name}
     if (!inserted.rowCount) {
       // A lost response may be retried. A collision never edits, reassigns or revives a task.
@@ -47,9 +62,13 @@ export async function POST(req: NextRequest, {params}: {params: Promise<{id:stri
         JOIN project_workspace w ON w.project_id=t.project_id
         WHERE t.id=$1 AND t.project_id=$2 AND NOT t.is_deleted AND t.name=$3 AND t.start_date=$4 AND t.end_date=$5
           AND t.note IS NOT DISTINCT FROM $6 AND l.created_by=$7 AND l.event_type='created'
+          AND t.auto_schedule=$8 AND t.constraint_type=$9
+          AND t.constraint_date IS NOT DISTINCT FROM $10 AND t.deadline IS NOT DISTINCT FROM $11
           AND (w.task_meta->t.id::text->'people') @> jsonb_build_array(jsonb_build_object('userId',$7::uuid::text))`,
-      [taskId, projectId, name, span.start_date, span.end_date, note, user.userId])
-      if (!replay.rowCount) throw new InputError('新增请求已失效，请刷新后核对任务。', 409)
+      [taskId, projectId, name, span.start_date, span.end_date, note, user.userId,autoSchedule,
+        rules.constraintType,rules.constraintDate,rules.deadline])
+      if (!replay.rowCount || !await personalLinksMatch(db,projectId,taskId,rules.links))
+        throw new InputError('新增请求已失效，请刷新后核对任务。', 409)
       return result
     }
     // Duration does not constitute a labor estimate or a time entry.
@@ -62,6 +81,7 @@ export async function POST(req: NextRequest, {params}: {params: Promise<{id:stri
     if (!assigned.rowCount) throw new InputError('任务分配已变化，请刷新后再试。', 409)
     await addLifecycle(db, {taskId, taskCode:code, projectId, userId:user.userId, event_type:'created',
       description:`新增任务「${name}」并分配给自己（${input.hours} 小时）`})
+    await addPersonalLinks(db,projectId,user.userId,{id:taskId,code,name},rules.links,options)
     return result
   })
 }

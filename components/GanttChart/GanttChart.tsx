@@ -11,7 +11,7 @@ import { clampTimelineZoom, timelinePeriods, timelineScale } from '@/lib/timelin
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { DURATION_STEPS, durationSettings } from '@/lib/projectSettings'
-import { hasHourBoundary } from '@/lib/projectPrecision'
+import { hasHourBoundary, hasHourTime } from '@/lib/projectPrecision'
 import { isContributor } from '@/lib/projectRights'
 import DurationInput from '../DurationInput'
 import { convertEntry, durationEntry, enteredHours, type DurationEntry } from '@/lib/durationEntry'
@@ -1049,8 +1049,8 @@ export default function GanttChart({
           case 'lag':        { const d = dependencyIndex.incoming.get(t.id)?.[0]; return d ? String(d.lag ?? 0) : '' }
           case 'taskType':   return t.auto_schedule === false ? '手动' : '自动'
           case 'ctype':      return t.auto_schedule === false ? '' : (t.constraint_type ?? 'asap')
-          case 'cdate':      return t.auto_schedule === false ? '' : (t.constraint_date ?? '').split('T')[0]
-          case 'ddate':      return (t.deadline ?? '').split('T')[0]
+          case 'cdate':      return t.auto_schedule === false ? '' : (t.constraint_date ?? '').slice(0,hasHourTime(t.constraint_date) ? 16 : 10)
+          case 'ddate':      return (t.deadline ?? '').slice(0,hasHourTime(t.deadline) ? 16 : 10)
           case 'status':     return statusValue(t)
           case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(t, k)
           case 'inactive':   return t.inactive ? '是' : '否'
@@ -2700,8 +2700,8 @@ export default function GanttChart({
       lag:        headerW('延迟'),
       taskType:   Math.max(headerW('任务类型'), contentW(t => t.auto_schedule === false ? '手动' : '自动')),
       ctype:      Math.max(headerW('限制类型'), contentW(t => t.auto_schedule === false ? '' : (t.constraint_type ?? 'asap'))),
-      cdate:      Math.max(headerW('限制日期'), contentW(t => t.auto_schedule === false ? '' : (t.constraint_date ?? '').split('T')[0])),
-      ddate:      Math.max(headerW('截止日期'), contentW(t => (t.deadline ?? '').split('T')[0])),
+      cdate:      Math.max(headerW('限制日期'), contentW(t => t.auto_schedule === false ? '' : (t.constraint_date ?? '').slice(0,hasHourTime(t.constraint_date) ? 16 : 10))),
+      ddate:      Math.max(headerW('截止日期'), contentW(t => (t.deadline ?? '').slice(0,hasHourTime(t.deadline) ? 16 : 10))),
       status:     Math.max(headerW('状态'),     contentW(t => t.status ?? '')),
       inactive:   Math.max(headerW('无效'),     contentW(t => t.inactive ? '是' : '否')),
     } as Record<OptionalCol | 'name', number>
@@ -3060,7 +3060,7 @@ export default function GanttChart({
     const dateInput = (e.target as HTMLElement).closest('[data-date-editor]')?.querySelector<HTMLInputElement>('input[type="text"]')
     const dateTask = tasks.find(task => task.id === selectedCell.taskId)
     const referenceDate = cellEdit?.field === 'end_date' ? dateTask?.end_date : selectedCell.col === 'cdate' ? dateTask?.constraint_date : selectedCell.col === 'ddate' ? dateTask?.deadline : dateTask?.start_date
-    const parsedDate = dateInput ? (dateInput.value.trim() ? parseDateInput(dateInput.value, !!cellEdit && (isMinute || !!dateTask && hasHourBoundary(dateTask)), Number(referenceDate?.slice(0, 4)) || new Date().getFullYear(), referenceDate) : '') : undefined
+    const parsedDate = dateInput ? (dateInput.value.trim() ? parseDateInput(dateInput.value, cellEdit ? isMinute || !!dateTask && hasHourBoundary(dateTask) : hasHourTime(referenceDate), Number(referenceDate?.slice(0, 4)) || new Date().getFullYear(), referenceDate) : '') : undefined
     if (dateInput && (parsedDate == null || (!parsedDate && cellEdit))) { setGridError('日期无效，请输入年-月-日，例如 26-11-04'); return }
     if (editId) void commitName()
     if (cellEdit) void commitCellEdit(parsedDate ?? undefined)
@@ -3108,8 +3108,8 @@ export default function GanttChart({
           case 'lag': return summary || !incoming.length ? '—' : String(depLagToInput(incoming[0].lag))
           case 'taskType': return summary ? '—' : task.auto_schedule === false ? '手动' : '自动'
           case 'ctype': return summary || task.auto_schedule === false ? '—' : CONSTRAINT_TYPES.find(c => c.value === (task.constraint_type || DEFAULT_CONSTRAINT_TYPE))?.label ?? ''
-          case 'cdate': return summary || task.auto_schedule === false || !CONSTRAINT_TYPES.find(c => c.value === (task.constraint_type || DEFAULT_CONSTRAINT_TYPE))?.needsDate ? '—' : formatDateDisplay(task.constraint_date)
-          case 'ddate': return summary || !task.deadline ? '—' : formatDateDisplay(task.deadline)
+          case 'cdate': return summary || task.auto_schedule === false || !CONSTRAINT_TYPES.find(c => c.value === (task.constraint_type || DEFAULT_CONSTRAINT_TYPE))?.needsDate ? '—' : formatDateDisplay(task.constraint_date, hasHourTime(task.constraint_date))
+          case 'ddate': return summary || !task.deadline ? '—' : formatDateDisplay(task.deadline, hasHourTime(task.deadline))
           case 'inactive': return task.inactive ? '是' : '否'
           case 'slack': case 'freeSlack': case 'baselineStart': case 'baselineFinish': case 'baselineDuration': return metricText(task, col)
           case 'status': {
@@ -3824,7 +3824,8 @@ export default function GanttChart({
                     const ct = t.constraint_type || DEFAULT_CONSTRAINT_TYPE
                     const meta = CONSTRAINT_TYPES.find(c => c.value === ct)
                     const needsDate = !!meta?.needsDate && !row.hasChildren && t.auto_schedule !== false
-                    const dv = (t.constraint_date ?? '').split('T')[0]
+                    const showHour = hasHourTime(t.constraint_date)
+                    const dv = (t.constraint_date ?? '').slice(0,showHour ? 16 : 10)
                     const editing = activeEditor?.taskId === t.id && activeEditor?.col === 'cdate'
                     return (
                       <div data-task-cell={t.id} data-col="cdate" style={{ width: colCdateW, order: colOrderOf('cdate') }}
@@ -3834,7 +3835,7 @@ export default function GanttChart({
                         {!needsDate ? (
                           <span className="text-[11px] text-gray-300 w-full text-center">—</span>
                         ) : editing ? (
-                          <DateCellEditor label="限制日期" defaultValue={dv} allowEmpty
+                          <DateCellEditor label="限制日期" defaultValue={dv} includeTime={showHour} allowEmpty
                             onCommit={value => {
                               if (cancelEditorRef.current) { setActiveEditor(null); return }
                               handleTaskFieldChange(t.id, { constraint_date: value || null })
@@ -3842,7 +3843,7 @@ export default function GanttChart({
                             }}
                             onCancel={() => setActiveEditor(null)} />
                         ) : (
-                          <span className="text-[11px] text-gray-600 w-full" title={dv}>{formatDateDisplay(dv)}</span>
+                          <span className="text-[11px] text-gray-600 w-full" title={dv}>{formatDateDisplay(dv,showHour)}</span>
                         )}
                       </div>
                     )
@@ -3858,8 +3859,9 @@ export default function GanttChart({
                         </div>
                       )
                     }
-                    const dv = (t.deadline ?? '').split('T')[0]
-                    const ev = (t.end_date ?? '').split('T')[0]
+                    const showHour = hasHourTime(t.deadline)
+                    const dv = (t.deadline ?? '').slice(0,showHour ? 16 : 10)
+                    const ev = (t.end_date ?? '').slice(0,showHour ? 16 : 10)
                     const overdue = !!(dv && ev && ev > dv)
                     const editing = activeEditor?.taskId === t.id && activeEditor?.col === 'ddate'
                     return (
@@ -3869,7 +3871,7 @@ export default function GanttChart({
                            onDoubleClick={e => { e.stopPropagation(); if (!readOnly) setActiveEditor({ taskId: t.id, col: 'ddate' }) }}
                            title={overdue ? `计划结束 ${ev} 已超过截止日期 ${dv}` : ''}>
                         {editing ? (
-                          <DateCellEditor label="截止日期" defaultValue={dv} allowEmpty
+                          <DateCellEditor label="截止日期" defaultValue={dv} includeTime={showHour} allowEmpty
                             onCommit={value => {
                               if (cancelEditorRef.current) { setActiveEditor(null); return }
                               handleTaskFieldChange(t.id, { deadline: value || null })
@@ -3878,7 +3880,7 @@ export default function GanttChart({
                             onCancel={() => setActiveEditor(null)} />
                         ) : dv ? (
                           <span className={`text-[11px] w-full ${overdue ? 'text-red-600 font-semibold' : 'text-gray-600'}`}>
-                            {overdue && <span className="mr-0.5">⚠</span>}{formatDateDisplay(dv)}
+                            {overdue && <span className="mr-0.5">⚠</span>}{formatDateDisplay(dv,showHour)}
                           </span>
                         ) : (
                           <span className="text-[11px] text-gray-300 w-full">—</span>
@@ -4497,10 +4499,12 @@ export default function GanttChart({
             const placement = appearance.taskName
 
             // 截止日期标记：红色虚线 + 超期时标记超出段
-            const deadlineStr = t.deadline ? String(t.deadline).split('T')[0] : null
-            const endStrForDL = t.end_date ? String(t.end_date).split('T')[0] : null
+            const deadlinePrecision = hasHourTime(t.deadline) ? 16 : 10
+            const deadlineStr = t.deadline?.slice(0,deadlinePrecision)
+            const endStrForDL = t.end_date?.slice(0,deadlinePrecision)
             const overdue = !!(deadlineStr && endStrForDL && endStrForDL > deadlineStr) && !row.hasChildren
-            const deadlineX = deadlineStr ? dateToX(new Date(deadlineStr + 'T00:00:00')) : null
+            const deadlineAt = parseLocal(deadlineStr)
+            const deadlineX = deadlineAt ? dateToX(deadlineAt) : null
             const deadlineMarker = indicators.deadlineDate && deadlineStr && deadlineX != null && !row.hasChildren ? (
               <g style={{ pointerEvents: 'none' }}>
                 <line x1={deadlineX} y1={y-3} x2={deadlineX} y2={y+BAR_H+3}
@@ -4519,9 +4523,10 @@ export default function GanttChart({
             ) : null
 
             // 限制日期标记：紫色菱形（位置+方向提示限制类型）
-            const cDateStr = t.constraint_date ? String(t.constraint_date).split('T')[0] : null
+            const cDateStr = t.constraint_date?.slice(0,hasHourTime(t.constraint_date) ? 16 : 10)
             const cTypeStr = t.constraint_type || null
-            const cDateX = cDateStr ? dateToX(new Date(cDateStr + 'T00:00:00')) : null
+            const constraintAt = parseLocal(cDateStr)
+            const cDateX = constraintAt ? dateToX(constraintAt) : null
             const constraintMarker = indicators.constraintDate && cDateStr && cDateX != null && !row.hasChildren ? (() => {
               const cy = y + BAR_H/2
               const r = 4
