@@ -98,6 +98,19 @@ test('rectangular selection uses visible order, fills single values and accepts 
   assert.deepEqual(tasks.map(t => t.duration), [1440, 1440, 1440])
 })
 
+test('a day grid accepts days by default and keeps explicit hours through copy and fill', () => {
+  const rows = [task('a'),task('b'),task('c')]
+  const anchor = {taskId:'a',col:'duration'}
+  const ids = rows.map(t=>t.id)
+  const paste = (text:string)=>applyGridPaste(rows,[],ids,['duration'],anchor,text,false).tasks
+  assert.deepEqual(paste('2\n0.5天\n3小时').map(t=>t.duration),[2880,720,180])
+  assert.deepEqual(paste('48小时\n12小时\n180分钟').map(t=>t.duration),[2880,720,180])
+  assert.throws(()=>paste('1\n1.5小时\n2'),/第 2 行.*正整数小时/)
+  const filled = applyGridFillDown(paste('3小时'),[],ids,['duration'],anchor,{taskId:'c',col:'duration'},false)
+  assert.deepEqual(filled.tasks.map(t=>t.end_date),Array(3).fill('2026-11-01T03:00:00'))
+  assert.deepEqual(filled.tasks.map(t=>t.duration),[180,180,180])
+})
+
 test('copied cell ranges remain Excel-compatible with quoted names, tabs and multiline values', () => {
   const grid = [['3天', '26-08-08', '26-08-11'], ['任务"名称', '带\t制表', '多行\r\n文本']]
   assert.deepEqual(parseClipboardGrid(serializeClipboardGrid(grid)), [['3天', '26-08-08', '26-08-11'], ['任务"名称', '带\t制表', '多行\n文本']])

@@ -38,7 +38,7 @@ async function openEnd(id, keyboard = false) {
 async function editEnd(id, value, keyboard = false, commit = 'Enter') {
   await openEnd(id, keyboard); const input = `${cell(id, 'end')} input`;
   await page.waitForSelector(input); await fill(input, value);
-  if (commit === 'blur') await page.focus('input[placeholder="搜索任务..."]');
+  if (commit === 'blur') await page.focus('[data-gantt-grid]');
   else await key(commit);
   await page.waitForSelector(input, { hidden: true }); await frame();
 }
@@ -48,7 +48,7 @@ async function fixture(minute) {
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', async dialog => { errors.push(dialog.message()); await dialog.dismiss(); });
   const unit = minute ? 60 : 1440;
-  const at = n => new Date(Date.UTC(2026, 10, 1, minute ? 9 : 0, minute ? 15 : 0) + n * unit * 60000).toISOString().slice(0, 19);
+  const at = n => new Date(Date.UTC(2026, 10, 1, minute ? 9 : 0, 0) + n * unit * 60000).toISOString().slice(0, 19);
   const input = n => at(n).slice(0, minute ? 16 : 10).replace('T', ' ');
   const display = n => input(n).slice(2);
   const project = { id: randomUUID(), name: `${minute ? '分钟级' : '天级'}完成日期编辑验收`, planning_status: 'draft', time_granularity: minute ? 'minute' : 'day', start_date: at(-1), end_date: at(6), status_date: at(0) };
@@ -63,16 +63,18 @@ async function fixture(minute) {
     dep('reverse-ff', 'pre', 'reverse', 3), dep('reverse-fs', 'pre', 'reverse', 2),
     dep('inactive-ff', 'pre', 'inactive', 3, false), dep('inactive-fs', 'pre', 'inactive', 2, false), dep('manual-ff', 'pre', 'manual', 3)];
   let role = 'admin';
-  const preferences = { revision: 0, views: [], currentView: { id: 'current', name: '验收布局', search: '', columns: ['start', 'end', 'duration', 'taskType'], colW: minute ? 1440 : 28, critical: false,
+  const preferences = { revision: 0, views: [], currentView: { id: 'current', name: '验收布局', search: '', columnLayoutVersion: 1, columns: ['start', 'end', 'duration', 'taskType'], colW: minute ? 1440 : 28, critical: false,
     indicators: { deadlineDate: false, constraintDate: true }, chart: { expanded: {}, filters: {}, sortCol: null, sortDir: null, widths: {}, nameWidth: 170, panelWidth: 780,
       panelCollapsed: false, rightCollapsed: false, centerTime: Date.parse(`${at(3)}+08:00`), scrollTop: 0 } } };
   await page.setRequestInterception(true);
   page.on('request', async request => {
     const url = new URL(request.url()); if (!url.pathname.startsWith('/api/')) return request.continue();
     let value = [];
-    if (url.pathname === '/api/auth/login') value = { user: { id: 'fixture', username: 'fixture', role }, token: 'fixture-token' };
+    if (url.pathname === '/api/auth/login') value = { user: { id: 'fixture', username: 'fixture', teamId:'test-team',teamRole:'owner',subscription:{plan:'legacy',expired:false}, role }, token: 'fixture-token' };
     else if (request.method() !== 'GET') { writes.push([request.method(), url.pathname]); value = null; }
     else if (url.pathname.endsWith('/view-preferences')) value = preferences;
+    else if (url.pathname.endsWith('/workspace')) value = {taskMeta:{},resources:[],revision:0,members:[],health:'none'};
+    else if (url.pathname === '/api/workspace/overview') value = {tasks:[],projects:[],notices:[]};
     else if (url.pathname === '/api/projects') value = [project];
     else if (url.pathname === `/api/projects/${project.id}`) value = project;
     else if (url.pathname === `/api/tasks/${project.id}`) value = { tasks, dependencies, lines: [], statusDate: project.status_date, planningStatus: 'draft', customFields: [], planBaseline: null, revision: 'a'.repeat(64) };
@@ -92,19 +94,25 @@ async function fixture(minute) {
     if (keyboard) { await page.focus('[data-gantt-grid]'); await key('F2'); }
     else await click(cell('fs', 'duration'), 'dblclick');
     await page.waitForSelector(`${cell('fs', 'duration')} input`);
-    await fill(`${cell('fs', 'duration')} input`, minute ? '255' : '4');
+    assert.equal(await page.$eval(`${cell('fs','duration')} select`,e=>e.value),minute?'hour':'day');
+    await fill(`${cell('fs', 'duration')} input`, '4');
     await key('Enter'); await page.waitForSelector(`${cell('fs', 'duration')} input`, { hidden: true });
-    const end = minute ? 5.25 : 5;
-    await expectCell('fs', 'duration', minute ? '255分钟' : '4天');
+    const end = 5;
+    await expectCell('fs', 'duration', minute ? '4小时' : '96小时');
     await expectCell('fs', 'start', display(1)); await expectCell('fs', 'end', display(end)); await expectCell('fs', 'taskType', '自动');
     await expectCell('next', 'start', display(end)); await expectCell('parent', 'end', display(end + 1));
     await button('撤销'); await expectCell('fs', 'end', display(3)); await expectCell('next', 'start', display(3));
   }
-  for (const [keyboard, commit, end] of [[false, 'Enter', 5], [true, 'Tab', 4], [false, 'blur', minute ? 4.25 : 5]]) {
+  if (minute) {
+    await openEnd('fs'); await fill(`${cell('fs','end')} input`, input(4.25)); await key('Enter');
+    assert.ok(await page.$(`${cell('fs','end')} input`), 'quarter-hour input is rejected');
+    await key('Escape'); await expectCell('fs', 'end', display(3));
+  }
+  for (const [keyboard, commit, end] of [[false, 'Enter', 5], [true, 'Tab', 4], [false, 'blur', 6]]) {
     await editEnd('fs', input(end), keyboard, commit);
     await expectCell('fs', 'start', display(1)); await expectCell('fs', 'end', display(end));
     const minutes = (end - 1) * unit;
-    await expectCell('fs', 'duration', minute ? (minutes % 60 === 0 ? `${minutes / 60}小时` : `${minutes}分钟`) : `${minutes / 1440}天`);
+    await expectCell('fs', 'duration', `${minutes / 60}小时`);
     await expectCell('fs', 'taskType', '自动'); await expectCell('next', 'start', display(end)); await expectCell('parent', 'end', display(end + 1));
     await button('撤销'); await expectCell('fs', 'end', display(3)); await expectCell('next', 'start', display(3));
   }

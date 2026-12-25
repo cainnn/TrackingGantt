@@ -438,8 +438,8 @@ export async function updateSummaryTaskDateRecursive(
 
 // ── 天级项目对齐 ──────────────────────────────────────────────────────────
 /**
- * 天级项目（time_granularity != 'minute'）里所有任务的 start_date / end_date
- * 必须落在 00:00；duration 必须是 1440 分钟的整数倍。
+ * 天级项目保留按小时填写的起止时间、小时级依赖及其汇总。
+ * 对其余任务，按完整自然日修正旧数据。
  *
  * 触发场景：导入残留分钟、级联从带时分的源任务推算 start、历史数据迁移遗留。
  * 该函数会找出所有不合规的任务并就地 snap：
@@ -480,9 +480,8 @@ export async function snapTasksToDayLevel(
   )
   if (res.rows.length === 0) return []
   const links = await client.query('SELECT from_task_id, to_task_id, active, lag FROM dependencies WHERE project_id = $1', [projectId])
-  const hierarchy = links.rows.some(link => link.active !== false && link.lag % 1440 !== 0)
-    ? await client.query('SELECT id, parent_id, auto_schedule, inactive FROM tasks WHERE project_id = $1 AND NOT is_deleted', [projectId]) : null
-  const precise = subdayDependencyTasks(hierarchy?.rows ?? [], links.rows)
+  const hierarchy = await client.query('SELECT id, parent_id, auto_schedule, inactive, start_date, end_date FROM tasks WHERE project_id = $1 AND NOT is_deleted', [projectId])
+  const precise = subdayDependencyTasks(hierarchy.rows, links.rows)
   const touched: string[] = []
   for (const r of res.rows) {
     if (precise.has(r.id)) continue

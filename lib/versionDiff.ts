@@ -1,4 +1,5 @@
-import { DURATION_STEPS, projectSettings, type ProjectSettings } from './projectSettings'
+import { DURATION_STEPS, durationSettings, type ProjectSettings } from './projectSettings'
+import { hasHourBoundary } from './projectPrecision'
 import { durationValue } from './workCalendar'
 import type { TaskCustomField, TaskCustomValues } from '../types'
 import { CUSTOM_FIELD_TYPES, formatCustomValue, customFieldsEqual, taskCustomFields } from './taskCustomFields'
@@ -142,17 +143,19 @@ export function diffSnapshots(oldTasks: SnapshotTask[], newTasks: SnapshotTask[]
         new: parentName(newT.parent_id, newById, oldById),
       })
     }
+    const precision = hasHourBoundary(oldT) || hasHourBoundary(newT) ? {...opts,isMinute:true} : opts
     for (const f of compareFields) {
-      const ov = normalizeField(f, (oldT as unknown as Record<string, unknown>)[f], opts)
-      const nv = normalizeField(f, (newT as unknown as Record<string, unknown>)[f], opts)
-      if (f === 'duration' && (opts.previousSettings || opts.settings)) {
+      const options = f === 'start_date' || f === 'end_date' || f === 'duration' ? precision : opts
+      const ov = normalizeField(f, (oldT as unknown as Record<string, unknown>)[f], options)
+      const nv = normalizeField(f, (newT as unknown as Record<string, unknown>)[f], options)
+      if (f === 'duration') {
         // A unit change alone is a project change. When dates move, show working
         // time on each calendar, even if the stored elapsed minutes are equal.
         const equalDate = (key: 'start_date' | 'end_date') =>
-          normalizeField(key, oldT[key], opts).compare === normalizeField(key, newT[key], opts).compare
-        if (ov.compare === nv.compare && equalDate('start_date') && equalDate('end_date')) continue
+          normalizeField(key, oldT[key], precision).compare === normalizeField(key, newT[key], precision).compare
+        if (ov.compare === nv.compare && ((!opts.previousSettings && !opts.settings) || (equalDate('start_date') && equalDate('end_date')))) continue
         const display = (t: SnapshotTask, profile?: ProjectSettings | null) => {
-          const settings = projectSettings(profile, opts.isMinute)
+          const settings = durationSettings(profile)
           const value = durationValue(t, settings)
           return value ? value + DURATION_STEPS[settings.durationStep] : '(空)'
         }

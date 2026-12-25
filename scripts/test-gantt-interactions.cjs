@@ -217,7 +217,7 @@ async function main() {
   });
   await waitFrame(page);
   await expectText(page, cell('2', 'name'), '粘贴乙', true);
-  await expectText(page,cell('2','duration'),'3天');
+  await expectText(page,cell('2','duration'),'72小时');
   await undo(page); await expectText(page, cell('1', 'name'), '任务1', true);
   // Enter starts editing; Esc cancels; Tab commits and moves to the next editable column.
   await page.click(cell('1', 'name')); await page.keyboard.press('Enter');

@@ -36,6 +36,13 @@ export function projectSettings(settings?: ProjectSettings | null, hourly = fals
     progressWeight: 'duration', workloadMode: 'both', resourceCalendar: false }
 }
 
+/** Calendar and axis stay unchanged. The default display and the personal
+ * reporting API use working hours, including when a member enters days. */
+export function durationSettings(settings?: ProjectSettings | null, personal = false): ProjectSettings {
+  const config = projectSettings(settings, true)
+  return personal && config.durationStep !== 'hour' ? {...config, durationStep:'hour'} : config
+}
+
 export class SettingsError extends Error {}
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new SettingsError(message)

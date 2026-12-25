@@ -3,8 +3,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { Task } from '@/types'
 import { durationBasis, type DurationReview } from '@/lib/assignedDuration'
 import { postTeam } from '@/lib/client/teamRequest'
-import { DURATION_STEPS, projectSettings, type ProjectSettings } from '@/lib/projectSettings'
+import { durationSettings, type ProjectSettings } from '@/lib/projectSettings'
 import { durationValue } from '@/lib/workCalendar'
+import { durationEntry, enteredHours } from '@/lib/durationEntry'
+import DurationInput from './DurationInput'
 import { progressDate } from '@/lib/projectProgress'
 import './assigned-duration.css'
 
@@ -22,10 +24,11 @@ export default function AssignedDurationDialog({task,projectName,statusDate,hour
   const ref = useRef<HTMLDialogElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const heading = useId()
-  const config = projectSettings(settings,hourly)
+  const config = durationSettings(settings,true)
   const original = durationValue(task,config)
-  const unit = DURATION_STEPS[config.durationStep]
-  const [value,setValue] = useState(original)
+  const unit = '小时'
+  const [entry,setEntry] = useState(() => durationEntry(original,config))
+  const value = String(enteredHours(entry,config) ?? '')
   const [reason,setReason] = useState('')
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -77,8 +80,10 @@ export default function AssignedDurationDialog({task,projectName,statusDate,hour
         <div className="duration-cutoff">{hourly?'状态时间':'状态日期'} {when(cutoff)}</div>
         <div className="duration-pair">
           <div>当前计划工期<strong>{original || '—'} {unit}</strong></div>
-          <label>实际工期（{unit}）<input ref={field} type="number" required min="0.000001" step="any" inputMode="decimal"
-            disabled={busy} value={value} onChange={e=>{setValue(e.target.value);setReview(null);setError('')}}/></label>
+          <div><label htmlFor={heading+'-duration'}>实际工期</label>
+            <DurationInput inputRef={field} id={heading+'-duration'} label="实际工期" config={config} entry={entry}
+              disabled={busy} onChange={next=>{setEntry(next);setReview(null);setError('')}}/>
+          </div>
         </div>
         <small>按项目工作日历计算。只调整本任务和上级汇总，后续任务的起止日期和工期、状态日期及固定基线保持不变。</small>
         {review && !stale && <div className="duration-preview" role="status">
@@ -90,7 +95,7 @@ export default function AssignedDurationDialog({task,projectName,statusDate,hour
           {!!review.successorConflicts && <p>有 {review.successorConflicts} 条后续依赖与新日期冲突。保存会保留后续任务的原排期，请与项目编辑者核对。</p>}
         </div>}
         <label>修改说明（可选）<input type="text" maxLength={500} disabled={busy} value={reason}
-          placeholder="例如，现场验收多用了一天" onChange={e=>setReason(e.target.value)}/></label>
+          placeholder="例如，现场验收多用了两小时" onChange={e=>setReason(e.target.value)}/></label>
         {(error||stale)&&<p role="alert">{stale?'任务已变化，请关闭后重新打开。':error}</p>}
       </section>
       <footer><button type="button" disabled={busy} onClick={onClose}>取消</button>

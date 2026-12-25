@@ -74,7 +74,11 @@ export function minutesPerStep(settings: ProjectSettings) {
 
 export function durationValue(task: DatedTask, settings: ProjectSettings) {
   if (task.duration == null) return ''
-  return String(Number((taskWorkMinutes(task, settings.calendar) / minutesPerStep(settings)).toFixed(6)))
+  return durationFromMinutes(taskWorkMinutes(task, settings.calendar), settings)
+}
+
+export function durationFromMinutes(minutes: number, settings: ProjectSettings) {
+  return String(Number((minutes / minutesPerStep(settings)).toFixed(6)))
 }
 
 /** Round only representational noise from displaying e.g. 1/7 week. */
@@ -92,8 +96,15 @@ export function civilSpan(start: number, end: number): ScheduleSpan | null {
   return start_date && end_date && start <= end ? { start_date, end_date, duration: end - start } : null
 }
 
-/** Find the first/last working slot at the anchor, then consume work in the
- * given direction. A day-level project always keeps midnight boundaries. */
+/** Retain whole-day boundaries for day plans unless the entered duration or
+ * the fixed edge calls for a specific hour. */
+export function spanForDuration(edge: string | null, work: number, c: WorkCalendar, hourly: boolean, reverse = false) {
+  const anchor = scheduleMinute(edge)
+  if (anchor == null) return null
+  return spanForWork(edge, work, c, hourly || anchor % DAY !== 0 || work % workdayMinutes(c) !== 0, reverse)
+}
+
+/** Find the first/last working slot at the anchor, then consume work in the given direction. */
 export function spanForWork(anchor: string | null, work: number, c: WorkCalendar, hourly: boolean, reverse = false): ScheduleSpan | null {
   const at = scheduleMinute(anchor)
   const perDay = workdayMinutes(c)

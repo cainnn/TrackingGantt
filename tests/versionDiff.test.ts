@@ -34,6 +34,17 @@ test('review compares working duration and does not mark a unit-only settings ch
   assert.deepEqual(diffSnapshots([fri],[{...fri,end_date:'2026-12-13T00:00:00'}],{previousSettings,settings:week}),[])
 })
 
+test('a day-axis review preserves same-day hour changes and the working duration unit', () => {
+  const old = task({task_code:'1', start_date:'2026-12-11T09:00:00',end_date:'2026-12-11T12:00:00',duration:180})
+  const next = {...old,end_date:'2026-12-11T14:00:00',duration:300}
+  assert.deepEqual(diffSnapshots([old],[next],{isMinute:false})[0].changes,[
+    {field:'结束日期',old:'2026-12-11 12:00',new:'2026-12-11 14:00'},
+    {field:'工期',old:'3小时',new:'5小时'},
+  ])
+  const later = {...old,start_date:'2026-12-11T10:00:00',end_date:'2026-12-11T13:00:00'}
+  assert.deepEqual(diffSnapshots([old],[later])[0].changes?.map(c=>c.field),['开始日期','结束日期'])
+})
+
 test('day-level diff ignores sub-day date and duration unit noise', () => {
   const oldTasks = [
     task({ task_code: '1', start_date: '2026-06-01', end_date: '2026-06-12', duration: 11 }),

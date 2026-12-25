@@ -13,6 +13,12 @@ export function isWholeHour(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value % 60 === 0
 }
 
+/** A task may have whole-hour boundaries even on a day-scale timeline. */
+export function hasHourBoundary(task: {start_date?:string|null; end_date?:string|null}) {
+  const timed = (date?:string|null) => !!date && /[T ](?:0[1-9]|1\d|2[0-3]):00(?::00(?:\.0+)?)?$/.test(date)
+  return timed(task.start_date) || timed(task.end_date)
+}
+
 /** Dates are wall-clock values, independent of the server's time zone. */
 function offHourDate(value: unknown): boolean {
   if (typeof value !== 'string') return false

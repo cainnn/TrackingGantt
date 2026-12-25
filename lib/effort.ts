@@ -3,6 +3,7 @@ import type { LoadMember } from './workloadCalendar'
 import type { ProjectSettings, WorkCalendar } from './projectSettings'
 import type { Resource, TaskMeta, WorkspaceData } from './projectWorkspace'
 import { MIN_PER_DAY } from './clientTime'
+import { hasHourBoundary } from './projectPrecision'
 import { scheduleMinute } from './scheduleAnalysis'
 import { calendarDay, civilTime, movedWork, spanForWork, workdayMinutes, workingMinutes, type ScheduleSpan } from './workCalendar'
 
@@ -102,7 +103,8 @@ export function moveToWork(t: Task, anchor: string, options: ScheduleOptions, re
   const estimate = estimateSpan(t, anchor, options, reverse)
   if (estimate !== undefined) return estimate
   const c = settings.calendar
-  return spanForWork(anchor, movedWork(t, previous ?? c, c, !!isMinute), c, !!isMinute, reverse)
+  const hourly = !!isMinute || hasHourBoundary(t)
+  return spanForWork(anchor, movedWork(t, previous ?? c, c, hourly), c, hourly, reverse)
 }
 
 /** FF and SF are lower bounds on completion. If the bound falls on a day

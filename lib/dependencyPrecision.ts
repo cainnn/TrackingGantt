@@ -1,15 +1,17 @@
 import type { Dependency, Task } from '../types'
+import { hasHourBoundary } from './projectPrecision'
 
 /** A sub-day offset can propagate through successors and summary finish dates. */
 export function subdayDependencyTasks(
-  tasks: Pick<Task, 'id' | 'parent_id' | 'auto_schedule' | 'is_deleted' | 'inactive'>[],
+  tasks: (Pick<Task, 'id' | 'parent_id' | 'auto_schedule' | 'is_deleted' | 'inactive'> &
+    Partial<Pick<Task,'start_date'|'end_date'>>)[],
   dependencies: Pick<Dependency, 'from_task_id' | 'to_task_id' | 'active' | 'lag'>[],
 ): Set<string> {
   const precise = new Set<string>()
-  if (!dependencies.some(d => d.active !== false && (d.lag ?? 0) % 1440 !== 0)) return precise
+  const queue = tasks.filter(t => !t.is_deleted && hasHourBoundary(t)).map(t => t.id)
+  if (!queue.length && !dependencies.some(d => d.active !== false && (d.lag ?? 0) % 1440 !== 0)) return precise
   const byId = new Map(tasks.filter(t => !t.is_deleted && !t.inactive).map(t => [t.id, t]))
   const successors = new Map<string, string[]>()
-  const queue: string[] = []
   for (const d of dependencies) {
     const target = byId.get(d.to_task_id)
     if (d.active === false || !byId.has(d.from_task_id) || !target || target.auto_schedule === false) continue

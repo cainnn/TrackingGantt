@@ -1,5 +1,6 @@
 import type { ProjectSettings } from './projectSettings'
-import { parseWorkDuration, spanForWork, workdayMinutes } from './workCalendar'
+import { hasHourBoundary } from './projectPrecision'
+import { parseWorkDuration, spanForDuration, spanForWork, workdayMinutes } from './workCalendar'
 import type { Dependency, Task } from '@/types'
 import { MIN_PER_DAY, MIN_PER_HOUR, SNAP_INTERVAL, alignHour, addMinutesStr, diffMinutesStr, toDateTimeStr } from './clientTime'
 
@@ -21,8 +22,8 @@ function calendarSpan(start: string, end: string) {
 }
 
 export function scheduleDurationMinutes(startDate: string | null, endDate: string | null, isMinute: boolean): number | null {
-  const start = normalizeScheduleDate(startDate, isMinute)
-  const end = normalizeScheduleDate(endDate, isMinute)
+  const start = toDateTimeStr(startDate)
+  const end = toDateTimeStr(endDate)
   if (!start || !end) return null
   return isMinute ? diffMinutesStr(start, end) : calendarSpan(start, end)
 }
@@ -47,7 +48,7 @@ export function resizeTaskSchedule(task: Task, edge: 'start' | 'end', value: str
   if (!start || !end) return task
   const span = isMinute ? diffMinutesStr(start, end) : calendarSpan(start, end)
   if (!Number.isFinite(span)) return task
-  const minimum = task.is_milestone ? 0 : isMinute ? SNAP_INTERVAL : MIN_PER_DAY
+  const minimum = task.is_milestone ? 0 : isMinute || hasHourBoundary(task) ? SNAP_INTERVAL : MIN_PER_DAY
   const duration = task.is_milestone ? 0 : Math.max(minimum, span)
   if (duration !== span) {
     if (edge === 'start') start = addMinutesStr(end, -duration)
@@ -85,14 +86,15 @@ export function buildTaskScheduleEdit(
   if (settings?.autoSchedule === false) deps = []
   const depType = deps.find(d => d.active !== false && d.to_task_id === task.id)?.type ?? -1
   const anchoredToEnd = task.auto_schedule !== false && (depType === 3 || depType === 1)
-  const normalizeDate = (date: string | null) => normalizeScheduleDate(date, isMinute)
+  const timed = isMinute || hasHourBoundary(task)
+  const normalizeDate = (date: string | null) => normalizeScheduleDate(date, timed)
 
   if (field === 'duration') {
     if (settings) {
-      const work = parseWorkDuration(value, settings, isMinute)
+      const work = parseWorkDuration(value, settings, isMinute || settings.durationStep === 'hour')
       if (work == null) return {}
       const edge = anchoredToEnd ? task.end_date : task.start_date
-      const span = spanForWork(edge, work, settings.calendar, isMinute, anchoredToEnd)
+      const span = spanForDuration(alignHour(edge, anchoredToEnd ? 'end' : 'start'), work, settings.calendar, isMinute, anchoredToEnd)
       return span && span.duration <= 2147483647 ? span : {}
     }
     const input = Number(value)
@@ -111,11 +113,11 @@ export function buildTaskScheduleEdit(
   if (field === 'start_date' && !canEditTaskStart(task, deps)) return {}
   if (field === 'end_date' && !canEditTaskEnd(task, deps)) return {}
   const date = normalizeDate(value)
-  if (!date || (isMinute && date !== alignHour(date))) return {}
+  if (!date || (timed && date !== alignHour(date))) return {}
   if (task.is_milestone) return { start_date: date, end_date: date, duration: 0 }
   const otherField = field === 'start_date' ? 'end_date' : 'start_date'
   const previous = normalizeDate(task[otherField])
-  const other = isMinute ? alignHour(previous, otherField === 'end_date' ? 'end' : 'start') : previous
+  const other = timed ? alignHour(previous, otherField === 'end_date' ? 'end' : 'start') : previous
   const aligned = other !== previous ? { [otherField]: other } : {}
   const start = field === 'start_date' ? date : other
   const end = field === 'end_date' ? date : other

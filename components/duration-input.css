@@ -1,0 +1,22 @@
+.duration-entry { min-width:0; width:100%; font-variant-numeric:tabular-nums }
+.duration-controls { display:flex; align-items:stretch; width:100%; min-width:0 }
+.duration-entry .duration-controls :is(input,select) {
+  height:38px; min-width:0; margin:0; padding:5px 8px; border:1px solid #bdcbdc; background:white;
+  color:#20354e; border-radius:6px 0 0 6px; font-size:14px; width:100%;
+}
+.duration-entry .duration-controls select {
+  flex:none; width:72px; padding-right:3px; border-radius:0 6px 6px 0; margin-left:-1px; background:#f5f8fc; cursor:pointer;
+}
+.duration-entry .duration-controls :focus-visible { outline:2px solid #3472c9; outline-offset:-1px; position:relative; z-index:1 }
+.duration-entry .duration-controls input::-webkit-inner-spin-button { appearance:none }
+.duration-conversion { color:#44617e; font-size:12px; line-height:1.45; margin-top:5px; overflow-wrap:anywhere }
+.duration-conversion[data-invalid] { color:#af3026 }
+.duration-entry[data-compact] .duration-controls :is(input,select) { height:23px; padding:0 2px; font-size:11px }
+.duration-entry[data-compact] .duration-controls input { text-align:right }
+.duration-entry[data-compact] .duration-controls select { width:43px; padding:0 }
+.detail-duration .duration-controls :is(input,select) { height:34px; font-size:13px; padding:0 4px }
+.detail-duration .duration-controls select { width:53px }
+@media(max-width:540px) {
+  .duration-entry:not([data-compact]) .duration-controls :is(input,select) { font-size:16px }
+  .duration-entry .duration-controls select { width:64px }
+}

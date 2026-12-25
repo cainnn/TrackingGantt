@@ -72,7 +72,7 @@ async function fixture(minute, readOnly = false) {
     start_date: date(from), end_date: date(to), duration: (to - from) * unit, duration_unit: 'minute', is_milestone: false, auto_schedule: id !== 'd', percent_done: 0, is_deleted: false,
     constraint_type: id === 'b' ? 'muststarton' : 'none', constraint_date: id === 'b' ? date(1) : null, deadline: id === 'd' ? date(1) : null, assignee: null }));
   const dependencies = [['a', 'b'], ['b', 'c']].map(([from, to]) => ({ id: `${from}-${to}`, project_id: project.id, from_task_id: from, to_task_id: to, type: 2, lag: 0 }));
-  const prefs = { revision: 0, views: [], currentView: { id: 'current', name: '验收', search: '', columns: ['duration', 'start', 'end', 'pred'], colW: minute ? 1440 : 28, critical: false,
+  const prefs = { revision: 0, views: [], currentView: { id: 'current', name: '验收', search: '', columnLayoutVersion: 1, columns: ['duration', 'start', 'end', 'pred'], colW: minute ? 1440 : 28, critical: false,
     indicators: { deadlineDate: true, constraintDate: true }, chart: { expanded: {}, filters: {}, sortCol: null, sortDir: null, widths: {}, nameWidth: 180,
       panelWidth: 720, panelCollapsed: false, rightCollapsed: false, centerTime: epoch, scrollTop: 0 } } };
   const baseline = { tasks, dependencies, lines: [], statusDate: project.status_date, planningStatus: 'draft', customFields: [], planBaseline: null, revision: 'a'.repeat(64) };
@@ -80,9 +80,11 @@ async function fixture(minute, readOnly = false) {
   page.on('request', async request => {
     const url = new URL(request.url()); if (!url.pathname.startsWith('/api/')) return request.continue();
     let value = [];
-    if (url.pathname === '/api/auth/login') value = { user: { id: 'fixture', username: 'fixture', role: readOnly ? 'view' : 'admin' }, token: 'fixture' };
+    if (url.pathname === '/api/auth/login') value = { user: { id: 'fixture', username: 'fixture', teamId:'test-team',teamRole:'owner',subscription:{plan:'legacy',expired:false}, role: readOnly ? 'view' : 'admin' }, token: 'fixture' };
     else if (request.method() !== 'GET') { writes.push({ path: url.pathname, method: request.method() }); value = null; }
     else if (url.pathname.endsWith('/view-preferences')) value = prefs;
+    else if (url.pathname.endsWith('/workspace')) value = {taskMeta:{},resources:[],revision:0,members:[],health:'none'};
+    else if (url.pathname === '/api/workspace/overview') value = {tasks:[],projects:[],notices:[]};
     else if (url.pathname === '/api/projects') value = [project];
     else if (url.pathname === `/api/projects/${project.id}`) value = project;
     else if (url.pathname === `/api/tasks/${project.id}`) value = baseline;
@@ -99,20 +101,20 @@ async function fixture(minute, readOnly = false) {
     assert.equal(await page.$(wizard), null);
     await page.close(); console.log('PASS read-only editing remains unavailable'); return;
   }
-  const original = minute ? '1小时' : '1天', extended = minute ? '2小时' : '2天';
+  const original = minute ? '1小时' : '24小时', extended = minute ? '2小时' : '48小时';
   await edit('a', 'name', '设计（已有草稿修改）');
-  await edit('a', 'duration', String(minute ? 120 : 2));
+  await edit('a', 'duration', '2');
   await page.waitForSelector(wizard);
   assert.equal(await page.$eval(`${wizard} input[value="cancel"]`, e => e.checked), true);
   const text = await page.$eval(wizard, e => e.textContent);
   assert.match(text, /固定开工任务/); assert.match(text, /必须于指定日期开始/);
-  assert.match(text, /设计（已有草稿修改）/); assert.match(text, minute ? /相差 60 分钟/ : /相差 1 天/);
+  assert.match(text, /设计（已有草稿修改）/); assert.match(text, minute ? /相差 1 小时/ : /相差 1 天/);
   await expectText(cell('a', 'duration'), original);
   await page.screenshot({ path: path.join(output, `${minute ? 'minute' : 'day'}-fixed-conflict.png`), fullPage: true });
   // Default confirm cancels only this gesture, preserving the earlier rename.
   await dismiss(false); await expectText(cell('a', 'duration'), original);
   await expectText(`${cell('a', 'name')} span.truncate`, '设计（已有草稿修改）');
-  await edit('a', 'duration', String(minute ? 120 : 2)); await page.waitForSelector(wizard);
+  await edit('a', 'duration', '2'); await page.waitForSelector(wizard);
   await dismiss(true); await expectText(cell('a', 'duration'), extended);
   await click('[data-action="save-plan"]');
   await page.waitForSelector('[role="dialog"][aria-label="排程检查"]');
@@ -140,7 +142,7 @@ async function fixture(minute, readOnly = false) {
   await click('button[title^="撤销"]');
   assert.doesNotMatch(await page.$eval(cell('b', 'pred'), e => e.textContent), /5/);
   // A deadline warning for a manual task can be retained and checked later.
-  await edit('d', 'duration', String(minute ? 120 : 2)); await page.waitForSelector(wizard);
+  await edit('d', 'duration', '2'); await page.waitForSelector(wizard);
   assert.match(await page.$eval(wizard, e => e.textContent), /超过截止日期/);
   assert.match(await page.$eval(wizard, e => e.textContent), /提醒不阻止保存/);
   await page.setViewport({ width: 900, height: 680 }); await frame();
@@ -148,6 +150,7 @@ async function fixture(minute, readOnly = false) {
   assert.ok(bounds.left >= 0 && bounds.right <= 900 && bounds.top >= 0 && bounds.bottom <= 680 && bounds.scroll <= bounds.width);
   await page.screenshot({ path: path.join(output, `${minute ? 'minute' : 'day'}-compact-deadline.png`), fullPage: true });
   await dismiss(true); await expectText(cell('d', 'duration'), extended);
+  await button('更多工具');
   await button('排程检查');
   assert.match(await page.$eval('[role="dialog"][aria-label="排程检查"]', e => e.textContent), /超过截止日期/);
   await button('关闭排程检查'); await click('button[title^="撤销"]'); await expectText(cell('d', 'duration'), original);

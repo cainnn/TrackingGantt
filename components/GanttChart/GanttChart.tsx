@@ -10,8 +10,12 @@ import { civilDayNumber, civilOffset, workingDayAxis } from '@/lib/ganttDayAxis'
 import { clampTimelineZoom, timelinePeriods, timelineScale } from '@/lib/timelineScale'
 import { alignHour } from '@/lib/clientTime'
 import React, { useRef, useState, useMemo, useCallback, useEffect } from 'react'
-import { DURATION_STEPS } from '@/lib/projectSettings'
-import { calendarDay, durationValue, parseWorkDuration } from '@/lib/workCalendar'
+import { DURATION_STEPS, durationSettings } from '@/lib/projectSettings'
+import { hasHourBoundary } from '@/lib/projectPrecision'
+import { isContributor } from '@/lib/projectRights'
+import DurationInput from '../DurationInput'
+import { convertEntry, durationEntry, enteredHours, type DurationEntry } from '@/lib/durationEntry'
+import { calendarDay, durationFromMinutes, durationValue, taskWorkMinutes } from '@/lib/workCalendar'
 import { moveToWork } from '@/lib/effort'
 import { planScheduleCollapse } from '@/lib/scheduleCollapse'
 import DependencyLagDialog from './DependencyLagDialog'
@@ -49,7 +53,7 @@ import {
 } from '@/lib/clientScheduling'
 import { computeTaskProgress, ganttProgressOverrides, progressDate } from '@/lib/projectProgress'
 import { calibrationEdits } from '@/lib/statusCalibration'
-import { buildTaskScheduleEdit, defaultTaskSchedule, durationInputValue, hasPastStartDate, normalizeScheduleDate, scheduleDurationMinutes, resizeTaskSchedule } from '@/lib/clientTaskEdit'
+import { buildTaskScheduleEdit, defaultTaskSchedule, hasPastStartDate, normalizeScheduleDate, scheduleDurationMinutes, resizeTaskSchedule } from '@/lib/clientTaskEdit'
 import { addMinutesStr, parseLocal, toDateTimeStr } from '@/lib/clientTime'
 import { uuid } from '@/lib/uuid'
 import { buildTaskCopies } from '@/lib/clientTaskCopy'
@@ -352,9 +356,13 @@ export default function GanttChart({
   const scheduleOptions = useScheduleOptions()
   const activeSettings = viewSnapshot ? viewSnapshot.projectSettings : currentProject?.project_settings
   const scheduleEnabled = activeSettings?.autoSchedule !== false
-  const durationUnit = activeSettings ? DURATION_STEPS[activeSettings.durationStep] : isMinute ? '小时' : '天'
-  const durationText = useCallback((task: Task) => activeSettings ? durationValue(task, activeSettings)
-    : durationInputValue(task.duration, isMinute), [activeSettings, isMinute])
+  const personal = isContributor(currentProject?.project_right)
+  const durationConfig = useMemo(() => durationSettings(activeSettings, personal), [activeSettings, personal])
+  const durationUnit = DURATION_STEPS[durationConfig.durationStep]
+  const editConfig = useMemo(() => durationSettings(activeSettings, true), [activeSettings])
+  const durationText = useCallback((task: Task) => durationValue(task, durationConfig), [durationConfig])
+  const durationLabel = useCallback((task: Task) => task.duration == null ? '' : durationText(task) + durationUnit, [durationText, durationUnit])
+  const durationKey = useCallback((task: Task) => task.duration == null ? '' : String(taskWorkMinutes(task, durationConfig.calendar)), [durationConfig])
   const progressMode = (viewSnapshot ? viewSnapshot.progressMode : currentProject?.progress_mode) ?? 'auto'
   const todayMarker = progressMode === 'manual' && !viewSnapshot
   const effectiveChartStatusDate = toDateTimeStr(todayMarker ? statusDate : previewStatusDate ?? statusDate ?? null)
@@ -560,7 +568,8 @@ export default function GanttChart({
   }
 
   // ── Cell editing ────────────────────────────────────────────────────────
-  interface CellEdit { taskId: string; field: 'duration' | 'start_date' | 'end_date'; value: string }
+  type CellEdit = ({taskId:string; field:'duration'} & DurationEntry) |
+    {taskId:string; field:'start_date'|'end_date'; value:string}
   const [cellEdit, setCellEdit] = useState<CellEdit | null>(null)
   const cellCommittedRef = useRef(false)
   const cancelEditorRef = useRef(false)
@@ -1032,7 +1041,7 @@ export default function GanttChart({
         switch (k) {
           case 'assigned': return assignedLabel(t)
           case 'pct':        return String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings))
-          case 'duration':   return String(t.duration ?? '')
+          case 'duration':   return durationKey(t)
           case 'start':      return (t.start_date ?? '').split('T')[0]
           case 'end':        return (t.end_date ?? '').split('T')[0]
           case 'pred':       return (dependencyIndex.incoming.get(t.id)?.length ?? 0) > 0 ? '有' : '无'
@@ -1064,7 +1073,7 @@ export default function GanttChart({
         switch (sortCol) {
           case 'assigned': return assignedLabel(t)
           case 'pct':        return summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings)
-          case 'duration':   return t.duration ?? 0
+          case 'duration':   return Number(durationKey(t))
           case 'start':      return t.start_date ?? ''
           case 'end':        return t.end_date ?? ''
           case 'pred':       return (dependencyIndex.incoming.get(t.id)?.length ?? 0)
@@ -1107,7 +1116,7 @@ export default function GanttChart({
 
     const chartFiltered = !!(dateRange || workspaceFiltered || activeFilterEntries.length || diffFilter?.taskCodes?.length || traceHighlight?.onlyPath)
     return { displayRows: rows, includedTaskIds, chartFiltered }
-  }, [activeSettings, flatRows, previewMap, assignedLabel, taskPredicate, workspaceFiltered, peek, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
+  }, [activeSettings, durationKey, flatRows, previewMap, assignedLabel, taskPredicate, workspaceFiltered, peek, dateRange, traceHighlight, tasks, deps, colFilters, diffFilter, sortCol, sortDir, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex])
 
 
   // Only offer creation when the result can stay visible in its group.
@@ -1977,11 +1986,12 @@ export default function GanttChart({
     const orig = tasks.find(t => t.id === cellEdit.taskId)
     if (!orig) { setCellEdit(null); return }
 
-    const value = valueOverride ?? cellEdit.value
-    if (cellEdit.field === 'duration' && value === durationText(orig)) { setCellEdit(null); return }
-    const patch = buildTaskScheduleEdit(orig, deps, cellEdit.field, value, isMinute, activeSettings)
+    const value = cellEdit.field === 'duration' ? convertEntry(cellEdit,'hour',editConfig).value : valueOverride ?? cellEdit.value
+    if (cellEdit.field === 'duration' && value === durationValue(orig,editConfig)) { setCellEdit(null); return }
+    const patch = cellEdit.field === 'duration' && !enteredHours(cellEdit,editConfig) ? {} :
+      buildTaskScheduleEdit(orig, deps, cellEdit.field, value, isMinute, editConfig)
     if (cellEdit.field === 'duration' && !Object.keys(patch).length) {
-      setGridError(isMinute ? '工期须折合为正整数小时。' : '工期须折合为完整工作日。')
+      setGridError('请填写能折算为正整数小时的有效工期。')
     }
 
     if (Object.keys(patch).length === 0) { setCellEdit(null); return }
@@ -2008,7 +2018,7 @@ export default function GanttChart({
     const fieldLabels: Record<string, string> = { duration: '工期', start_date: '开始日期', end_date: '结束日期' }
     dispatch(setEditDescription({ taskId: orig.id, description: `修改了「${orig.name}」的${fieldLabels[cellEdit.field] ?? cellEdit.field}` }))
     setCellEdit(null)
-  }, [durationText, activeSettings, scheduleOptions, cellEdit, tasks, deps, dispatch, isMinute, readOnly])
+  }, [editConfig, scheduleOptions, cellEdit, tasks, deps, dispatch, isMinute, readOnly])
 
   // ── 通用字段修改（限制类型/日期/状态等） ─────────────────────────
   const handleTaskFieldChange = useCallback((taskId: string, patch: Partial<Task>) => {
@@ -2076,7 +2086,7 @@ export default function GanttChart({
     return {
       ...updated,
       start_date: anchor,
-      end_date: isMinute ? fmtDt(newEndDate) : `${fmtDate(sod(newEndDate))}T00:00:00`,
+      end_date: isMinute || hasHourBoundary(task) ? fmtDt(newEndDate) : `${fmtDate(sod(newEndDate))}T00:00:00`,
       duration: dur,
     }
   }, [scheduleEnabled, scheduleOptions, deps, tasks, autoAnchorForTask, isMinute])
@@ -2678,16 +2688,11 @@ export default function GanttChart({
       name:       Math.max(MIN_NAME_W, headerW('任务名称'), contentW(t => t.name ?? '') + 32),
       assigned: Math.max(headerW('分配'),contentW(assignedLabel)),
       pct:        Math.max(headerW('完成'),     contentW(t => `${Math.round(t.percent_done ?? 0)}%`)),
-      duration:   Math.max(headerW('持续时间'), contentW(t => {
-        if (t.duration == null) return ''
-        return isMinute
-          ? (t.duration >= 60 && t.duration % 60 === 0 ? `${t.duration / 60}小时` : `${t.duration}分钟`)
-          : `${Math.round(t.duration / 1440)}天`
-      })),
-      start:      Math.max(headerW('开始时间'), contentW(t => isMinute
+      duration:   Math.max(headerW('持续时间'), contentW(durationLabel)),
+      start:      Math.max(headerW('开始时间'), contentW(t => isMinute || hasHourBoundary(t)
         ? (t.start_date ?? '').slice(0, 16).replace('T', ' ')
         : (t.start_date ?? '').split('T')[0])),
-      end:        Math.max(headerW('完成时间'), contentW(t => isMinute
+      end:        Math.max(headerW('完成时间'), contentW(t => isMinute || hasHourBoundary(t)
         ? (t.end_date ?? '').slice(0, 16).replace('T', ' ')
         : (t.end_date ?? '').split('T')[0])),
       pred:       Math.max(headerW('前置'), numberW),
@@ -2700,7 +2705,7 @@ export default function GanttChart({
       status:     Math.max(headerW('状态'),     contentW(t => t.status ?? '')),
       inactive:   Math.max(headerW('无效'),     contentW(t => t.inactive ? '是' : '否')),
     } as Record<OptionalCol | 'name', number>
-  }, [rightCollapsed, tasks, assignedLabel, numberW, isMinute])
+  }, [rightCollapsed, tasks, assignedLabel, numberW, isMinute, durationLabel])
 
   // Right columns: only include visible optional columns
   const RIGHT_COL_BASES = useMemo(() =>
@@ -2756,7 +2761,7 @@ export default function GanttChart({
     const builder: Record<OptionalCol, (t: Task) => string> = {
       assigned: assignedLabel,
       pct:        t => String(summaryProgressMap.get(t.id) ?? computeTaskProgress(t, progressAt, progressMode, activeSettings)),
-      duration:   t => t.duration != null ? String(t.duration) : '',
+      duration:   durationKey,
       start:      t => fmt(t.start_date),
       end:        t => fmt(t.end_date),
       pred,
@@ -2781,10 +2786,11 @@ export default function GanttChart({
       out[k] = [...s].sort()
     })
     return out
-  }, [activeSettings, tasks, deps, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown,assignedLabel])
+  }, [activeSettings, tasks, deps, effectiveChartStatusDate, statusDateObj, progressAt, summaryProgressMap, progressMode, statusBaseline, baselineTaskMap, isMinute, metricText, metricValue, taskById, dependencyIndex, colDropdown, assignedLabel, durationKey])
 
   const colDisplayLabel = useCallback((k: OptionalCol, v: string): string => {
     if (v === '') return '（空）'
+    if (k === 'duration') return durationFromMinutes(Number(v), durationConfig) + durationUnit
     if (k === 'ctype') return CONSTRAINT_TYPES.find(c => c.value === v)?.label ?? v
     if (k === 'status') {
       if (v.startsWith('new:')) {
@@ -2794,7 +2800,7 @@ export default function GanttChart({
       return STATUS_META[v as keyof typeof STATUS_META]?.label ?? v
     }
     return v
-  }, [])
+  }, [durationConfig, durationUnit])
 
   const renderColHeader = (colKey: OptionalCol, label: string, width: number) => {
     if (width <= 0) return null
@@ -2949,7 +2955,9 @@ export default function GanttChart({
     if (cell.col === 'name') { nameCommittedRef.current = false; setEditId(task.id); setEditName(task.name) }
     else if (['duration', 'start', 'end'].includes(cell.col)) {
       const field = cell.col === 'start' ? 'start_date' : cell.col === 'end' ? 'end_date' : cell.col as 'duration'
-      setCellEdit({ taskId: task.id, field, value: field === 'duration' ? durationText(task) : (task[field] ?? '').slice(0, isMinute ? 16 : 10) })
+      setCellEdit(field === 'duration'
+        ? {taskId:task.id, field, ...durationEntry(durationText(task),durationConfig)}
+        : {taskId:task.id, field, value:(task[field] ?? '').slice(0, isMinute || hasHourBoundary(task) ? 16 : 10)})
     } else if (cell.col === 'pred' || cell.col === 'succ') {
       const el = leftRef.current?.querySelector<HTMLElement>(`[data-task-cell="${cell.taskId}"][data-col="${cell.col}"]`)
       const rect = el?.getBoundingClientRect()
@@ -2960,7 +2968,7 @@ export default function GanttChart({
       }
     } else if (cell.col === 'inactive') handleTaskFieldChange(task.id, { inactive: !task.inactive })
     else setActiveEditor({ taskId: task.id, col: cell.col })
-  }, [scheduleOptions, durationText, tasks, deps, isMinute, readOnly, handleTaskFieldChange])
+  }, [scheduleOptions, durationText, durationConfig, tasks, deps, isMinute, readOnly, handleTaskFieldChange])
 
   const handleGridFillDown = () => {
     if (readOnly || !selectedCell) return
@@ -3052,7 +3060,7 @@ export default function GanttChart({
     const dateInput = (e.target as HTMLElement).closest('[data-date-editor]')?.querySelector<HTMLInputElement>('input[type="text"]')
     const dateTask = tasks.find(task => task.id === selectedCell.taskId)
     const referenceDate = cellEdit?.field === 'end_date' ? dateTask?.end_date : selectedCell.col === 'cdate' ? dateTask?.constraint_date : selectedCell.col === 'ddate' ? dateTask?.deadline : dateTask?.start_date
-    const parsedDate = dateInput ? (dateInput.value.trim() ? parseDateInput(dateInput.value, !!cellEdit && isMinute, Number(referenceDate?.slice(0, 4)) || new Date().getFullYear(), referenceDate) : '') : undefined
+    const parsedDate = dateInput ? (dateInput.value.trim() ? parseDateInput(dateInput.value, !!cellEdit && (isMinute || !!dateTask && hasHourBoundary(dateTask)), Number(referenceDate?.slice(0, 4)) || new Date().getFullYear(), referenceDate) : '') : undefined
     if (dateInput && (parsedDate == null || (!parsedDate && cellEdit))) { setGridError('日期无效，请输入年-月-日，例如 26-11-04'); return }
     if (editId) void commitName()
     if (cellEdit) void commitCellEdit(parsedDate ?? undefined)
@@ -3088,14 +3096,12 @@ export default function GanttChart({
       gridColumns.slice(selectedRect.left, selectedRect.right + 1).map(col => {
         const task = byId.get(id)!
         if (col === 'name') return task.name
-        if (col === 'start' || col === 'end') return formatDateDisplay(col === 'start' ? task.start_date : task.end_date, isMinute)
+        if (col === 'start' || col === 'end') return formatDateDisplay(col === 'start' ? task.start_date : task.end_date, isMinute || hasHourBoundary(task))
         const summary = summarySet.has(id), incoming = dependencyIndex.incoming.get(id) ?? []
         // Copy uses the complete plan, including rows not mounted in the DOM.
         switch (col) {
           case 'assigned': return assignedLabel(task)
-          case 'duration': return task.duration == null ? '' : activeSettings ? durationText(task) + durationUnit : isMinute
-            ? task.duration >= 60 && task.duration % 60 === 0 ? `${task.duration / 60}小时` : `${task.duration}分钟`
-            : `${Math.round(task.duration / 1440)}天`
+          case 'duration': return durationLabel(task)
           case 'pct': return `${summaryProgressMap.get(id) ?? (summary ? 0 : computeTaskProgress(task, progressAt, progressMode, activeSettings))}%`
           case 'pred': case 'succ': return summary ? '—' : (col === 'pred' ? incoming : dependencyIndex.outgoing.get(id) ?? [])
             .map(dep => wbsMap.get(col === 'pred' ? dep.from_task_id : dep.to_task_id)).filter(Boolean).join(',')
@@ -3286,7 +3292,7 @@ export default function GanttChart({
         if (!task) return null
         const preview = previewMap[task.id] ?? task
         const timing = scheduleAnalysis?.tasks.get(task.id)
-        const date = (v: string | null | undefined) => v ? (subdayDrag ? v.slice(0, 16).replace('T', ' ') : v.slice(0, 10)) : '未设置'
+        const date = (v: string | null | undefined) => v ? (subdayDrag || hasHourBoundary(preview) ? v.slice(0, 16).replace('T', ' ') : v.slice(0, 10)) : '未设置'
         const changed = Object.values(previewMap).filter(p => {
           const old = taskById.get(p.id)
           return old && (old.start_date !== p.start_date || old.end_date !== p.end_date)
@@ -3305,7 +3311,7 @@ export default function GanttChart({
             等待前置「{assignmentMeta[task.id].waitingFor?.join('、')}」
           </div>}
           <div>开始：{date(preview.start_date)}</div><div>结束：{date(preview.end_date)}</div>
-          <div>工期：{activeSettings ? durationText(preview) + durationUnit : fmtMinDur(preview.duration ?? 0, { dayOnly: !isMinute })} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, progressAt, progressMode, activeSettings)}%</div>
+          <div>工期：{durationLabel(preview) || '—'} · 完成：{summaryProgressMap.get(task.id) ?? computeTaskProgress(preview, progressAt, progressMode, activeSettings)}%</div>
           {task.constraint_type && <div>限制：{CONSTRAINT_TYPES.find(c => c.value === task.constraint_type)?.label ?? task.constraint_type} {date(task.constraint_date)}</div>}
           {task.deadline && <div>截止：{date(task.deadline)}</div>}
           {drag?.dragging && <><div className="text-blue-200">{drag.mode === 'move' ? `移动 ${fmtMinDur(delta, { signed: true, dayOnly: !subdayDrag })}` : '调整工期'} · 影响 {changed} 个任务</div>
@@ -3406,10 +3412,8 @@ export default function GanttChart({
               .map(d => wbsMap.get(d.to_task_id))
               .filter(Boolean)
               .join(',')
-            const fmtCell = (s: string | null) => {
-              if (!s) return ''
-              return formatDateDisplay(s, isMinute)
-            }
+            const timed = isMinute || hasHourBoundary(t)
+            const fmtCell = (s: string | null) => s ? formatDateDisplay(s, timed) : ''
             const cellRing = (col: OptionalCol | 'name') => {
               const column = gridColumns.indexOf(col)
               if (selectedRect && i >= selectedRect.top && i <= selectedRect.bottom && column >= selectedRect.left && column <= selectedRect.right) return 'ring-1 ring-inset ring-blue-400 bg-blue-100'
@@ -3618,44 +3622,28 @@ export default function GanttChart({
                          e.stopPropagation()
                          if (onCollaborate && !row.hasChildren) return onCollaborate(t.id)
                          if (readOnly || row.hasChildren || t.is_milestone) return
-                         setCellEdit({ taskId: t.id, field: 'duration', value: durationText(t) })
+                         beginCellEditing({taskId:t.id,col:'duration'})
                        }}>
                     {cellEdit?.taskId === t.id && cellEdit.field === 'duration'
-                      ? <input autoFocus type="number" min={0} step={activeSettings ? 'any' : 1}
-                               aria-label={'工期（' + durationUnit + '）'}
-                               title={'工期（' + durationUnit + '）'}
-                               className="w-full border border-blue-400 rounded px-1 text-[11px] outline-none text-right"
-                               value={cellEdit.value}
-                               onFocus={e => e.currentTarget.select()}
-                               onDoubleClick={e => e.stopPropagation()}
-                               onChange={e => setCellEdit(p => p ? { ...p, value: e.target.value } : null)}
-                               onBlur={() => commitCellEdit()}
-                               onKeyDown={e => {
-                                 if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                                 if (!e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-                                   e.preventDefault()
-                                   const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1
-                                   const next = Number((Number(cellEdit.value) + (e.key === 'ArrowUp' ? step : -step)).toFixed(6))
-                                   if (next <= 0 || !Number.isFinite(next)) return
-                                   if (activeSettings ? parseWorkDuration(String(next), activeSettings, isMinute) == null : !Number.isInteger(next)) {
-                                     setGridNotice(isMinute ? '工期需折合为整小时。' : '工期需折合为完整工作日。')
-                                     return
-                                   }
-                                   setGridNotice('')
-                                   setCellEdit({ ...cellEdit, value: String(next) })
-                                 }
-                                 if (e.key === 'Enter') void commitCellEdit()
-                                 if (e.key === 'Escape') setCellEdit(null)
-                               }}
-                               onClick={e => e.stopPropagation()} />
+                      ? <DurationInput compact label="工期" config={durationConfig} entry={cellEdit}
+                          onChange={entry=>setCellEdit({...cellEdit,...entry})} onBlur={()=>void commitCellEdit()}
+                          onKeyDown={e=>{
+                            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                            if (!e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                              e.preventDefault()
+                              const step = e.shiftKey ? 10 : e.altKey ? 0.1 : 1
+                              const next = Number((Number(cellEdit.value) + (e.key === 'ArrowUp' ? step : -step)).toFixed(6))
+                              if (next <= 0 || !Number.isFinite(next)) return
+                              const entry = {...cellEdit,value:String(next)}
+                              if (!enteredHours(entry,editConfig)) { setGridNotice('工期需折合为整小时。'); return }
+                              setGridNotice('')
+                              setCellEdit(entry)
+                            }
+                            if (e.key === 'Enter') void commitCellEdit()
+                            if (e.key === 'Escape') setCellEdit(null)
+                          }}/>
                       : <span className="text-[11px] text-gray-600">
-                          {t.duration != null
-                            ? activeSettings ? durationText(t) + durationUnit : (isMinute
-                                ? (t.duration >= 60 && t.duration % 60 === 0
-                                    ? `${t.duration / 60}小时`
-                                    : `${t.duration}分钟`)
-                                : `${Math.round(t.duration / 1440)}天`)
-                            : ''}
+                          {durationLabel(t)}
                         </span>
                     }
                   </div>
@@ -3672,7 +3660,7 @@ export default function GanttChart({
                          beginCellEditing({ taskId: t.id, col: 'start' })
                        }}>
                     {cellEdit?.taskId === t.id && cellEdit.field === 'start_date'
-                      ? <DateCellEditor label={isMinute ? '开始时间' : '开始日期'} includeTime={isMinute} value={cellEdit.value}
+                      ? <DateCellEditor label={timed ? '开始时间' : '开始日期'} includeTime={timed} value={cellEdit.value}
                           onChange={value => setCellEdit(p => p ? { ...p, value } : null)}
                           onCommit={value => { void commitCellEdit(value) }} onCancel={() => setCellEdit(null)} />
                       : <span className="text-[11px] text-gray-600">
@@ -3693,7 +3681,7 @@ export default function GanttChart({
                          beginCellEditing({ taskId: t.id, col: 'end' })
                        }}>
                     {cellEdit?.taskId === t.id && cellEdit.field === 'end_date'
-                      ? <DateCellEditor label={isMinute ? '完成时间' : '完成日期'} includeTime={isMinute} value={cellEdit.value}
+                      ? <DateCellEditor label={timed ? '完成时间' : '完成日期'} includeTime={timed} value={cellEdit.value}
                           onChange={value => setCellEdit(p => p ? { ...p, value } : null)}
                           onCommit={value => { void commitCellEdit(value) }} onCancel={() => setCellEdit(null)} />
                       : <span className="text-[11px] text-gray-600">

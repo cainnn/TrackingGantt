@@ -5,7 +5,7 @@ import { leafTasks } from './workloadDays'
 import { LIST_STAGES } from './projectTaskList'
 import { isHourlyProject } from './projectPrecision'
 import { progressDate } from './projectProgress'
-import { projectSettings, DURATION_STEPS } from './projectSettings'
+import { durationSettings } from './projectSettings'
 import { durationValue } from './workCalendar'
 import { overdueTaskIds } from './workspaceFilters'
 import { canAdjustAssignedDuration, explicitlyAssigned } from './projectRights'
@@ -26,7 +26,7 @@ export function assignmentRows(tasks:RegisterTask[], projects:RegisterProject[],
     if (!p) return []
     const mode=p.progress_mode??'auto',hourly=isHourlyProject(p.time_granularity)
     const cutoff=progressDate(p.status_date,hourly)
-    const settings=projectSettings(p.project_settings,hourly)
+    const settings=durationSettings(p.project_settings,true)
     const overdue=overdueTaskIds(items,meta,mode==='manual'?progressDate(now,hourly):cutoff,mode,p.project_settings)
     const outline=items.some(t=>!t.outline)?buildTaskOutline(items).numbers:null
     const leaves: RegisterTask[]=leafTasks(items)
@@ -45,7 +45,7 @@ export function assignmentRows(tasks:RegisterTask[], projects:RegisterProject[],
       return {
         t,p,hourly,stage,assignee,waiting,cutoff,overdue:overdue.has(t.id),finished:finishedStage(stage),
         start:format(t.start_date),end:format(t.end_date),priority:TASK_PRIORITIES[entry?.priority??'normal'],
-        label:waiting?'等待前置':LIST_STAGES[stage],duration:amount?amount+' '+DURATION_STEPS[settings.durationStep]:'—',
+        label:waiting?'等待前置':LIST_STAGES[stage],duration:amount?amount+' 小时':'—',
         progress:workspaceProgress(t,meta,cutoff,mode,p.project_settings),
         adjustable:writable&&mode==='auto'&&!t.inactive&&!t.is_milestone&&!!t.start_date&&!!t.end_date&&
           canAdjustAssignedDuration(p,explicitlyAssigned(entry,userId)),

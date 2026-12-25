@@ -47,12 +47,12 @@ module.exports=async function assignments({db,api,url,token,limited,advanced,com
   assert.ok(full.dependencies.some(d=>d.from_task_id===hidden&&d.to_task_id===waiting))
   assert.ok(!JSON.stringify(data).includes(hidden))
   assert.ok(!JSON.stringify(data).includes('未分配的专属工作'))
-  const basis=(t,amount)=>JSON.stringify([t.name,t.start_date,t.end_date,t.duration,false,'day',String(amount),D+'12'])
+  const basis=(t,amount)=>JSON.stringify([t.name,t.start_date,t.end_date,t.duration,false,'hour',String(amount),D+'12'])
   const card=async actor=>(await api(actor,'/projects')).find(p=>p.id===project)
   assert.equal((await card(limited.token)).progress,29,'members share the project total including blocked tasks')
   assert.equal((await card(token)).progress,29,'automatic progress must not close an overdue blocked task')
   const dbBefore=await saved()
-  const body={taskId:own,basis:basis(dbBefore[own],2),value:'4'}
+  const body={taskId:own,basis:basis(dbBefore[own],48),value:'96'}
   for (const actor of [limited,advanced]) {
     await request(actor,{...body,taskId:hidden},403)
     await request(actor,{...body,taskId:hour},403)
@@ -68,7 +68,7 @@ module.exports=async function assignments({db,api,url,token,limited,advanced,com
   assert.deepEqual(await saved(),dbBefore,'preview is read only')
   assert.ok(!JSON.stringify(preview).includes(hidden))
   await request(advanced,{...body,confirmation:preview.confirmation},409)
-  await request(limited,{...body,confirmation:preview.confirmation,value:'5'},409)
+  await request(limited,{...body,confirmation:preview.confirmation,value:'120'},409)
   await allocate(own,[advanced,commenter])
   await request(limited,{...body,confirmation:preview.confirmation},403)
   assert.ok(!(await ownTasks(limited)).tasks.some(t=>t.id===own))
@@ -88,7 +88,7 @@ module.exports=async function assignments({db,api,url,token,limited,advanced,com
   assert.match(audit.rows[0].reason,/现场验收增加两天/)
   assert.ok((await db.query("SELECT 1 FROM task_lifecycle WHERE task_id=$1 AND created_by=$2 AND field_name='end_date'",[own,limited.user.id])).rowCount>0)
   await request(limited,{...body,confirmation:valid.confirmation},409)
-  const back={...body,value:'2',basis:basis(dbAfter[own],4)}
+  const back={...body,value:'48',basis:basis(dbAfter[own],96)}
   const beforeMode=await request(advanced,back)
   await api(token,day,'PUT',{progress_mode:'manual'})
   await request(advanced,{...back,confirmation:beforeMode.confirmation},409)
@@ -96,13 +96,13 @@ module.exports=async function assignments({db,api,url,token,limited,advanced,com
   const confirmed=await request(advanced,back)
   await request(advanced,{...back,confirmation:confirmed.confirmation})
   assert.equal((await saved())[own].end_date,stamp(12))
-  const shortened=await request(limited,{...body,value:'1'})
+  const shortened=await request(limited,{...body,value:'24'})
   assert.equal(shortened.successorConflicts,undefined)
-  await request(limited,{...body,value:'1',confirmation:shortened.confirmation})
+  await request(limited,{...body,value:'24',confirmation:shortened.confirmation})
   const earlier=await saved()
   assert.equal(earlier[own].end_date,stamp(11))
   for (const id of [hidden,waiting,milestone]) assert.deepEqual(earlier[id],dbBefore[id])
-  const restore={...body,value:'2',basis:basis(earlier[own],1)}
+  const restore={...body,value:'48',basis:basis(earlier[own],24)}
   await request(limited,{...restore,confirmation:(await request(limited,restore)).confirmation})
   assert.equal((await api(token,day)).status_date.slice(0,10),D+'12')
   console.log('PASS personal duration: scoped identities, cross-assignment gates, day and hour assignments, preview, concurrency, role changes, cutoff and audit trail')
@@ -136,11 +136,13 @@ async function verifyUI({url,api,limited,advanced,commenter,day,project,second,o
   }
   const row=id=>'[data-register-task="'+id+'"]'
   const modal='.assigned-duration[open]',submit=modal+' button[type=submit]'
-  async function preview(page,quantity,newEnd,percent) {
+  async function preview(page,quantity,newEnd,percent,unit='day') {
     const field=modal+' input[type=number]'
     await page.waitForSelector(field,{visible:true})
+    assert.equal(await page.$eval(modal+' [name=durationUnit]',el=>el.value),unit)
     await page.click(field,{clickCount:3})
     await page.keyboard.type(quantity)
+    if (unit==='day') assert.match(await page.$eval(modal+' .duration-conversion',n=>n.innerText),/折合 96 小时/)
     await page.click(submit)
     await page.waitForSelector('.duration-preview',{visible:true})
     const summary=await page.$eval('.duration-preview',e=>e.innerText)
@@ -202,7 +204,7 @@ async function verifyUI({url,api,limited,advanced,commenter,day,project,second,o
     await register.waitForSelector(modal,{hidden:true})
     assert.equal((await saved())[own].duration,2880)
     await register.click(row(hour)+' .duration-trigger')
-    await preview(register,'2','2026-12-12 12:00',100)
+    await preview(register,'2','2026-12-12 12:00',100,'hour')
     await confirm(register)
     await register.waitForFunction(s=>document.querySelector(s)?.innerText.includes('2 小时')&&document.querySelector(s)?.innerText.includes('100%'),{},row(hour))
     assert.equal((await api(limited.token,'/tasks/'+second)).tasks[0].duration,120)
@@ -255,7 +257,7 @@ async function verifyUI({url,api,limited,advanced,commenter,day,project,second,o
     await member.waitForSelector('.assigned-switch:enabled')
     await member.click('.assigned-switch')
     await member.waitForFunction(()=>document.querySelector('.progress-entry-title')?.innerText.includes('50%'))
-    assert.ok((await member.$eval('.assignment-duration',n=>n.innerText)).includes('4 天'))
+    assert.ok((await member.$eval('.assignment-duration',n=>n.innerText)).includes('96 小时'))
     await member.select('.choose-task select',milestone)
     assert.equal(await member.$('.duration-open'),null)
     await member.select('.choose-task select',waiting)

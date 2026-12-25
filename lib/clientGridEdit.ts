@@ -2,9 +2,11 @@ import type { Task, Dependency } from '../types'
 import { canEditTaskStart, canEditTaskEnd, buildTaskScheduleEdit, normalizeScheduleDate, scheduleDurationMinutes } from './clientTaskEdit'
 import type { ScheduleOptions } from './effort'
 import { durationValue, minutesPerStep, parseWorkDuration } from './workCalendar'
+import { durationSettings } from './projectSettings'
 import { cascadeTaskEdits, runFullCascade } from './clientScheduling'
 import { CONSTRAINT_TYPES, CONSTRAINT_NEEDS_DATE } from '../components/GanttChart/constants'
 import { parseDateInput } from './clientDateInput'
+import { hasHourBoundary } from './projectPrecision'
 
 export interface GridCell { taskId: string; col: string }
 
@@ -15,23 +17,20 @@ export function gridSelectionRect(rowIds: string[], columns: string[], anchor: G
   return { top: Math.min(a, b), bottom: Math.max(a, b), left: Math.min(x, y), right: Math.max(x, y) }
 }
 
-/** Convert explicit units to the project's input unit without silently rounding. */
+/** The clipboard may contain a bare number or an explicit unit. Day plans
+ * default to days when their grid shows hours. Return whole working hours. */
 function durationFromClipboard(value: string, isMinute: boolean, settings?: ScheduleOptions['settings']): string | null {
   const match = value.normalize('NFKC').match(/^(\d+(?:\.\d+)?)\s*(天|日|d|days?|周|weeks?|月|months?|小时|h|hours?|分钟|分|m|mins?|minutes?)?$/i)
   if (!match) return null
   const unit = (match[2] ?? '').toLowerCase()
-  if (settings) {
-    const step = /^(天|日|d|days?)$/.test(unit) ? 'day' : /^(周|weeks?)$/.test(unit) ? 'week' :
-      /^(月|months?)$/.test(unit) ? 'month' : /^(小时|h|hours?)$/.test(unit) ? 'hour' : settings.durationStep
-    const factor = /^(分钟|分|m|mins?|minutes?)$/.test(unit) ? 1 : minutesPerStep({ ...settings, durationStep: step })
-    const text = String(Number(match[1]) * factor / minutesPerStep(settings))
-    return parseWorkDuration(text, settings, isMinute) == null ? null : text
-  }
-  if (/^(周|weeks?|月|months?)$/.test(unit)) return null
-  const factor = /^(天|日|d|days?)$/.test(unit) ? 1440 : /^(小时|h|hours?)$/.test(unit) ? 60 : unit ? 1 : isMinute ? 60 : 1440
-  const duration = Number(match[1]) * factor
-  const input = duration / (isMinute ? 60 : 1440)
-  return Number.isSafeInteger(duration) && Number.isSafeInteger(input) && input > 0 ? String(input) : null
+  const config = durationSettings(settings,true)
+  const defaultStep = settings?.durationStep ?? config.durationStep
+  const step = /^(天|日|d|days?)$/.test(unit) ? 'day' : /^(周|weeks?)$/.test(unit) ? 'week' :
+    /^(月|months?)$/.test(unit) ? 'month' : /^(小时|h|hours?)$/.test(unit) ? 'hour' :
+    !isMinute && defaultStep==='hour' ? 'day' : defaultStep
+  const factor = /^(分钟|分|m|mins?|minutes?)$/.test(unit) ? 1 : minutesPerStep({ ...config, durationStep:step })
+  const work = parseWorkDuration(String(Number(match[1]) * factor / 60),config,true)
+  return work==null ? null : String(work/60)
 }
 
 /** Excel/Sheets plain-text clipboard, including quoted tabs and newlines. */
@@ -84,8 +83,8 @@ export function applyGridFillDown(tasks: Task[], deps: Dependency[], rowIds: str
   const values = columns.slice(rect.left, rect.right + 1).map(col => {
     if (col === 'name') return source.name
     if (col === 'assignee') return source.assignee ?? ''
-    if (col === 'duration') return options.settings ? durationValue(source, options.settings) : source.duration == null ? '' : String(source.duration / (isMinute ? 60 : 1440))
-    if (col === 'start' || col === 'end') return (col === 'start' ? source.start_date : source.end_date)?.slice(0, isMinute ? 16 : 10) ?? ''
+    if (col === 'duration') return source.duration == null ? '' : durationValue(source, durationSettings(options.settings,true)) + '小时'
+    if (col === 'start' || col === 'end') return (col === 'start' ? source.start_date : source.end_date)?.slice(0, isMinute || hasHourBoundary(source) ? 16 : 10) ?? ''
     if (col === 'cdate' || col === 'ddate') return (col === 'cdate' ? source.constraint_date : source.deadline)?.slice(0, isMinute ? 16 : 10) ?? ''
     if (col === 'taskType') return source.auto_schedule === false ? '手动' : '自动'
     if (col === 'ctype') return source.constraint_type ?? 'asap'
@@ -125,12 +124,13 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
     const task = byId.get(rowIds[startRow + r])!
     for (let c = 0; c < grid[r].length; c++) {
       const col = columns[startCol + c], value = grid[r][c].trim()
+      const timed = isMinute || hasHourBoundary(task) || /\d:\d\d/.test(value)
       const fail = (message: string): never => { throw new Error(`第 ${r + 1} 行、第 ${c + 1} 列：${message}`) }
       if ((col === 'start' || col === 'end') && !tasks.some(candidate => !candidate.is_deleted && candidate.parent_id === task.id)) {
         const field = col === 'start' ? 'start_date' : 'end_date'
-        const parsed = parseDateInput(value, isMinute, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
+        const parsed = parseDateInput(value, timed, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
         if (!parsed) fail('日期无效，应为年-月-日，可附带 HH:mm')
-        if (normalizeScheduleDate(parsed, isMinute) === normalizeScheduleDate(task[field], isMinute)) continue
+        if (normalizeScheduleDate(parsed, timed) === normalizeScheduleDate(task[field], timed)) continue
         // Like dragging, temporarily disabling project scheduling must retain the task's own mode.
         if (options.settings?.autoSchedule !== false) task.auto_schedule = false
       }
@@ -139,9 +139,11 @@ export function applyGridPaste(tasks: Task[], deps: Dependency[], rowIds: string
       else if (col === 'assignee') task.assignee = value || null
       else if (['duration', 'start', 'end'].includes(col)) {
         const field = col === 'start' ? 'start_date' : col === 'end' ? 'end_date' : 'duration'
-        const parsed = field === 'duration' ? durationFromClipboard(value, isMinute, options.settings) : parseDateInput(value, isMinute, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
-        if (parsed == null) fail(field === 'duration' ? `工期应为正整数${isMinute ? '小时' : '天'}，也可填写明确单位` : '日期无效，应为年-月-日，可附带 HH:mm')
-        const patch = buildTaskScheduleEdit(task, nextDeps, field, parsed!, isMinute, options.settings)
+        const parsed = field === 'duration' ? durationFromClipboard(value, isMinute, options.settings) : parseDateInput(value, timed, Number((task[field] ?? '').slice(0, 4)) || new Date().getFullYear(), task[field])
+        if (parsed == null) fail(field === 'duration' ? '工期须折合为正整数小时，可注明天或小时' : '日期无效，应为年-月-日，可附带 HH:mm')
+        const patch = field === 'duration'
+          ? buildTaskScheduleEdit(task, nextDeps, field, parsed!, isMinute, durationSettings(options.settings,true))
+          : buildTaskScheduleEdit(task, nextDeps, field, parsed!, timed, options.settings)
         if (!Object.keys(patch).length) fail('日期或工期无效，请检查排程方式')
         Object.assign(task, patch)
       } else if (col === 'taskType') {

@@ -18,7 +18,7 @@ test('the register separates an assignment, a matching legacy name and a virtual
   assert.deepEqual(rows.filter(r=>r.adjustable).map(r=>r.t.id),['one'])
   assert.deepEqual(rows.map(r=>r.assignee),['甲','甲','相同姓名','甲','甲'])
   assert.equal(rows[0].progress,100)
-  assert.equal(rows[0].duration,'2 天')
+  assert.equal(rows[0].duration,'48 小时')
   assert.equal(assignmentRows([task],[project],meta,'me',false,now)[0].adjustable,false)
   assert.equal(assignmentRows([task],[{...project,project_right:'commenter'}],meta,'me',true,now)[0].adjustable,false)
 })

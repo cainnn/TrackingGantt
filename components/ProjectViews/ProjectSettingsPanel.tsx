@@ -3,7 +3,7 @@
 import { useBenefit } from '@/lib/client/useBenefit'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useScheduleOptions } from '@/lib/client/useScheduleOptions'
-import { calendarLabel, DURATION_STEPS, PROGRESS_WEIGHTS, projectSettings, settingsEqual,
+import { calendarLabel, DURATION_STEPS, PROGRESS_WEIGHTS, durationSettings, settingsEqual,
   validateProjectSettings, WORKLOAD_MODES, type ProjectSettings } from '@/lib/projectSettings'
 import { projectScheduleProposal } from '@/lib/projectSchedule'
 import { canRecordStatus } from '@/lib/statusVersion'
@@ -62,7 +62,7 @@ function SettingsHelp() {
     <h3>自动预算计算</h3>
     <p>开启时汇总资源用量和费率。关闭后可在列表的「预算」列输入金额。切换时保留手填预算和资源分配。</p>
     <h3>持续时间步长</h3>
-    <p>工期可以用小时、天、周或月输入和显示。一天按工作时段计算，一周按选中的工作日计算，一个月按 4 个工作周计算。天级项目以完整工作日排期，小时级项目以整小时排期。</p>
+    <p>持续时间默认按天填写，系统按工作日历换算为小时。短任务可以切换到小时。这里可设置甘特图的显示单位，一周按选中的工作日计算，一个月按 4 个工作周计算。</p>
     <h3>进度</h3>
     <p>「持续时间」按叶子任务工期加权。「任务数量」对叶子任务的完成比例取平均。下方的进度模式决定每个任务采用状态日期还是实际填报值。</p>
     <h3>工作负载计算</h3>
@@ -86,7 +86,7 @@ export default function ProjectSettingsPanel({ projectId, projectName, hourly, p
   const { tasks, dependencies } = useAppSelector(s => s.tasks)
   const allowed = !readOnly && !shared && !!user && !!project && canRecordStatus(user, project)
   const busy = history.projectId !== projectId || history.saving || history.uncertain || !!history.pendingScheduleEdit
-  const initial = useMemo(() => projectSettings(options.settings, hourly), [options.settings, hourly])
+  const initial = useMemo(() => durationSettings(options.settings), [options.settings])
   const [draft, setDraft] = useState(initial)
   const [page, setPage] = useState<keyof typeof titles>('main')
   const change = (patch: Partial<ProjectSettings>) => setDraft(prev => ({ ...prev, ...patch }))
@@ -171,7 +171,7 @@ export default function ProjectSettingsPanel({ projectId, projectName, hourly, p
             <Toggle label={budgets?'自动预算计算':'自动预算计算 · Business'} disabled={!budgets} checked={draft.autoBudget} onChange={autoBudget => change({ autoBudget })} />
             <Choice label="持续时间步长" options={DURATION_STEPS} value={draft.durationStep} onChange={durationStep => change({ durationStep })} />
             {(draft.durationStep === 'month' || draft.durationStep === 'week' || (!hourly && draft.durationStep === 'hour')) &&
-              <p>每天 {workdayMinutes(draft.calendar)/60} 小时，每周 {draft.calendar.weekdays.length} 个工作日{draft.durationStep === 'month' && '，每月按 4 周换算'}。{!hourly && '按完整工作日排期。'}</p>}
+              <p>每天 {workdayMinutes(draft.calendar)/60} 小时，每周 {draft.calendar.weekdays.length} 个工作日{draft.durationStep === 'month' && '，每月按 4 周换算'}。{!hourly && '可以输入不足一天的整小时工期。'}</p>}
             <Choice label="进度" options={PROGRESS_WEIGHTS} value={draft.progressWeight} onChange={progressWeight => change({ progressWeight })} />
             {workloads?<><Choice label="工作负载计算" options={WORKLOAD_MODES} value={draft.workloadMode}
               onChange={workloadMode => change({ workloadMode, resourceCalendar: workloadMode === 'estimate' && draft.resourceCalendar })} />

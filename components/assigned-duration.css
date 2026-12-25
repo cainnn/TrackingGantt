@@ -13,6 +13,8 @@
 .assigned-duration h3 { font-size:17px; margin:3px 0; font-weight:600 }
 .assigned-duration .duration-cutoff { font-size:13px; color:#b3283a; border-left:2px solid #d64355; padding-left:8px; margin:8px 0 18px }
 .assigned-duration .duration-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; font-size:13px; color:#4d5a69 }
+.assigned-duration .duration-pair>div { min-width:0 }
+.assigned-duration .duration-pair label { margin-bottom:5px }
 .assigned-duration label { display:grid; gap:5px; min-width:0; font-size:13px; color:#4d5a69 }
 .assigned-duration .duration-pair strong { display:block; font-size:18px; font-weight:600; line-height:38px; color:#263546; margin-top:5px }
 .assigned-duration input { width:100%; min-width:0; background:#fff; border:1px solid #bfcbd6; padding:7px 9px; border-radius:5px; height:38px; color:#202935; font-size:15px }
@@ -40,6 +42,10 @@
   .assigned-duration section { padding:14px }
   .assigned-duration :is(header,footer) { padding:10px 14px }
   .assigned-duration input { font-size:16px }
+}
+@media(max-width:380px) {
+  .assigned-duration .duration-pair { grid-template-columns:1fr }
+  .assigned-duration .duration-pair strong { display:inline; margin-left:8px; font-size:15px }
 }
 
 .task-participation .assignment-dates { display:flex; gap:4px 16px; flex-wrap:wrap; font-size:13px; color:#52657a; font-variant-numeric:tabular-nums }

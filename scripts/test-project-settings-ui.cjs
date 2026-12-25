@@ -121,7 +121,7 @@ async function commit(name) {
   if(name) {
     const combined = await page.$eval(review,el=>el.innerText.replace(/\s+/g,''))
     assert.match(combined,/共2项变更/)
-    assert.match(combined,/2天→0.4周/)
+    assert.match(combined,/48小时→0\.4周/)
     assert.doesNotMatch(combined,/限制类型|停用状态|项目边界|汇总显示/)
     await shot(name)
   }

@@ -2,12 +2,12 @@ import type { Task } from '../types'
 import type { SaveBaseline } from './clientSave'
 import { toDateTimeStr } from './clientTime'
 import { invalidScheduleField } from './projectPrecision'
-import { projectSettings, type ProjectSettings } from './projectSettings'
+import { durationSettings, type ProjectSettings } from './projectSettings'
 import { computeTaskProgress, dueAt, progressDate, progressWindow } from './projectProgress'
 import { activeScheduleTasks, scheduleMinute } from './scheduleAnalysis'
 import { getNewScheduleConflicts, retainedSuccessorConflict } from './scheduleConflicts'
 import { waitingForPredecessors } from './statusScheduling'
-import { civilSpan, durationValue, parseWorkDuration, spanForWork } from './workCalendar'
+import { civilSpan, durationValue, parseWorkDuration, spanForDuration } from './workCalendar'
 
 export type DurationReview = {
   start: string; end: string; value: string; percent: number; waiting: boolean; pastDeadline: boolean
@@ -18,7 +18,7 @@ export class DurationError extends Error {}
 // The duration shown to a member is the same working duration used in the Gantt grid.
 // The stored span still counts elapsed minutes, including breaks and weekends.
 export function durationBasis(t: Task, settings: ProjectSettings | null | undefined, hourly: boolean, status: string | null) {
-  const config = projectSettings(settings, hourly)
+  const config = durationSettings(settings, true)
   return JSON.stringify([t.name, toDateTimeStr(t.start_date), toDateTimeStr(t.end_date), t.duration,
     hourly, config.durationStep, durationValue(t, config), progressDate(status, hourly)])
 }
@@ -30,17 +30,17 @@ export function reviewAssignedDuration(plan: SaveBaseline, taskId: string, hourl
   if (!task || task.is_milestone || tasks.some(t => !t.is_deleted && t.parent_id === taskId))
     throw new DurationError('仅可调整启用中的非里程碑子任务或独立任务。')
   if (!task.start_date || !task.end_date) throw new DurationError('请先由项目编辑者补全起止日期。')
-  const settings = projectSettings(plan.projectSettings, hourly)
-  const work = typeof input === 'string' && /^\d{1,10}(?:\.\d{1,6})?$/.test(input)
-    ? parseWorkDuration(input, settings, hourly) : null
-  if (work == null) throw new DurationError('请填写大于零、可换算为完整' + (hourly ? '小时' : '工作日') + '的工期。')
+  const settings = durationSettings(plan.projectSettings, true)
+  const work = typeof input === 'string' && /^\d{1,10}$/.test(input)
+    ? parseWorkDuration(input, settings, true) : null
+  if (work == null) throw new DurationError('请填写正整数小时。')
   // Keep a constrained finish fixed, including active FF / SF links.
   const reverse = task.constraint_type === 'mustfinishon' && !!task.constraint_date ||
     settings.autoSchedule && task.auto_schedule !== false && dependencies.some(d =>
       d.to_task_id === taskId && d.active !== false && (d.type === 1 || d.type === 3))
   const edge = reverse ? task.end_date : task.start_date
   const anchor = scheduleMinute(edge)
-  const range = spanForWork(edge, work, settings.calendar, hourly || (anchor != null && anchor % 1440 !== 0), reverse)
+  const range = spanForDuration(edge, work, settings.calendar, hourly, reverse)
   if (anchor == null || !range) throw new DurationError('工期超出可排范围或日期不符合项目精度。')
   // A resting day at the fixed boundary must not silently move that boundary.
   const span = reverse ? civilSpan(scheduleMinute(range.start_date)!, anchor) : civilSpan(anchor, scheduleMinute(range.end_date)!)

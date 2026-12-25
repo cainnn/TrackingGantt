@@ -13,7 +13,7 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
   page.on('dialog', unexpectedDialog)
   page.setDefaultTimeout(10000)
   const { id } = await api('/projects', {
-    name: '关键路径验收 ' + Date.now(), start_date: day(0), status_date: day(5), time_granularity: 'day',
+    name: '关键路径验收 ' + Date.now(), start_date: day(0), status_date: day(4), time_granularity: 'day',
   })
   const url = new URL('/projects/' + id, base).href
   const ids = {}
@@ -92,6 +92,13 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
     assert.equal(await page.$('[data-critical=true]'), null)
     await page.click(toggle)
     await assertPath(permitPath)
+    // First verify the exact cutoff and handle overlap. Then undo this move
+    // before testing ordinary cascading on a task that has not yet finished.
+    const marker = '[data-status-date-handle=label]'
+    const status = '[data-status-date-handle=body]'
+    await page.$eval(status,line=>line.focus())
+    await page.keyboard.press('ArrowRight')
+    await page.waitForSelector(marker + '[data-date^="' + day(5) + '"]')
     const progress = await page.$eval(bar('permits'), el => {
       const base = el.querySelector('[data-bar-background]')
       const done = el.querySelector('[data-bar-progress]')
@@ -154,8 +161,6 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
     const box = await (await page.$(bar('order') + ' [data-link-body]')).boundingBox()
     const x = box.x + box.width - 5
     const y = box.y + box.height / 2
-    const marker = '[data-status-date-handle=label]'
-    const status = '[data-status-date-handle=body]'
     const handle = await page.$eval(status, el => el.getBoundingClientRect().toJSON())
     assert.ok(Math.abs(handle.x - (x + 5)) < 1, 'status date coincides with equipment delivery')
     // Dates remain draggable from either the label or an empty part of the line.
@@ -183,19 +188,29 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
       await page.waitForFunction((selector, width) => document.querySelector(selector)?.width.baseVal.value === width,
         {}, bar('order') + ' [data-link-body]', (days + 5) * colWidth)
     }
+    await dragDays(10)
+    assert.equal(await milestoneX(), initialX, 'corrections at the cutoff leave successors in place')
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await page.click('button[title^="撤销"]')
+    await page.waitForSelector(marker + '[data-date^="' + day(4) + '"]')
+    await assertPath(permitPath)
+    await page.mouse.move(x,y)
+    await page.mouse.down()
     await dragDays(9)
     assert.ok(await page.$(bar('order') + '[data-critical=true]'))
     assert.ok(await page.$(bar('permits') + '[data-critical=true]'))
     assert.equal(await milestoneX(), initialX)
     await dragDays(10)
     await assertPath(orderPath)
-    assert.ok(await page.$(marker + '[data-date^="' + day(5) + '"]'))
+    assert.ok(await page.$(marker + '[data-date^="' + day(4) + '"]'))
     assert.equal(await milestoneX(), initialX + colWidth)
     await page.keyboard.press('Escape')
     await page.mouse.up()
     await assertPath(permitPath)
     assert.equal(await milestoneX(), initialX)
     assert.ok(await page.$('[data-action="save-plan"]:disabled'), 'cancelled preview does not dirty the plan')
+    assert.equal(await text(cell('order','duration')), '120小时')
     await page.click(cell('order', 'duration'), {clickCount: 2})
     const input = await page.waitForSelector('input[aria-label="工期（天）"]')
     assert.equal(await input.evaluate(el => el.value), '5')
@@ -203,6 +218,7 @@ module.exports = async function checkCriticalPath({ browser, api, base }) {
     assert.equal(await input.evaluate(el => el.value), '15')
     await page.keyboard.press('Enter')
     await assertPath(orderPath)
+    assert.equal(await text(cell('order','duration')), '360小时')
     if (process.env.GANTT_CRITICAL_SCREENSHOTS) await page.screenshot({path: process.env.GANTT_CRITICAL_SCREENSHOTS + '-after.png'})
     assert.equal(await milestoneX(), initialX + colWidth)
     assert.equal(await text(cell('order', 'slack')), '0天')
